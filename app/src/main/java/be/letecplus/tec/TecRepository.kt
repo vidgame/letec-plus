@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
-import be.letecplus.BuildConfig
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.time.Instant
@@ -16,8 +15,10 @@ import kotlinx.coroutines.withContext
 internal class TecRepository private constructor(context: Context) {
     val schedule = TecSchedule(context)
     private val connection = context.getSystemService(ConnectivityManager::class.java)
-    private val useRelay = BuildConfig.USE_LOCAL_TEC_API
-    private val livePrefs = context.getSharedPreferences(if (useRelay) "tec_live_relay" else "tec_live", Context.MODE_PRIVATE)
+    private val livePrefs = context.getSharedPreferences(
+        if (hasTecSubscription) "tec_live_subscription" else "tec_live",
+        Context.MODE_PRIVATE,
+    )
     private val liveLock = Mutex()
     private val vehicles = Feed("positions", TEC_VEHICLE_URL, 2, TecSnapshot::parse, TecSnapshot::published)
     private val trips = Feed("trips", TEC_TRIP_URL, 8, TecTripUpdates::parse, TecTripUpdates::published)
@@ -44,20 +45,20 @@ internal class TecRepository private constructor(context: Context) {
             feed.live = feed.live.copy(status = LiveStatus.LIMITED)
             return
         }
-        val recent = if (useRelay) emptyList() else livePrefs.getString("requests", "").orEmpty().split(',')
+        val recent = if (hasTecSubscription) emptyList() else livePrefs.getString("requests", "").orEmpty().split(',')
             .mapNotNull(String::toLongOrNull).filter { it > now.epochSecond - 86_400 }
         if (recent.size >= 80) {
             feed.live = feed.live.copy(status = LiveStatus.LIMITED)
             return
         }
-        if (!useRelay && !online()) {
+        if (!online()) {
             feed.live = feed.live.copy(status = LiveStatus.UNAVAILABLE)
             return
         }
         val lastKey = "last_${feed.name}"
         if (now < feed.retryAt || now.epochSecond - livePrefs.getLong(lastKey, 0) < 30) return
         val edit = livePrefs.edit().putLong(lastKey, now.epochSecond)
-        if (!useRelay) edit.putString("requests", (recent + now.epochSecond).joinToString(","))
+        if (!hasTecSubscription) edit.putString("requests", (recent + now.epochSecond).joinToString(","))
         val saved = edit.commit()
         if (!saved) {
             feed.live = feed.live.copy(status = LiveStatus.UNAVAILABLE)
@@ -83,7 +84,7 @@ internal class TecRepository private constructor(context: Context) {
             feed.retryAt = maxOf(
                 Instant.now().plusSeconds(30L shl feed.failures), (error as? TecHttpException)?.retryAt ?: Instant.EPOCH
             )
-            if (error is TecHttpException && error.status in listOf(403, 429)) {
+            if (error is TecHttpException && (error.status == 429 || (!hasTecSubscription && error.status == 403))) {
                 val limit = maxOf(feed.retryAt, error.retryAt ?: now.plusSeconds(900))
                 livePrefs.edit().putLong("limited_until", limit.epochSecond).apply()
                 feed.live = feed.live.copy(status = LiveStatus.LIMITED)

@@ -14,8 +14,10 @@ import java.time.format.DateTimeParseException
 internal const val TEC_SOURCE_PAGE = "https://data.belgianmobility.io/fr/data.html?agency=tec"
 internal const val TEC_STATIC_URL =
     "https://opendata-discovery-gtfs-static.api.production.belgianmobility.io/api/gtfs/feed/tec/static"
-private val liveTecBase = if (BuildConfig.USE_LOCAL_TEC_API) {
-    "http://127.0.0.1:8765"
+private const val SUBSCRIPTION_HOST = "api-management-opendata-production.azure-api.net"
+internal val hasTecSubscription = BuildConfig.BMC_API_KEY.isNotEmpty()
+private val liveTecBase = if (hasTecSubscription) {
+    "https://$SUBSCRIPTION_HOST/api/gtfs/feed/tec/rt"
 } else {
     "https://api-management-discovery-production.azure-api.net/api/gtfs/feed/tec/rt"
 }
@@ -31,12 +33,16 @@ internal fun <T> tecGet(
     lastModified: String? = null,
     read: (HttpURLConnection, Boolean) -> T,
 ): T {
-    val connection = URL(url).openConnection() as HttpURLConnection
+    val endpoint = URL(url)
+    val connection = endpoint.openConnection() as HttpURLConnection
     try {
         connection.connectTimeout = 10_000
         connection.readTimeout = 20_000
         connection.instanceFollowRedirects = false
         connection.setRequestProperty("Accept", accept)
+        if (hasTecSubscription && endpoint.protocol == "https" && endpoint.host == SUBSCRIPTION_HOST) {
+            connection.setRequestProperty("Ocp-Apim-Subscription-Key", BuildConfig.BMC_API_KEY)
+        }
         etag?.let { connection.setRequestProperty("If-None-Match", it) }
         lastModified?.let { connection.setRequestProperty("If-Modified-Since", it) }
         val status = connection.responseCode
