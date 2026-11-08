@@ -1,0 +1,53 @@
+package be.letecplus.tec
+
+import com.google.transit.realtime.GtfsRealtime.FeedEntity
+import com.google.transit.realtime.GtfsRealtime.FeedHeader
+import com.google.transit.realtime.GtfsRealtime.FeedMessage
+import com.google.transit.realtime.GtfsRealtime.Position
+import com.google.transit.realtime.GtfsRealtime.VehiclePosition
+import java.time.Instant
+import java.time.LocalDate
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TecDataTest {
+    @Test fun csvFieldsPreserveQuotedCommasEscapedQuotesAndEmptyCells() {
+        assertEquals(listOf("id", "NAMUR, \"Gare\"", "", ""), csvFields("id,\"NAMUR, \"\"Gare\"\"\",,\"\""))
+    }
+
+    @Test fun gtfsServiceDaySupportsMidnightAndTheBrusselsClockChange() {
+        val seconds = requireNotNull(gtfsSeconds("25:15:00"))
+        assertEquals(Instant.parse("2026-11-09T00:15:00Z"), gtfsInstant(LocalDate.of(2026, 11, 8), seconds))
+        assertEquals(
+            Instant.parse("2026-03-29T01:30:00Z"),
+            gtfsInstant(LocalDate.of(2026, 3, 29), requireNotNull(gtfsSeconds("3:30:00"))),
+        )
+        assertNull(gtfsSeconds("25:60:00"))
+    }
+
+    @Test fun liveSnapshotFiltersMissingFixesStalePositionsAndDistantVehicles() {
+        val now = Instant.parse("2026-11-08T13:00:00Z")
+        val feed = FeedMessage.newBuilder()
+            .setHeader(FeedHeader.newBuilder().setGtfsRealtimeVersion("2.0").setTimestamp(now.epochSecond))
+            .addEntity(vehicle("namur", 50.467f, 4.867f, now.minusSeconds(10)))
+            .addEntity(vehicle("sans-gps", 0f, 0f, now))
+            .addEntity(vehicle("ancien", 50.467f, 4.867f, now.minusSeconds(91)))
+            .addEntity(vehicle("dans-la-zone", 50.63f, 4.867f, now))
+            .addEntity(vehicle("loin", 50.63f, 5.57f, now))
+            .build()
+        val snapshot = TecSnapshot.parse(feed.toByteArray())
+        assertEquals(4, snapshot.vehicles.size)
+        assertEquals(listOf("namur", "dans-la-zone"), snapshot.near(TecPoint(50.467, 4.867), now).map(TecVehicle::id))
+        assertTrue(snapshot.isFresh(now))
+        assertFalse(snapshot.isFresh(now.plusSeconds(91)))
+    }
+
+    private fun vehicle(id: String, latitude: Float, longitude: Float, observed: Instant): FeedEntity =
+        FeedEntity.newBuilder().setId(id).setVehicle(
+            VehiclePosition.newBuilder().setTimestamp(observed.epochSecond)
+                .setPosition(Position.newBuilder().setLatitude(latitude).setLongitude(longitude))
+        ).build()
+}
