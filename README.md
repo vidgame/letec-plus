@@ -38,11 +38,13 @@ Sur émulateur : choisir une image avec prise en charge OpenGL ES et injecter un
 
 ## Données et confidentialité
 
-Pas de compte, de backend, de télémétrie ni de stockage de l’historique des positions. Les mises à jour GPS s’arrêtent quand l’écran quitte le premier plan. La carte peut être utilisée sans permission de localisation. Les coordonnées GPS restent dans l’application ; les requêtes de carte révèlent au fournisseur les zones consultées et l’adresse IP. Le bouton de guidage transmet la destination choisie à l’application sélectionnée.
+Par défaut, l’application appelle directement les flux publics. Le mode abonné dans Android Studio passe par un relais local. Les mises à jour GPS s’arrêtent quand l’écran quitte le premier plan. La carte peut être utilisée sans permission de localisation. Les coordonnées GPS restent dans l’application ; les requêtes de carte révèlent au fournisseur les zones consultées et l’adresse IP. Le bouton de guidage transmet la destination choisie à l’application sélectionnée.
 
 Fond : [OpenFreeMap](https://openfreemap.org/), données © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Respecter les conditions des fournisseurs ; évaluer l’hébergement et les exigences hors ligne avant une mise en production.
 
 ### Données TEC
+
+Pour utiliser un abonnement Belgian Mobility depuis Android Studio, suis le [guide API](api.md).
 
 - **Horaires GTFS** : téléchargement automatique au premier démarrage avec Internet. L’archive officielle faisait environ 76 Mo lors de la vérification. L’application conserve un index hors ligne des horaires, des courses et de leurs tracés. La mise à niveau d’un ancien index télécharge l’archive une fois et conserve les horaires existants pendant l’import. Les vérifications suivantes ont lieu au maximum tous les 14 jours, ou tous les jours dans les sept jours précédant l’expiration. L’application utilise les validateurs HTTP disponibles et remplace l’index uniquement après un import réussi.
 - **Positions GTFS-RT** : requête au maximum toutes les 30 secondes quand « Bus TEC » est activé, que l’écran est au premier plan et que le niveau de zoom est d’au moins 8 près de la zone TEC. L’API fournit un instantané pour l’opérateur. L’application garde les véhicules visibles à moins de 30 km du centre et ignore les positions de plus de 90 secondes.

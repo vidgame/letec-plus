@@ -1,5 +1,6 @@
 package be.letecplus.tec
 
+import be.letecplus.BuildConfig
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -13,10 +14,13 @@ import java.time.format.DateTimeParseException
 internal const val TEC_SOURCE_PAGE = "https://data.belgianmobility.io/fr/data.html?agency=tec"
 internal const val TEC_STATIC_URL =
     "https://opendata-discovery-gtfs-static.api.production.belgianmobility.io/api/gtfs/feed/tec/static"
-internal const val TEC_VEHICLE_URL =
-    "https://api-management-discovery-production.azure-api.net/api/gtfs/feed/tec/rt/vehicle-position?format=protobuf"
-internal const val TEC_TRIP_URL =
-    "https://api-management-discovery-production.azure-api.net/api/gtfs/feed/tec/rt/trip-update?format=protobuf"
+private val liveTecBase = if (BuildConfig.USE_LOCAL_TEC_API) {
+    "http://127.0.0.1:8765"
+} else {
+    "https://api-management-discovery-production.azure-api.net/api/gtfs/feed/tec/rt"
+}
+internal val TEC_VEHICLE_URL = "$liveTecBase/vehicle-position?format=protobuf"
+internal val TEC_TRIP_URL = "$liveTecBase/trip-update?format=protobuf"
 
 internal class TecHttpException(val status: Int, val retryAt: Instant?) : IOException("HTTP $status")
 

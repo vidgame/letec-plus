@@ -1,7 +1,14 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
+val localTecApi = providers.gradleProperty("letec.localApi").orNull
+    ?: providers.fileContents(rootProject.layout.projectDirectory.file("local.properties")).asText.orNull
+        ?.let { text -> Properties().apply { load(text.reader()) }.getProperty("letec.localApi") }
+
 android {
     namespace = "be.letecplus"
     compileSdk = 35
@@ -12,6 +19,15 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("boolean", "USE_LOCAL_TEC_API", "false")
+    }
+    buildFeatures {
+        buildConfig = true
+    }
+    buildTypes {
+        debug {
+            buildConfigField("boolean", "USE_LOCAL_TEC_API", (localTecApi == "true").toString())
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
