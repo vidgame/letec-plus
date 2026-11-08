@@ -9,6 +9,8 @@ Première base d’une application Android de mobilité, en Kotlin. Nom provisoi
 - Zoom, déplacement, boussole, attributions du fond cartographique.
 - Localisation Android au premier plan, GPS ou réseau suivant les autorisations disponibles ; position approximative acceptée.
 - Bouton « Ma position », suivi de la caméra jusqu’au déplacement manuel de la carte.
+- « Horaires » affiche les prochains départs prévus aux arrêts situés à moins de 3 km du centre de la carte. Les horaires TEC restent disponibles hors ligne après le premier téléchargement.
+- « Bus TEC » active les positions du direct sur la carte. Un appui sur un pictogramme ouvre la fiche de la course avec le tracé officiel, les arrêts, les heures prévues et les écarts en direct lorsqu’ils sont publiés.
 - Destination choisie par appui long, conservée lors d’une rotation, effaçable.
 - « Ouvrir le guidage » transmet la destination à une application compatible via une URI `geo:`. Le calcul de trajet et le guidage sont effectués par cette application.
 - Messages en cas de permission refusée, localisation désactivée, problème de carte ou absence d’application de navigation.
@@ -29,6 +31,8 @@ Sur émulateur : choisir une image avec prise en charge OpenGL ES et injecter un
 ## Architecture
 
 - `MainActivity.kt` : écran natif, cycle de vie de la carte, autorisations et abonnement à la localisation Android.
+- `TecMap.kt` : affichage des véhicules et consultation des départs TEC.
+- `tec/` : accès aux deux flux Belgian Mobility, calendrier GTFS indexé en SQLite et cache du direct.
 - `Destination.kt` : validation des coordonnées et URI de navigation indépendante de la langue du téléphone.
 - `DestinationTest.kt` : coordonnées invalides et format de navigation sous locale française.
 
@@ -38,8 +42,17 @@ Pas de compte, de backend, de télémétrie ni de stockage de l’historique des
 
 Fond : [OpenFreeMap](https://openfreemap.org/), données © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Respecter les conditions des fournisseurs ; évaluer l’hébergement et les exigences hors ligne avant une mise en production.
 
+### Données TEC
+
+- **Horaires GTFS** : téléchargement automatique au premier démarrage avec Internet. L’archive officielle faisait environ 76 Mo lors de la vérification. L’application conserve un index hors ligne des horaires, des courses et de leurs tracés. La mise à niveau d’un ancien index télécharge l’archive une fois et conserve les horaires existants pendant l’import. Les vérifications suivantes ont lieu au maximum tous les 14 jours, ou tous les jours dans les sept jours précédant l’expiration. L’application utilise les validateurs HTTP disponibles et remplace l’index uniquement après un import réussi.
+- **Positions GTFS-RT** : requête au maximum toutes les 30 secondes quand « Bus TEC » est activé, que l’écran est au premier plan et que le niveau de zoom est d’au moins 8 près de la zone TEC. L’API fournit un instantané pour l’opérateur. L’application garde les véhicules visibles à moins de 30 km du centre et ignore les positions de plus de 90 secondes.
+- **Prévisions GTFS-RT** : le flux des mises à jour de course est chargé seulement lorsque la fiche d’un véhicule est ouverte au premier plan, au plus toutes les 30 secondes. Les deux flux partagent le plafond de 80 appels anonymes par installation sur 24 heures glissantes et respectent les délais demandés par le serveur. Plusieurs installations peuvent partager le quota amont, par exemple sur un même Wi-Fi.
+- Les appels TEC ne transmettent ni la position GPS ni le centre de la carte. La fiche de course distingue les heures prévues et les prévisions publiées.
+
+Source des horaires et positions : [LETEC – Open Data via Belgian Mobility](https://data.belgianmobility.io/fr/data.html?agency=tec). La date de mise à jour figure dans l’application. Voir les [conditions d’accès et d’attribution](https://data.belgianmobility.io/en/terms.html).
+
 ## Prochaines étapes
 
-Recherche d’adresses, moteur d’itinéraires intégré, modes marche/vélo/transports, favoris et données d’arrêts/horaires sous réserve d’une source autorisée. Aucun horaire TEC ni trafic en temps réel n’est intégré à ce stade.
+Recherche d’adresses, moteur d’itinéraires intégré, modes marche/vélo/transports et favoris.
 
 Le nom affiché se change dans `app/src/main/res/values/strings.xml`. L’identifiant provisoire est `be.letecplus` ; le fixer avant une première publication Play Store.

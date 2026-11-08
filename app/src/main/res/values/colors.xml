@@ -1,0 +1,11 @@
+<resources>
+    <color name="explorer_background">#F5F7F2</color>
+    <color name="explorer_forest">#102F28</color>
+    <color name="explorer_lime">#CFF08A</color>
+    <color name="explorer_text">#152F27</color>
+    <color name="explorer_muted">#50635B</color>
+    <color name="explorer_line">#DFE7DC</color>
+    <color name="explorer_soft_green">#EAF2E4</color>
+    <color name="explorer_map_placeholder">#E5EDE2</color>
+    <color name="explorer_position">#235FC4</color>
+</resources>
