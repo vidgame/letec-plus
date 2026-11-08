@@ -28,9 +28,23 @@ internal data class TecPoint(val latitude: Double, val longitude: Double) {
 }
 
 internal data class TecStop(val id: String, val name: String, val point: TecPoint)
-internal data class TecRoute(val label: String, val isBus: Boolean)
-internal data class TecDeparture(val time: Instant, val line: String, val destination: String)
-internal data class TecDepartures(val published: LocalDate, val times: List<TecDeparture>)
+internal enum class TecMode(val cacheCode: Long) {
+    OTHER(0), BUS(1), METRO(2);
+
+    companion object {
+        fun fromGtfs(routeType: Int?) = when (routeType) {
+            1 -> METRO
+            3, in 700..799 -> BUS
+            else -> OTHER
+        }
+
+        fun fromCache(code: Long) = entries.firstOrNull { it.cacheCode == code } ?: OTHER
+    }
+}
+
+internal data class TecRoute(val label: String, val mode: TecMode) {
+    val isSupported get() = mode != TecMode.OTHER
+}
 internal data class TecScheduleInfo(
     val published: LocalDate,
     val validFrom: LocalDate,

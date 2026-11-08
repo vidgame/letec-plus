@@ -15,14 +15,13 @@ internal const val TEC_SOURCE_PAGE = "https://data.belgianmobility.io/fr/data.ht
 internal const val TEC_STATIC_URL =
     "https://opendata-discovery-gtfs-static.api.production.belgianmobility.io/api/gtfs/feed/tec/static"
 private const val SUBSCRIPTION_HOST = "api-management-opendata-production.azure-api.net"
+private const val PUBLIC_HOST = "api-management-discovery-production.azure-api.net"
 internal val hasTecSubscription = BuildConfig.BMC_API_KEY.isNotEmpty()
-private val liveTecBase = if (hasTecSubscription) {
-    "https://$SUBSCRIPTION_HOST/api/gtfs/feed/tec/rt"
-} else {
-    "https://api-management-discovery-production.azure-api.net/api/gtfs/feed/tec/rt"
+
+internal fun tecLiveUrl(endpoint: String, subscribed: Boolean): String {
+    val host = if (subscribed) SUBSCRIPTION_HOST else PUBLIC_HOST
+    return "https://$host/api/gtfs/feed/tec/rt/$endpoint?format=protobuf"
 }
-internal val TEC_VEHICLE_URL = "$liveTecBase/vehicle-position?format=protobuf"
-internal val TEC_TRIP_URL = "$liveTecBase/trip-update?format=protobuf"
 
 internal class TecHttpException(val status: Int, val retryAt: Instant?) : IOException("HTTP $status")
 
@@ -41,7 +40,7 @@ internal fun <T> tecGet(
         connection.instanceFollowRedirects = false
         connection.setRequestProperty("Accept", accept)
         if (hasTecSubscription && endpoint.protocol == "https" && endpoint.host == SUBSCRIPTION_HOST) {
-            connection.setRequestProperty("Ocp-Apim-Subscription-Key", BuildConfig.BMC_API_KEY)
+            connection.setRequestProperty("bmc-partner-key", BuildConfig.BMC_API_KEY)
         }
         etag?.let { connection.setRequestProperty("If-None-Match", it) }
         lastModified?.let { connection.setRequestProperty("If-Modified-Since", it) }

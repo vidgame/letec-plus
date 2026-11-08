@@ -24,7 +24,11 @@ internal data class TecTripStop(
     val name: String,
     val scheduled: Instant?,
     val usesDeparture: Boolean,
-)
+    val arrival: Instant? = null,
+    val point: TecPoint? = null,
+) {
+    val plannedArrival get() = arrival ?: scheduled
+}
 
 internal data class TecStopPrediction(
     val sequence: Int?,
@@ -89,9 +93,12 @@ internal data class TecTripTime(
     val predicted: Instant?,
     val difference: Long?,
     val skipped: Boolean = false,
+    val estimatedFromGps: Boolean = false,
 )
 
-internal fun tripTimes(stops: List<TecTripStop>, update: TecTripUpdate?): List<TecTripTime> {
+internal fun tripTimes(
+    stops: List<TecTripStop>, update: TecTripUpdate?, preferDeparture: Boolean = false,
+): List<TecTripTime> {
     if (update == null || update.cancelled) return stops.map { TecTripTime(it, null, null) }
     val bySequence = update.stops.filter { it.sequence != null }.associateBy { it.sequence }
     // A stop ID alone is ambiguous on a loop, so use it only for stops visited once.
@@ -105,13 +112,17 @@ internal fun tripTimes(stops: List<TecTripStop>, update: TecTripUpdate?): List<T
             delay = null
             return@map TecTripTime(stop, null, null)
         }
-        val scheduled = stop.scheduled
-        val event = if (stop.usesDeparture) prediction?.departure ?: prediction?.arrival
-            else prediction?.arrival ?: prediction?.departure
+        val scheduled = if (preferDeparture && stop.usesDeparture) stop.scheduled else stop.plannedArrival
+        val arrival = prediction?.arrival?.takeIf { it.time != null || it.delay != null }
+        val departure = prediction?.departure
+        val event = if (stop.usesDeparture && (preferDeparture || stop.arrival == null)) departure ?: arrival
+            else arrival ?: departure
+        val eventBaseline = if (event === departure && stop.usesDeparture) stop.scheduled else stop.plannedArrival
         // On the TEC feed, time can still be the planned time when a signed delay is supplied.
-        val predicted = scheduled?.let { time -> event?.delay?.toLong()?.let(time::plusSeconds) }
-            ?: event?.time
-            ?: scheduled?.let { time -> delay?.let(time::plusSeconds) }
+        val offset = event?.delay?.toLong()
+            ?: event?.time?.let { time -> eventBaseline?.let { Duration.between(it, time).seconds } }
+        val predicted = scheduled?.let { time -> offset?.let(time::plusSeconds) }
+            ?: event?.time ?: scheduled?.let { time -> delay?.let(time::plusSeconds) }
         val difference = if (scheduled != null && predicted != null) Duration.between(scheduled, predicted).seconds else null
         delay = difference ?: event?.delay?.toLong() ?: delay
         TecTripTime(stop, predicted, difference)

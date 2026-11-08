@@ -14,6 +14,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TecDataTest {
+    @Test fun classifiesTecMetroAndKeepsOldBusCacheCodes() {
+        assertEquals(TecMode.METRO, TecMode.fromGtfs(1))
+        assertEquals(TecMode.OTHER, TecMode.fromGtfs(0))
+        assertEquals(TecMode.BUS, TecMode.fromGtfs(3))
+        assertEquals(TecMode.BUS, TecMode.fromCache(1))
+        assertEquals(TecMode.OTHER, TecMode.fromCache(0))
+        assertEquals(TecMode.METRO, TecMode.fromCache(TecMode.METRO.cacheCode))
+    }
+
     @Test fun csvFieldsPreserveQuotedCommasEscapedQuotesAndEmptyCells() {
         assertEquals(listOf("id", "NAMUR, \"Gare\"", "", ""), csvFields("id,\"NAMUR, \"\"Gare\"\"\",,\"\""))
     }

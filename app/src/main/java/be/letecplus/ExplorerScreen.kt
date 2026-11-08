@@ -6,7 +6,11 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.text.SpannableString
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -32,7 +36,14 @@ import androidx.core.view.updateLayoutParams
 import kotlin.math.roundToInt
 import org.maplibre.android.maps.MapView
 
-internal data class TripPanelRow(val stop: String, val planned: String, val live: String, val current: Boolean = false)
+internal data class TripPanelRow(
+    val stop: String,
+    val planned: String,
+    val live: String,
+    val current: Boolean = false,
+    val liveDetail: String? = null,
+    val delaySeconds: Long? = null,
+)
 internal data class TripPanelModel(
     val title: String,
     val direction: String,
@@ -50,13 +61,15 @@ internal class ExplorerScreen(
     onLocate: () -> Unit,
     onClear: () -> Unit,
     onNavigate: () -> Unit,
+    onPlan: () -> Unit,
     onRetry: () -> Unit,
     onLocationSettings: () -> Unit,
     onTecToggle: () -> Unit,
-    onTecSchedules: () -> Unit,
+    onTecLineSearch: () -> Unit,
     onTecSource: () -> Unit,
     onTripClose: () -> Unit,
     onTripFit: () -> Unit,
+    onJourneyOptions: () -> Unit,
     private val onTripLayoutChanged: () -> Unit,
 ) {
     enum class MapState { LOADING, READY, UNAVAILABLE }
@@ -82,6 +95,7 @@ internal class ExplorerScreen(
     private val navigate = actionButton(
         R.string.open_navigation, forest, white, endIcon = R.drawable.ic_explorer_arrow, action = onNavigate
     )
+    private val plan = actionButton(R.string.tec_journey_open, lime, forest, action = onPlan)
     private val navigationMessage = label(13, muted).apply {
         setText(R.string.navigation_unavailable)
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -123,7 +137,7 @@ internal class ExplorerScreen(
         isVisible = false
     }
     private val tecToggle = actionButton(R.string.tec_live, white, forest, action = onTecToggle)
-    private val tecSchedules = actionButton(R.string.tec_schedules, white, forest, action = onTecSchedules)
+    private val tecLineSearch = actionButton(R.string.tec_line_search, white, forest, action = onTecLineSearch)
     private val tecStatus = label(12, ink, emphasis = true).apply {
         setPadding(dp(12), dp(9), dp(12), dp(9))
     }
@@ -204,9 +218,20 @@ internal class ExplorerScreen(
         isVisible = false
     }
     private val destinationPane = if (wide) ScrollView(context).apply { addView(destinationCard()) } else destinationCard()
+    private val journeyMapTitle = label(20, ink, emphasis = true).apply { ViewCompat.setAccessibilityHeading(this, true) }
+    private val journeyMapDetails = label(13, muted)
+    private val journeyMapCard = column().apply {
+        background = surface(white, 26, line)
+        setPadding(dp(14), dp(10), dp(14), dp(10))
+        addView(journeyMapTitle)
+        addView(journeyMapDetails, rowParams(top = 4))
+        addView(actionButton(R.string.tec_journey_map_options, lime, forest, action = onJourneyOptions), rowParams(top = 8))
+        isVisible = false
+    }
     private val footer = FrameLayout(context).apply {
         addView(destinationPane, FrameLayout.LayoutParams(MATCH_PARENT, if (wide) MATCH_PARENT else WRAP_CONTENT))
         addView(tripCard, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        addView(journeyMapCard, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
     private var lastTrip: TripPanelModel? = null
 
@@ -229,6 +254,15 @@ internal class ExplorerScreen(
             body.addView(footer, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
         sizeTripPane()
+    }
+
+    fun showJourneyMap(title: String?, details: Int = R.string.tec_journey_map_legend) {
+        journeyMapCard.isVisible = title != null
+        destinationPane.isVisible = title == null && lastTrip == null
+        if (title != null) {
+            journeyMapTitle.text = title
+            journeyMapDetails.setText(details)
+        }
     }
 
     fun showDestination(destination: Destination?) {
@@ -259,6 +293,8 @@ internal class ExplorerScreen(
         mapError.isVisible = state == MapState.UNAVAILABLE
     }
 
+    val isMapUnavailable get() = mapError.isVisible
+
     fun showTecLive(enabled: Boolean, status: String = "", source: String? = null) {
         if (tecToggle.isSelected != enabled) {
             tecToggle.isSelected = enabled
@@ -272,11 +308,16 @@ internal class ExplorerScreen(
         if (tecSource.text.toString() != source.orEmpty()) tecSource.text = source
     }
 
+    fun showTecLine(line: String?) {
+        tecLineSearch.text = if (line == null) context.getString(R.string.tec_line_search)
+        else context.getString(R.string.tec_line_filter, line)
+    }
+
     fun showTecTrip(model: TripPanelModel?) {
         if (lastTrip == model) return
         val previous = lastTrip
         lastTrip = model
-        destinationPane.isVisible = model == null
+        destinationPane.isVisible = model == null && !journeyMapCard.isVisible
         tripCard.isVisible = model != null
         if (model == null) {
             collapseTecTrip()
@@ -352,8 +393,25 @@ internal class ExplorerScreen(
             LayoutParams(0, WRAP_CONTENT, 1.65f))
         addView(label(12, color, emphasis = header).apply { text = row.planned },
             LayoutParams(0, WRAP_CONTENT, 0.65f).apply { marginStart = dp(5) })
-        addView(label(12, color, emphasis = header).apply { text = row.live },
+        addView(label(12, color, emphasis = header).apply { text = tripLiveText(row) },
             LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(5) })
+    }
+
+    private fun tripLiveText(row: TripPanelRow): CharSequence {
+        val detail = row.liveDetail ?: return row.live
+        val text = "${row.live}\n$detail"
+        val delay = row.delaySeconds ?: return text
+        val color = when {
+            delay < 0 -> R.color.trip_early
+            delay == 0L -> R.color.trip_on_time
+            delay < 300 -> R.color.trip_late
+            else -> R.color.trip_very_late
+        }
+        val detailStart = row.live.length + 1
+        return SpannableString(text).apply {
+            setSpan(ForegroundColorSpan(context.getColor(color)), detailStart, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(StyleSpan(Typeface.BOLD), detailStart, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
     }
 
     private fun header() = LinearLayout(context).apply {
@@ -382,9 +440,9 @@ internal class ExplorerScreen(
             addView(column().apply {
                 addView(LinearLayout(context).apply {
                     addView(tecToggle, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-                    addView(tecSchedules, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(6) })
+                    addView(tecLineSearch, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(6) })
                     tecToggle.elevation = dp(2).toFloat()
-                    tecSchedules.elevation = dp(2).toFloat()
+                    tecLineSearch.elevation = dp(2).toFloat()
                 }, rowParams(width = WRAP_CONTENT))
                 addView(tecDetails, rowParams(top = 6, width = WRAP_CONTENT))
             }, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.START).apply {
@@ -453,7 +511,8 @@ internal class ExplorerScreen(
             addView(clear, LayoutParams(dp(48), dp(48)).apply { marginStart = dp(6) })
         }
         addView(row)
-        addView(navigate, rowParams(top = 12))
+        addView(plan, rowParams(top = 12))
+        addView(navigate, rowParams(top = 6))
         addView(navigationMessage, rowParams(top = 8))
         addView(locationPanel, rowParams(top = 10))
     }

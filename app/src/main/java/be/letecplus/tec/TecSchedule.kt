@@ -14,18 +14,33 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.zip.ZipFile
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 private const val TRIP_CACHE_VERSION = 2
+private const val JOURNEY_CACHE_VERSION = 4
+private const val SCHEDULE_CACHE_VERSION = JOURNEY_CACHE_VERSION
+private const val NO_PICKUP = 1
+private const val NO_DROP_OFF = 2
+
+internal data class TecSearchLine(val label: String, val mode: TecMode, val directions: List<String>)
+internal data class TecSearchCatalog(val lines: List<TecSearchLine>, val stops: List<TecStop>)
+internal enum class SchedulePreparation { IDLE, DOWNLOADING, IMPORTING }
 
 internal class TecSchedule(context: Context) {
     private val preferences = context.getSharedPreferences("tec_schedule", Context.MODE_PRIVATE)
     private val directory = File(context.noBackupFilesDir, "tec")
     private val database = File(directory, "schedule-v1.db")
+    private val preparationState = MutableStateFlow(SchedulePreparation.IDLE)
+    val preparation = preparationState.asStateFlow()
+
+    fun hasJourneyCache(): Boolean = read { it.version >= JOURNEY_CACHE_VERSION } == true
 
     fun info(): TecScheduleInfo? = read { db ->
         val routes = mutableMapOf<String, TecRoute>()
         db.rawQuery("SELECT id, label, bus FROM routes", null).use { cursor ->
-            while (cursor.moveToNext()) routes[cursor.getString(0)] = TecRoute(cursor.getString(1), cursor.getInt(2) == 1)
+            while (cursor.moveToNext()) routes[cursor.getString(0)] =
+                TecRoute(cursor.getString(1), TecMode.fromCache(cursor.getLong(2)))
         }
         db.rawQuery("SELECT published, first_day, last_day FROM feed", null).use { cursor ->
             if (cursor.moveToFirst()) TecScheduleInfo(
@@ -37,29 +52,151 @@ internal class TecSchedule(context: Context) {
         }
     }
 
+    fun searchCatalog(): TecSearchCatalog? = read { db ->
+        val directions = mutableMapOf<Pair<String, TecMode>, MutableList<String>>()
+        db.rawQuery(
+            """SELECT r.label, r.bus, t.headsign, COUNT(*) AS frequency
+                FROM trips t JOIN routes r ON r.id = t.route
+                WHERE r.bus <> 0 AND r.label <> ''
+                GROUP BY r.label, r.bus, t.headsign ORDER BY frequency DESC, t.headsign""",
+            null,
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val line = cursor.getString(0) to TecMode.fromCache(cursor.getLong(1))
+                directions.getOrPut(line, ::mutableListOf).add(cursor.getString(2))
+            }
+        }
+        TecSearchCatalog(
+            directions.map { (line, names) -> TecSearchLine(line.first, line.second, names.filter(String::isNotBlank)) },
+            readStops(db).values.toList(),
+        )
+    }
+
+    fun journeys(
+        from: JourneyPlace,
+        to: JourneyPlace,
+        departure: Instant,
+        realtime: TecTripUpdates?,
+        checkCancelled: () -> Unit,
+    ): List<TecJourney>? = read { db ->
+        if (db.version < JOURNEY_CACHE_VERSION) return@read null
+        val day = departure.atZone(tecZone).toLocalDate()
+        val covered = db.rawQuery("SELECT first_day, last_day FROM feed", null).use { cursor ->
+            cursor.moveToFirst() && day.toEpochDay() in cursor.getLong(0)..cursor.getLong(1)
+        }
+        if (!covered) return@read null
+        val stops = readStops(db)
+        val end = departure.plusSeconds(JOURNEY_HOURS * 3600)
+        val lastDay = end.atZone(tecZone).toLocalDate()
+        val now = Instant.now()
+        val live = realtime?.takeIf { tecFresh(it.published, now) }?.trips.orEmpty()
+        val trips = mutableListOf<JourneyTrip>()
+        var serviceDay = day.minusDays(1)
+        while (serviceDay <= lastDay) {
+            readJourneyTrips(db, serviceDay, stops, departure, end, live, now, trips, checkCancelled)
+            serviceDay = serviceDay.plusDays(1)
+        }
+        planJourneys(from, to, departure, JourneyStops(stops.values), trips, checkCancelled)
+    }
+
+    private fun readStops(db: SQLiteDatabase): Map<Int, TecStop> = buildMap {
+        db.rawQuery("SELECT number, id, name, lat, lon FROM stops", null).use { cursor ->
+            while (cursor.moveToNext()) put(
+                cursor.getInt(0), TecStop(cursor.getString(1), cursor.getString(2),
+                    TecPoint(cursor.getDouble(3), cursor.getDouble(4))),
+            )
+        }
+    }
+
+    private fun readJourneyTrips(
+        db: SQLiteDatabase, day: LocalDate, stops: Map<Int, TecStop>, start: Instant, end: Instant,
+        live: Map<TecTripKey, TecTripUpdate>, now: Instant, trips: MutableList<JourneyTrip>, checkCancelled: () -> Unit,
+    ) {
+        val midnight = gtfsInstant(day, 0).epochSecond
+        val rows = mutableListOf<CourseStop>()
+        var id = ""
+        var line = ""
+        var headsign = ""
+        var mode = TecMode.OTHER
+        fun finishTrip() {
+            val update = live[TecTripKey(id, day)]?.takeIf { tecFresh(it.observed, now) }
+            if (update?.cancelled == true || rows.size < 2) return
+            if (update == null && rows.none {
+                    it.departure >= 0 && midnight + it.departure in start.epochSecond..end.epochSecond
+                }
+            ) return
+            val ordered = rows.sortedBy { it.sequence }.distinctBy { it.sequence }.mapNotNull { row ->
+                stops[row.number]?.let { row to it }
+            }
+            val planned = if (update == null) emptyList() else ordered.map { (row, stop) ->
+                val arrival = row.arrival.takeIf { it >= 0 }?.let { Instant.ofEpochSecond(midnight + it) }
+                val departure = row.departure.takeIf { it >= 0 }?.let { Instant.ofEpochSecond(midnight + it) }
+                TecTripStop(row.sequence, stop.id, stop.name, departure ?: arrival, departure != null, arrival)
+            }
+            val arrivals = if (update == null) emptyList() else tripTimes(planned, update)
+            val departures = if (update == null) emptyList() else tripTimes(planned, update, preferDeparture = true)
+            val calls = ordered.mapIndexed { index, (row, stop) ->
+                val arrival = arrivals.getOrNull(index)
+                val departure = departures.getOrNull(index)
+                JourneyCall(
+                    stop,
+                    arrival?.predicted?.epochSecond ?: row.arrival.takeIf { it >= 0 }?.let { midnight + it },
+                    departure?.predicted?.epochSecond ?: row.departure.takeIf { it >= 0 }?.let { midnight + it },
+                    row.access and NO_PICKUP == 0 && departure?.skipped != true && row.departure >= 0,
+                    row.access and NO_DROP_OFF == 0 && arrival?.skipped != true && row.arrival >= 0,
+                    arrival?.predicted != null,
+                    departure?.predicted != null,
+                )
+            }
+            trips += JourneyTrip(line, mode, headsign, calls, TecTripKey(id, day))
+        }
+        db.rawQuery(
+            """SELECT t.id, r.label, t.headsign, r.bus, s.data
+                FROM trips t JOIN routes r ON r.id = t.route JOIN trip_stops s ON s.trip = t.number
+                WHERE EXISTS (SELECT 1 FROM service_days d WHERE d.day = ? AND d.service = t.service)
+                ORDER BY t.number, s.part""",
+            arrayOf(day.toEpochDay().toString()),
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                checkCancelled()
+                val next = cursor.getString(0)
+                if (next != id) {
+                    finishTrip()
+                    rows.clear()
+                    id = next
+                    line = cursor.getString(1)
+                    headsign = cursor.getString(2)
+                    mode = TecMode.fromCache(cursor.getLong(3))
+                }
+                readGtfsChunk(cursor.getBlob(4), 5) { rows += CourseStop(it[0], it[1], it[2], it[3], it[4]) }
+            }
+            finishTrip()
+        }
+    }
+
     @Synchronized
     fun refreshIfDue(online: () -> Boolean): TecScheduleInfo? {
         val cached = info()
-        val hasTripCache = read { it.version >= TRIP_CACHE_VERSION } == true
+        val hasCurrentCache = read { it.version >= SCHEDULE_CACHE_VERSION } == true
         val now = Instant.now()
         val today = now.atZone(tecZone).toLocalDate()
         val nearExpiry = cached != null && (today < cached.validFrom || today.plusDays(7) >= cached.validUntil)
         val checkInterval = if (nearExpiry) 86_400L else 14 * 86_400L
-        if (!online() || now.epochSecond < preferences.getLong("retry_after", 0) ||
-            (hasTripCache && cached != null && now.epochSecond - preferences.getLong("checked", 0) < checkInterval)
+        if (!online() || now.epochSecond < preferences.getLong("retry_after_failure", 0) ||
+            (hasCurrentCache && cached != null && now.epochSecond - preferences.getLong("checked", 0) < checkInterval)
         ) return cached
 
-        preferences.edit().putLong("retry_after", now.plusSeconds(3600).epochSecond).apply()
         directory.mkdirs()
         val zip = File(directory, "download.zip")
         val staging = File(directory, "schedule-staging.db")
         return try {
+            preparationState.value = SchedulePreparation.DOWNLOADING
             tecGet(
                 TEC_STATIC_URL, "application/zip",
-                etag = preferences.getString("etag", null).takeIf { hasTripCache && cached != null },
-                lastModified = preferences.getString("modified", null).takeIf { hasTripCache && cached != null },
+                etag = preferences.getString("etag", null).takeIf { hasCurrentCache && cached != null },
+                lastModified = preferences.getString("modified", null).takeIf { hasCurrentCache && cached != null },
             ) { response, unchanged ->
-                val edit = preferences.edit().putLong("checked", Instant.now().epochSecond).remove("retry_after")
+                val edit = preferences.edit().putLong("checked", Instant.now().epochSecond).remove("retry_after_failure")
                 if (!unchanged) {
                     response.inputStream.use { source ->
                         zip.outputStream().use { target -> source.copyLimitedTo(target, 256L * 1024 * 1024) }
@@ -67,6 +204,7 @@ internal class TecSchedule(context: Context) {
                     SQLiteDatabase.deleteDatabase(staging)
                     val modified = response.getHeaderField("Last-Modified")
                     val published = httpDate(modified)?.atZone(tecZone)?.toLocalDate() ?: today
+                    preparationState.value = SchedulePreparation.IMPORTING
                     importSchedule(zip, staging, published)
                     Files.move(staging.toPath(), database.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
                     edit.putString("etag", response.getHeaderField("ETag")).putString("modified", modified)
@@ -75,68 +213,15 @@ internal class TecSchedule(context: Context) {
                 info()
             }
         } catch (error: Exception) {
-            if (error is TecHttpException && error.retryAt != null) {
-                preferences.edit().putLong("retry_after", maxOf(now.plusSeconds(3600), error.retryAt).epochSecond).apply()
-            }
+            val retryAt = maxOf(Instant.now().plusSeconds(3600), (error as? TecHttpException)?.retryAt ?: Instant.EPOCH)
+            preferences.edit().putLong("retry_after_failure", retryAt.epochSecond).apply()
             Log.w("TecSchedule", "Actualisation GTFS indisponible", error)
             cached
         } finally {
             zip.delete()
             SQLiteDatabase.deleteDatabase(staging)
+            preparationState.value = SchedulePreparation.IDLE
         }
-    }
-
-    fun nearbyStops(center: TecPoint): List<TecStop> = read { db ->
-        val stops = mutableListOf<TecStop>()
-        val args = arrayOf(
-            (center.latitude - 0.03).toString(), (center.latitude + 0.03).toString(),
-            (center.longitude - 0.05).toString(), (center.longitude + 0.05).toString(),
-        )
-        db.rawQuery(
-            """SELECT id, name, lat, lon FROM stops
-                WHERE lat BETWEEN CAST(? AS REAL) AND CAST(? AS REAL)
-                AND lon BETWEEN CAST(? AS REAL) AND CAST(? AS REAL)
-                AND EXISTS (SELECT 1 FROM departures WHERE departures.stop = stops.number)""",
-            args,
-        ).use { cursor ->
-            while (cursor.moveToNext()) {
-                val point = TecPoint(cursor.getDouble(2), cursor.getDouble(3))
-                if (center.distanceKm(point) <= 3) stops += TecStop(cursor.getString(0), cursor.getString(1), point)
-            }
-        }
-        stops.sortedBy { center.distanceKm(it.point) }.take(12)
-    } ?: emptyList()
-
-    fun upcoming(stops: List<TecStop>, now: Instant): TecDepartures? = read { db ->
-        val published = db.rawQuery("SELECT published FROM feed", null).use { cursor ->
-            if (cursor.moveToFirst()) LocalDate.ofEpochDay(cursor.getLong(0)) else return@read null
-        }
-        val today = now.atZone(tecZone).toLocalDate()
-        val trips = mutableListOf<ScheduledTrip>()
-        db.rawQuery(
-            """SELECT d.seconds, t.service, r.label, t.headsign FROM stops s
-                JOIN departures d ON d.stop = s.number JOIN trips t ON t.number = d.trip
-                JOIN routes r ON r.id = t.route WHERE s.id IN (${stops.joinToString(",") { "?" }})""",
-            stops.map(TecStop::id).toTypedArray(),
-        ).use { cursor ->
-            while (cursor.moveToNext()) trips += ScheduledTrip(
-                cursor.getInt(0), cursor.getString(1), cursor.getString(2), cursor.getString(3)
-            )
-        }
-        val lookBehind = (trips.maxOfOrNull { it.seconds } ?: 0) / 86_400 + 1L
-        val days = mutableMapOf<String, MutableList<LocalDate>>()
-        db.rawQuery(
-            "SELECT service, day FROM service_days WHERE day BETWEEN ? AND ?",
-            arrayOf(today.minusDays(lookBehind).toEpochDay().toString(), today.plusDays(6).toEpochDay().toString()),
-        ).use { cursor ->
-            while (cursor.moveToNext()) days.getOrPut(cursor.getString(0)) { mutableListOf() }
-                .add(LocalDate.ofEpochDay(cursor.getLong(1)))
-        }
-        val times = trips.asSequence().flatMap { trip ->
-            days[trip.service].orEmpty().asSequence()
-                .map { TecDeparture(gtfsInstant(it, trip.seconds), trip.line, trip.headsign) }
-        }.filter { it.time >= now }.sortedBy { it.time }.distinct().take(12).toList()
-        TecDepartures(published, times)
     }
 
     fun trip(key: TecTripKey): TecTripSchedule? = read { db ->
@@ -153,25 +238,30 @@ internal class TecSchedule(context: Context) {
         }
         val schedule = mutableListOf<CourseStop>()
         db.rawQuery("SELECT data FROM trip_stops WHERE trip = ?", arrayOf(trip.number.toString())).use { cursor ->
-            while (cursor.moveToNext()) readGtfsChunk(cursor.getBlob(0), 4) { fields ->
+            val width = if (db.version >= JOURNEY_CACHE_VERSION) 5 else 4
+            while (cursor.moveToNext()) readGtfsChunk(cursor.getBlob(0), width) { fields ->
                 schedule += CourseStop(fields[0], fields[1], fields[2], fields[3])
             }
         }
-        val names = mutableMapOf<Int, Pair<String, String>>()
+        val stopInfo = mutableMapOf<Int, TecStop>()
         schedule.map { it.number }.distinct().chunked(300).forEach { numbers ->
             db.rawQuery(
-                "SELECT number, id, name FROM stops WHERE number IN (${numbers.joinToString(",") { "?" }})",
+                "SELECT number, id, name, lat, lon FROM stops WHERE number IN (${numbers.joinToString(",") { "?" }})",
                 numbers.map(Int::toString).toTypedArray(),
             ).use { cursor ->
-                while (cursor.moveToNext()) names[cursor.getInt(0)] = cursor.getString(1) to cursor.getString(2)
+                while (cursor.moveToNext()) stopInfo[cursor.getInt(0)] =
+                    TecStop(cursor.getString(1), cursor.getString(2), TecPoint(cursor.getDouble(3), cursor.getDouble(4)))
             }
         }
         val ordered = schedule.sortedBy { it.sequence }.distinctBy { it.sequence }
         val stops = ordered.mapIndexedNotNull { index, stop ->
-            val (id, name) = names[stop.number] ?: return@mapIndexedNotNull null
+            val (id, name, point) = stopInfo[stop.number] ?: return@mapIndexedNotNull null
             val departure = stop.departure >= 0 && (index < ordered.lastIndex || stop.arrival < 0)
             val seconds = if (departure) stop.departure else stop.arrival
-            TecTripStop(stop.sequence, id, name, seconds.takeIf { it >= 0 }?.let { gtfsInstant(key.day, it) }, departure)
+            TecTripStop(
+                stop.sequence, id, name, seconds.takeIf { it >= 0 }?.let { gtfsInstant(key.day, it) }, departure,
+                stop.arrival.takeIf { it >= 0 }?.let { gtfsInstant(key.day, it) }, point,
+            )
         }
         if (stops.isEmpty()) return@read null
         val geometry = mutableListOf<Pair<Int, TecPoint>>()
@@ -195,9 +285,8 @@ internal class TecSchedule(context: Context) {
         }
     }
 
-    private data class ScheduledTrip(val seconds: Int, val service: String, val line: String, val headsign: String)
     private data class Course(val number: Long, val line: String, val destination: String, val shape: String, val published: LocalDate)
-    private data class CourseStop(val sequence: Int, val number: Int, val arrival: Int, val departure: Int)
+    private data class CourseStop(val sequence: Int, val number: Int, val arrival: Int, val departure: Int, val access: Int = 0)
 }
 
 private fun importSchedule(archive: File, target: File, published: LocalDate) {
@@ -211,10 +300,6 @@ private fun importSchedule(archive: File, target: File, published: LocalDate) {
                 db.execSQL("CREATE TABLE trips (number INTEGER PRIMARY KEY, route TEXT, service TEXT, headsign TEXT, id TEXT UNIQUE, shape TEXT)")
                 db.execSQL("CREATE TABLE trip_stops (trip INTEGER, part INTEGER, data BLOB, PRIMARY KEY (trip, part)) WITHOUT ROWID")
                 db.execSQL("CREATE TABLE shapes (id TEXT, part INTEGER, data BLOB, PRIMARY KEY (id, part)) WITHOUT ROWID")
-                db.execSQL(
-                    """CREATE TABLE departures (stop INTEGER, seconds INTEGER, trip INTEGER,
-                        PRIMARY KEY (stop, seconds, trip)) WITHOUT ROWID"""
-                )
                 db.execSQL(
                     """CREATE TABLE service_days (day INTEGER, service TEXT,
                         PRIMARY KEY (day, service)) WITHOUT ROWID"""
@@ -233,16 +318,16 @@ private fun importSchedule(archive: File, target: File, published: LocalDate) {
                         }
                     }
                 }
-                val busRoutes = mutableMapOf<String, String>()
+                val supportedRoutes = mutableMapOf<String, String>()
                 db.compileStatement("INSERT INTO routes VALUES (?, ?, ?)").use { insert ->
                     zip.rows("routes.txt") { row ->
                         val id = row["route_id"]
                         val label = row["route_short_name"].ifBlank { row["route_long_name"] }
-                        val isBus = row["route_type"].toIntOrNull()?.let { it == 3 || it in 700..799 } == true
-                        if (isBus) busRoutes[id] = row["route_long_name"]
+                        val mode = TecMode.fromGtfs(row["route_type"].toIntOrNull())
+                        if (mode != TecMode.OTHER) supportedRoutes[id] = row["route_long_name"]
                         insert.bindString(1, id)
                         insert.bindString(2, label)
-                        insert.bindLong(3, if (isBus) 1 else 0)
+                        insert.bindLong(3, mode.cacheCode)
                         insert.execute()
                     }
                 }
@@ -270,7 +355,7 @@ private fun importSchedule(archive: File, target: File, published: LocalDate) {
                     zip.rows("trips.txt") { row ->
                         val route = row["route_id"]
                         val service = row["service_id"]
-                        val longName = busRoutes[route] ?: return@rows
+                        val longName = supportedRoutes[route] ?: return@rows
                         if (days[service].isNullOrEmpty()) return@rows
                         val number = trips.size + 1L
                         val id = row["trip_id"]
@@ -286,32 +371,25 @@ private fun importSchedule(archive: File, target: File, published: LocalDate) {
                         insert.execute()
                     }
                 }
-                var departureCount = 0
+                var stopTimeCount = 0
                 db.compileStatement("INSERT INTO trip_stops VALUES (?, ?, ?)").use { insertChunk ->
-                    val chunks = GtfsChunks<Long>(4) { trip, part, bytes ->
+                    val chunks = GtfsChunks<Long>(5) { trip, part, bytes ->
                         insertChunk.bindLong(1, trip)
                         insertChunk.bindLong(2, part.toLong())
                         insertChunk.bindBlob(3, bytes)
                         insertChunk.execute()
                     }
-                    db.compileStatement("INSERT OR IGNORE INTO departures VALUES (?, ?, ?)").use { insert ->
-                        zip.rows("stop_times.txt") { row ->
-                            val trip = trips[row["trip_id"]] ?: return@rows
-                            val stop = stops[row["stop_id"]] ?: return@rows
-                            val departure = gtfsSeconds(row["departure_time"])
-                            val sequence = row["stop_sequence"].toIntOrNull()
-                            if (sequence != null) {
-                                val arrival = gtfsSeconds(row["arrival_time"])
-                                chunks.add(trip, sequence, stop.toInt(), arrival ?: -1, departure ?: -1)
-                            }
-                            val pickup = row["pickup_type"]
-                            if (departure == null || (pickup.isNotEmpty() && pickup != "0")) return@rows
-                            insert.bindLong(1, stop)
-                            insert.bindLong(2, departure.toLong())
-                            insert.bindLong(3, trip)
-                            insert.execute()
-                            departureCount++
-                        }
+                    zip.rows("stop_times.txt") { row ->
+                        val trip = trips[row["trip_id"]] ?: return@rows
+                        val stop = stops[row["stop_id"]] ?: return@rows
+                        val sequence = row["stop_sequence"].toIntOrNull() ?: return@rows
+                        val arrival = gtfsSeconds(row["arrival_time"])
+                        val departure = gtfsSeconds(row["departure_time"])
+                        val noPickup = row["pickup_type"].trim().let { it.isNotEmpty() && it != "0" }
+                        val noDropOff = row["drop_off_type"].trim().let { it.isNotEmpty() && it != "0" }
+                        val access = (if (noPickup) NO_PICKUP else 0) or (if (noDropOff) NO_DROP_OFF else 0)
+                        chunks.add(trip, sequence, stop.toInt(), arrival ?: -1, departure ?: -1, access)
+                        stopTimeCount++
                     }
                     chunks.flush()
                 }
@@ -333,8 +411,8 @@ private fun importSchedule(archive: File, target: File, published: LocalDate) {
                     }
                     chunks.flush()
                 }
-                if (departureCount == 0) throw IOException("Aucun départ TEC trouvé")
-                db.version = TRIP_CACHE_VERSION
+                if (stopTimeCount == 0) throw IOException("Aucun départ TEC trouvé")
+                db.version = SCHEDULE_CACHE_VERSION
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()

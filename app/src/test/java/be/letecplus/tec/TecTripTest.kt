@@ -40,6 +40,39 @@ class TecTripTest {
         assertNull(tripTimes(listOf(stop), update.copy(cancelled = true)).single().predicted)
     }
 
+    @Test fun arrivalUsesItsOwnEventAndScheduledTimeWhenABusWaitsAtTheStop() {
+        val stop = TecTripStop(2, "stop-2", "Arrêt", noon.plusSeconds(120), true, arrival = noon)
+        val update = TecTripUpdate(noon, false, null, listOf(
+            TecStopPrediction(2, stop.id, false, false, TecTimePrediction(null, 30), TecTimePrediction(null, 60))
+        ))
+        assertEquals(noon.plusSeconds(30), tripTimes(listOf(stop), update).single().predicted)
+        assertEquals(noon.plusSeconds(180), tripTimes(listOf(stop), update, preferDeparture = true).single().predicted)
+        val departureOnly = update.copy(stops = listOf(update.stops.single().copy(
+            arrival = null, departure = TecTimePrediction(noon.plusSeconds(180), null)
+        )))
+        assertEquals(noon.plusSeconds(60), tripTimes(listOf(stop), departureOnly).single().predicted)
+    }
+
+    @Test fun fillsMissingArrivalsFromFreshGpsWithoutReplacingOfficialTimes() {
+        val start = TecPoint(50.4, 4.4)
+        val end = TecPoint(50.41, 4.4)
+        val midway = TecPoint(50.405, 4.4)
+        val first = TecTripStop(1, "first", "Départ", noon.minusSeconds(90), true, point = start)
+        val next = TecTripStop(2, "next", "Arrêt", noon.plusSeconds(30), true, point = end)
+        val last = TecTripStop(3, "last", "Terminus", noon.plusSeconds(120), false)
+        val published = noon.plusSeconds(150)
+        val times = listOf(TecTripTime(first, null, null), TecTripTime(next, null, null), TecTripTime(last, published, 30))
+        val vehicle = TecVehicle("bus", "route", midway, noon, null, 2)
+        val shape = listOf(start, end)
+        val result = times.withGpsEstimates(shape, vehicle, noon)
+        assertNull(result[0].predicted)
+        assertEquals(noon.plusSeconds(60), result[1].predicted)
+        assertTrue(result[1].estimatedFromGps)
+        assertEquals(times[2], result[2])
+        assertEquals(times, times.withGpsEstimates(shape, vehicle, noon.plusSeconds(91)))
+        assertEquals(times, times.withGpsEstimates(shape, vehicle.copy(point = TecPoint(50.405, 4.41)), noon))
+    }
+
     @Test fun packedChunksRoundTripOutOfOrderGroupsAndNegativeDeltas() {
         val decoded = mutableListOf<Pair<String, List<Int>>>()
         val chunks = GtfsChunks<String>(3) { key, _, bytes ->
