@@ -38,7 +38,7 @@ Sur émulateur : choisir une image avec prise en charge OpenGL ES et injecter un
 
 ## Données et confidentialité
 
-Par défaut, l’application appelle directement les flux publics. Le mode abonné dans Android Studio passe par un relais local. Les mises à jour GPS s’arrêtent quand l’écran quitte le premier plan. La carte peut être utilisée sans permission de localisation. Les coordonnées GPS restent dans l’application ; les requêtes de carte révèlent au fournisseur les zones consultées et l’adresse IP. Le bouton de guidage transmet la destination choisie à l’application sélectionnée.
+Par défaut, l’application appelle directement les flux publics. Le mode abonné est disponible dans une compilation `debug` locale. Les mises à jour GPS s’arrêtent quand l’écran quitte le premier plan. La carte peut être utilisée sans permission de localisation. Les coordonnées GPS restent dans l’application. Les requêtes de carte révèlent au fournisseur les zones consultées et l’adresse IP. Le bouton de guidage transmet la destination choisie à l’application sélectionnée.
 
 Fond : [OpenFreeMap](https://openfreemap.org/), données © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Respecter les conditions des fournisseurs ; évaluer l’hébergement et les exigences hors ligne avant une mise en production.
 

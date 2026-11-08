@@ -3,6 +3,8 @@
 **/build/
 local.properties
 api.local
+*.apk
+*.aab
 *.iml
 .idea/
 *.jks

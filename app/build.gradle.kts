@@ -1,13 +1,29 @@
-import java.util.Properties
+import com.android.build.api.variant.BuildConfigField
 
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
 
-val localTecApi = providers.gradleProperty("letec.localApi").orNull
-    ?: providers.fileContents(rootProject.layout.projectDirectory.file("local.properties")).asText.orNull
-        ?.let { text -> Properties().apply { load(text.reader()) }.getProperty("letec.localApi") }
+val repositoryDirectory = rootProject.projectDir.canonicalFile
+val apiFile = providers.environmentVariable("LOCALAPPDATA").filter { it.isNotBlank() }
+    .map { File(it, "LetecPlus/api.local") }
+    .orElse(providers.systemProperty("user.home").map { File(it, ".local/share/LetecPlus/api.local") })
+    .map {
+        val path = it.canonicalFile
+        require(!path.toPath().startsWith(repositoryDirectory.toPath())) {
+            "Le fichier api.local doit rester hors du dépôt."
+        }
+        path
+    }
+val localApiKey = providers.fileContents(layout.file(apiFile)).asText.orElse("").map { contents ->
+    val lines = contents.removePrefix("\uFEFF").lineSequence()
+        .map(String::trim).filter { it.isNotEmpty() && !it.startsWith("#") }.toList()
+    require(lines.size <= 1) { "Mets une seule clé Belgian Mobility dans api.local." }
+    val key = lines.singleOrNull().orEmpty().removePrefix("BMC_API_KEY=").trim()
+    require(key.matches(Regex("[A-Za-z0-9_-]*"))) { "Format de clé Belgian Mobility invalide dans api.local." }
+    key
+}
 
 android {
     namespace = "be.letecplus"
@@ -19,15 +35,10 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("boolean", "USE_LOCAL_TEC_API", "false")
+        buildConfigField("String", "BMC_API_KEY", "\"\"")
     }
     buildFeatures {
         buildConfig = true
-    }
-    buildTypes {
-        debug {
-            buildConfigField("boolean", "USE_LOCAL_TEC_API", (localTecApi == "true").toString())
-        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -35,6 +46,16 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 }
+
+if (providers.environmentVariable("GITHUB_ACTIONS").orNull != "true") {
+    androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
+        variant.buildConfigFields.put(
+            "BMC_API_KEY",
+            localApiKey.map { key -> BuildConfigField("String", "\"$key\"", null) },
+        )
+    }
+}
+
 dependencies {
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("org.maplibre.gl:android-sdk:11.8.0")
