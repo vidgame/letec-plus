@@ -20,6 +20,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.location.LocationManagerCompat
+import be.letecplus.tec.JourneyPlace
+import be.letecplus.tec.TecPoint
 import org.maplibre.android.MapLibre
 import org.maplibre.android.annotations.Icon
 import org.maplibre.android.annotations.IconFactory
@@ -89,21 +91,26 @@ class MainActivity : ComponentActivity() {
             onLocate = ::locate,
             onClear = ::clearDestination,
             onNavigate = ::openNavigation,
+            onPlan = { openTecSearch(journey = true) },
             onRetry = ::loadStyle,
             onLocationSettings = ::openLocationSettings,
             onTecToggle = { tec.toggle() },
-            onTecSchedules = { tec.showSchedules() },
+            onTecLineSearch = { openTecSearch(journey = false) },
             onTecSource = { tec.openSource() },
             onTripClose = { tec.closeTrip() },
             onTripFit = {
                 follow = false
                 tec.fitTrip()
             },
+            onJourneyOptions = { tec.closeJourneyMap() },
             onTripLayoutChanged = { tec.onTripLayoutChanged() },
         )
-        tec = TecMap(this, screen, savedInstanceState?.getBoolean("tec_live") == true)
+        tec = TecMap(
+            this, screen, savedInstanceState?.getBoolean("tec_live") == true, savedInstanceState?.getString("tec_line"),
+            reloadMap = ::loadStyle,
+        ) { follow = false }
         onBackPressedDispatcher.addCallback(this) {
-            if (!screen.collapseTecTrip() && !tec.closeTrip()) {
+            if (!tec.closeJourneyMap() && !screen.collapseTecTrip() && !tec.closeTrip()) {
                 isEnabled = false
                 onBackPressedDispatcher.onBackPressed()
                 isEnabled = true
@@ -242,6 +249,16 @@ class MainActivity : ComponentActivity() {
             screen.showNavigationError()
         }
     }
+
+    private fun openTecSearch(journey: Boolean) {
+        val origin = position?.takeIf {
+            hasLocationPermission() && SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos <= 120_000_000_000L
+        }?.let { JourneyPlace(getString(R.string.my_location), TecPoint(it.latitude, it.longitude)) }
+        val pin = destination?.let {
+            JourneyPlace(getString(R.string.tec_journey_pin), TecPoint(it.latitude, it.longitude))
+        }
+        tec.showSearch(journey, origin, pin)
+    }
     override fun onStart() { super.onStart(); started = true; mapView.onStart(); if (hasLocationPermission()) startLocation() }
     override fun onResume() {
         super.onResume()
@@ -265,6 +282,7 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
         mapView.onSaveInstanceState(outState)
         outState.putBoolean("tec_live", tec.enabled)
+        outState.putString("tec_line", tec.lineFilter)
         destination?.let { outState.putDouble("destination_lat", it.latitude); outState.putDouble("destination_lon", it.longitude) }
     }
 }

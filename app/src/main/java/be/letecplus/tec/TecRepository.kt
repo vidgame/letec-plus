@@ -15,19 +15,22 @@ import kotlinx.coroutines.withContext
 internal class TecRepository private constructor(context: Context) {
     val schedule = TecSchedule(context)
     private val connection = context.getSystemService(ConnectivityManager::class.java)
-    private val livePrefs = context.getSharedPreferences(
-        if (hasTecSubscription) "tec_live_subscription" else "tec_live",
-        Context.MODE_PRIVATE,
-    )
+    private val publicPrefs = context.getSharedPreferences("tec_live", Context.MODE_PRIVATE)
+    // Ignore quota errors recorded before the switch to BMC's partner header.
+    private val subscriptionPrefs = context.getSharedPreferences("tec_live_partner_subscription", Context.MODE_PRIVATE)
     private val liveLock = Mutex()
-    private val vehicles = Feed("positions", TEC_VEHICLE_URL, 2, TecSnapshot::parse, TecSnapshot::published)
-    private val trips = Feed("trips", TEC_TRIP_URL, 8, TecTripUpdates::parse, TecTripUpdates::published)
+    private val vehicles = Feed("positions", "vehicle-position", 2, TecSnapshot::parse, TecSnapshot::published)
+    private val trips = Feed("trips", "trip-update", 8, TecTripUpdates::parse, TecTripUpdates::published)
 
     enum class LiveStatus { LOADING, AVAILABLE, UNAVAILABLE, LIMITED }
     data class Live<T>(val snapshot: T? = null, val status: LiveStatus = LiveStatus.LOADING)
 
     val live get() = vehicles.live
     val tripUpdates get() = trips.live
+    val usingPublicFallback get() = hasTecSubscription && subscriptionQuotaActive(Instant.now())
+
+    private fun subscriptionQuotaActive(now: Instant): Boolean =
+        now.epochSecond < subscriptionPrefs.getLong("quota_until", 0)
 
     fun refreshSchedule(): TecScheduleInfo? = schedule.refreshIfDue(::online)
 
@@ -40,12 +43,16 @@ internal class TecRepository private constructor(context: Context) {
 
     private fun <T> fetchIfDue(feed: Feed<T>) {
         val now = Instant.now()
+        val fallback = hasTecSubscription && subscriptionQuotaActive(now)
+        val subscribed = hasTecSubscription && !fallback
+        val livePrefs = if (subscribed) subscriptionPrefs else publicPrefs
+        val request = if (subscribed) feed.subscriptionRequest else feed.publicRequest
         val storedLimit = livePrefs.getLong("limited_until", 0)
         if (now.epochSecond < storedLimit) {
             feed.live = feed.live.copy(status = LiveStatus.LIMITED)
             return
         }
-        val recent = if (hasTecSubscription) emptyList() else livePrefs.getString("requests", "").orEmpty().split(',')
+        val recent = if (subscribed) emptyList() else livePrefs.getString("requests", "").orEmpty().split(',')
             .mapNotNull(String::toLongOrNull).filter { it > now.epochSecond - 86_400 }
         if (recent.size >= 80) {
             feed.live = feed.live.copy(status = LiveStatus.LIMITED)
@@ -56,41 +63,51 @@ internal class TecRepository private constructor(context: Context) {
             return
         }
         val lastKey = "last_${feed.name}"
-        if (now < feed.retryAt || now.epochSecond - livePrefs.getLong(lastKey, 0) < 30) return
+        val interval = if (fallback) 60 else 30
+        if (now < request.retryAt || now.epochSecond - livePrefs.getLong(lastKey, 0) < interval) return
         val edit = livePrefs.edit().putLong(lastKey, now.epochSecond)
-        if (!hasTecSubscription) edit.putString("requests", (recent + now.epochSecond).joinToString(","))
+        if (!subscribed) edit.putString("requests", (recent + now.epochSecond).joinToString(","))
         val saved = edit.commit()
         if (!saved) {
             feed.live = feed.live.copy(status = LiveStatus.UNAVAILABLE)
             return
         }
         try {
-            tecGet(feed.url, "application/protobuf", etag = feed.etag) { response, unchanged ->
+            val url = tecLiveUrl(feed.endpoint, subscribed)
+            tecGet(url, "application/protobuf", etag = request.etag) { response, unchanged ->
                 if (!unchanged) {
                     val bytes = ByteArrayOutputStream()
                     response.inputStream.use { it.copyLimitedTo(bytes, feed.maxMegabytes * 1024L * 1024) }
                     val snapshot = feed.decode(bytes.toByteArray())
                     if (feed.live.snapshot?.let(feed.published)?.isAfter(feed.published(snapshot)) != true) {
                         feed.live = Live(snapshot, LiveStatus.AVAILABLE)
-                        feed.etag = response.getHeaderField("ETag")
+                        request.etag = response.getHeaderField("ETag")
                     }
                 } else {
                     feed.live = feed.live.copy(status = LiveStatus.AVAILABLE)
                 }
             }
-            feed.failures = 0
+            request.failures = 0
         } catch (error: IOException) {
-            feed.failures = (feed.failures + 1).coerceAtMost(4)
-            feed.retryAt = maxOf(
-                Instant.now().plusSeconds(30L shl feed.failures), (error as? TecHttpException)?.retryAt ?: Instant.EPOCH
+            val httpError = error as? TecHttpException
+            request.failures = (request.failures + 1).coerceAtMost(4)
+            request.retryAt = maxOf(
+                Instant.now().plusSeconds(30L shl request.failures), httpError?.retryAt ?: Instant.EPOCH
             )
-            if (error is TecHttpException && (error.status == 429 || (!hasTecSubscription && error.status == 403))) {
-                val limit = maxOf(feed.retryAt, error.retryAt ?: now.plusSeconds(900))
-                livePrefs.edit().putLong("limited_until", limit.epochSecond).apply()
-                feed.live = feed.live.copy(status = LiveStatus.LIMITED)
-            } else {
-                feed.live = feed.live.copy(status = LiveStatus.UNAVAILABLE)
+            val status = when {
+                // BMC reports an exhausted subscription quota with HTTP 403 and Retry-After.
+                subscribed && httpError?.status == 403 && httpError.retryAt != null -> {
+                    subscriptionPrefs.edit().putLong("quota_until", request.retryAt.epochSecond).apply()
+                    LiveStatus.LIMITED
+                }
+                httpError != null && (httpError.status == 429 || (!subscribed && httpError.status == 403)) -> {
+                    val limit = maxOf(request.retryAt, httpError.retryAt ?: now.plusSeconds(900))
+                    livePrefs.edit().putLong("limited_until", limit.epochSecond).apply()
+                    LiveStatus.LIMITED
+                }
+                else -> LiveStatus.UNAVAILABLE
             }
+            feed.live = feed.live.copy(status = status)
             Log.w("TecRepository", "Flux TEC indisponible (${feed.name})", error)
         }
     }
@@ -100,12 +117,17 @@ internal class TecRepository private constructor(context: Context) {
 
     private class Feed<T>(
         val name: String,
-        val url: String,
+        val endpoint: String,
         val maxMegabytes: Int,
         val decode: (ByteArray) -> T,
         val published: (T) -> Instant,
     ) {
         @Volatile var live = Live<T>()
+        val subscriptionRequest = RequestState()
+        val publicRequest = RequestState()
+    }
+
+    private class RequestState {
         var etag: String? = null
         var retryAt: Instant = Instant.EPOCH
         var failures = 0

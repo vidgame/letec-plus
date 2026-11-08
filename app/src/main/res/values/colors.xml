@@ -8,4 +8,9 @@
     <color name="explorer_soft_green">#EAF2E4</color>
     <color name="explorer_map_placeholder">#E5EDE2</color>
     <color name="explorer_position">#235FC4</color>
+    <color name="trip_early">#21549B</color>
+    <color name="trip_on_time">#216148</color>
+    <color name="trip_late">#8A4700</color>
+    <color name="trip_very_late">#A12636</color>
+    <color name="journey_metro">#253E79</color>
 </resources>
