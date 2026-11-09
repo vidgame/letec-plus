@@ -97,11 +97,13 @@ class MainActivity : ComponentActivity() {
             onTecToggle = { tec.toggle() },
             onTecLineSearch = { openTecSearch(journey = false) },
             onTecSource = { tec.openSource() },
+            onTecInfo = { tec.showDataInfo() },
             onTripClose = { tec.closeTrip() },
             onTripFit = {
                 follow = false
                 tec.fitTrip()
             },
+            onTripStop = { tec.focusStop(it) },
             onJourneyOptions = { tec.closeJourneyMap() },
             onTripLayoutChanged = { tec.onTripLayoutChanged() },
         )
@@ -221,7 +223,7 @@ class MainActivity : ComponentActivity() {
         positionMarker?.let(ready::removeMarker)
         val point = LatLng(current.latitude, current.longitude)
         positionMarker = ready.addMarker(MarkerOptions().position(point).icon(positionIcon).title(getString(R.string.my_location)))
-        if (follow) ready.animateCamera(CameraUpdateFactory.newLatLngZoom(point, 16.0))
+        if (follow) ready.animateCamera(CameraUpdateFactory.newLatLngZoom(point, 14.0))
     }
     private fun renderDestination() {
         val ready = map ?: return

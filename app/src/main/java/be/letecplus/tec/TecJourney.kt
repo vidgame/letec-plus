@@ -45,9 +45,24 @@ internal sealed interface JourneyLeg {
 internal data class TecJourney(val legs: List<JourneyLeg>, val rides: Int) {
     val arrival get() = legs.last().arrival
     val services get() = legs.filterIsInstance<JourneyLeg.Ride>()
-    val departure get() = services.first().departure - (legs.first() as? JourneyLeg.Walk)
-        .let { if (it == null) 0L else it.arrival - it.departure }
+    val departure get() = services.firstOrNull()?.let { ride ->
+        ride.departure - (legs.first() as? JourneyLeg.Walk).let { if (it == null) 0L else it.arrival - it.departure }
+    } ?: legs.first().departure
     val walkingMetres get() = legs.filterIsInstance<JourneyLeg.Walk>().sumOf { it.metres }
+}
+
+internal fun directWalkingJourney(from: JourneyPlace, to: JourneyPlace, departure: Instant): TecJourney? {
+    val distance = from.point.distanceKm(to.point)
+    if (distance <= 0.0 || distance > 3.0) return null
+    val walk = walkLeg(from.name, to.name, from.point, to.point, departure.epochSecond, distance)
+    return TecJourney(listOf(walk), rides = 0)
+}
+
+internal fun journeyOptions(transit: List<TecJourney>?, walking: TecJourney?): List<TecJourney>? {
+    if (walking == null) return transit
+    return (transit.orEmpty() + walking)
+        .sortedWith(compareBy<TecJourney> { it.arrival }.thenBy { it.rides })
+        .take(MAX_JOURNEY_OPTIONS)
 }
 
 internal class JourneyStops(stops: Collection<TecStop>) {

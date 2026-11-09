@@ -10,7 +10,7 @@ Première base d’une application Android de mobilité, en Kotlin. Nom provisoi
 - Localisation Android au premier plan, GPS ou réseau suivant les autorisations disponibles ; position approximative acceptée.
 - Bouton « Ma position », suivi de la caméra jusqu’au déplacement manuel de la carte.
 - « Rechercher » permet de filtrer les véhicules par numéro de ligne ou par destination. Les horaires des bus et du métro léger TEC de Charleroi restent disponibles hors ligne après leur téléchargement.
-- « Itinéraire » compare jusqu’à quatre trajets TEC. Les fiches détaillent la marche, les correspondances et les horaires prévus ou en direct. Le bouton « Voir sur la carte » affiche le tracé de l’option choisie.
+- « Itinéraire » recherche un lieu ou un arrêt pour le départ et l’arrivée, puis classe jusqu’à quatre options par heure d’arrivée. Les fiches détaillent la marche, les correspondances et les horaires prévus ou en direct.
 - « Bus et métro » active les positions du direct sur la carte. Un appui sur un pictogramme ouvre la fiche de la course avec le tracé officiel, les arrêts, les heures prévues et les écarts en direct lorsqu’ils sont publiés.
 - Destination choisie par appui long, conservée lors d’une rotation, effaçable.
 - « Ouvrir le guidage » transmet la destination à une application compatible via une URI `geo:`. Le calcul de trajet et le guidage sont effectués par cette application.
@@ -41,6 +41,8 @@ Sur émulateur : choisir une image avec prise en charge OpenGL ES et injecter un
 
 Par défaut, l’application appelle directement les flux publics. Le mode abonné est disponible dans une compilation `debug` locale. Les mises à jour GPS s’arrêtent quand l’écran quitte le premier plan. La carte peut être utilisée sans permission de localisation. Les coordonnées GPS restent dans l’application. Les requêtes de carte révèlent au fournisseur les zones consultées et l’adresse IP. Le bouton de guidage transmet la destination choisie à l’application sélectionnée.
 
+À partir de trois caractères, le texte saisi dans les champs de départ et de destination est envoyé à [Photon](https://github.com/komoot/photon) après une courte pause de saisie. Photon utilise les données OpenStreetMap. Les recherches d’arrêts TEC et le calcul des trajets utilisent l’index local. Les distances et durées de marche sont estimées à partir des coordonnées.
+
 Fond : [OpenFreeMap](https://openfreemap.org/), données © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Respecter les conditions des fournisseurs ; évaluer l’hébergement et les exigences hors ligne avant une mise en production.
 
 ### Données TEC
@@ -56,6 +58,6 @@ Source des horaires et positions : [LETEC – Open Data via Belgian Mobility](ht
 
 ## Prochaines étapes
 
-Recherche d’adresses, moteur d’itinéraires intégré, modes marche/vélo/transports et favoris.
+Tracés piétons sur la voirie, vélo et favoris.
 
 Le nom affiché se change dans `app/src/main/res/values/strings.xml`. L’identifiant provisoire est `be.letecplus` ; le fixer avant une première publication Play Store.

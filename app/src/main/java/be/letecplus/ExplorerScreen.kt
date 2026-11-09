@@ -1,5 +1,6 @@
 package be.letecplus
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -12,10 +13,10 @@ import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.animation.DecelerateInterpolator
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageButton
@@ -25,6 +26,7 @@ import android.widget.LinearLayout.LayoutParams
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.animation.doOnEnd
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.core.view.ViewCompat
@@ -33,6 +35,8 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
+import be.letecplus.tec.TecStop
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import org.maplibre.android.maps.MapView
 
@@ -43,6 +47,8 @@ internal data class TripPanelRow(
     val current: Boolean = false,
     val liveDetail: String? = null,
     val delaySeconds: Long? = null,
+    val highlighted: Boolean = false,
+    val mapStop: TecStop? = null,
 )
 internal data class TripPanelModel(
     val title: String,
@@ -51,11 +57,12 @@ internal data class TripPanelModel(
     val source: String,
     val hasTrace: Boolean,
     val rows: List<TripPanelRow> = emptyList(),
+    val stopPassages: Boolean = false,
 )
 
 internal class ExplorerScreen(
     private val context: Context,
-    mapView: MapView,
+    private val mapView: MapView,
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
     onLocate: () -> Unit,
@@ -67,8 +74,10 @@ internal class ExplorerScreen(
     onTecToggle: () -> Unit,
     onTecLineSearch: () -> Unit,
     onTecSource: () -> Unit,
+    private val onTecInfo: () -> Unit,
     onTripClose: () -> Unit,
     onTripFit: () -> Unit,
+    private val onTripStop: (TecStop) -> Unit,
     onJourneyOptions: () -> Unit,
     private val onTripLayoutChanged: () -> Unit,
 ) {
@@ -87,15 +96,22 @@ internal class ExplorerScreen(
 
     val root = column()
     private val body = column()
-    var isTripExpanded = false
-        private set
+    val isTripExpanded get() = tripProgress == 1f
+    private var tripProgress = 0f
+    private var collapsedTripSize = 0
+    private var collapsedMapWidth = 0
+    private var collapsedMapHeight = 0
+    private var tripAnimation: ValueAnimator? = null
+    private var tripTargetExpanded = false
+    private var tripDragOrigin = 0f
+    private var tripDragging = false
     private val destinationTitle = label(22, ink, emphasis = true)
     private val destinationDetails = label(14, muted)
     private val clear = iconButton(R.drawable.ic_explorer_close, R.string.clear_destination, softGreen, onClear)
     private val navigate = actionButton(
         R.string.open_navigation, forest, white, endIcon = R.drawable.ic_explorer_arrow, action = onNavigate
     )
-    private val plan = actionButton(R.string.tec_journey_open, lime, forest, action = onPlan)
+    private val plan = actionButton(R.string.tec_journey_open, white, forest, action = onPlan)
     private val navigationMessage = label(13, muted).apply {
         setText(R.string.navigation_unavailable)
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -138,20 +154,6 @@ internal class ExplorerScreen(
     }
     private val tecToggle = actionButton(R.string.tec_live, white, forest, action = onTecToggle)
     private val tecLineSearch = actionButton(R.string.tec_line_search, white, forest, action = onTecLineSearch)
-    private val tecStatus = label(12, ink, emphasis = true).apply {
-        setPadding(dp(12), dp(9), dp(12), dp(9))
-    }
-    private val tecSource = label(11, muted).apply {
-        setPadding(dp(12), 0, dp(12), dp(9))
-    }
-    private val tecDetails = column().apply {
-        background = surface(white, 16)
-        elevation = dp(2).toFloat()
-        addView(tecStatus)
-        addView(tecSource)
-        setOnClickListener { onTecSource() }
-        isVisible = false
-    }
     private val mapFrame = mapSurface(mapView, onZoomIn, onZoomOut, onLocate)
     private val tripTitle = label(20, ink, emphasis = true).apply { ViewCompat.setAccessibilityHeading(this, true) }
     private val tripDirection = label(13, muted).apply {
@@ -164,7 +166,7 @@ internal class ExplorerScreen(
         setOnClickListener { onTecSource() }
     }
     private val tripTrace = actionButton(R.string.tec_trip_fit, lime, forest) {
-        if (collapseTecTrip()) mapFrame.doOnNextLayout { onTripFit() } else onTripFit()
+        withVisibleMap(onTripFit)
     }
     private val tripChevron = ImageView(context).apply {
         setImageResource(R.drawable.ic_explorer_expand)
@@ -178,28 +180,17 @@ internal class ExplorerScreen(
             addView(tripDirection)
         }, LayoutParams(0, WRAP_CONTENT, 1f))
         addView(tripChevron, LayoutParams(dp(20), dp(20)).apply { marginStart = dp(4) })
-        setOnClickListener { setTripExpanded(!isTripExpanded) }
-        val swipe = TripSwipe(context)
-        var resizing = false
+        setOnClickListener { setTripExpanded(!tripTargetExpanded) }
+        val swipe = tripSwipe()
         setOnTouchListener { view, event ->
-            if (event.actionMasked == MotionEvent.ACTION_DOWN) resizing = false
-            val expand = swipe.detect(event, atTop = true)
-            if (expand != null && setTripExpanded(expand)) {
-                view.isPressed = false
-                resizing = true
-            }
-            resizing
+            swipe.handle(event, atTop = true).also { if (it) view.isPressed = false }
         }
     }
     private val tripRows = column()
-    private val tripScroll = TripScrollView(context, ::setTripExpanded).apply { addView(tripRows) }
+    private val tripScroll = TripScrollView(context, tripSwipe()).apply { addView(tripRows) }
     private val previewHeight = dp(if (config.screenHeightDp < 650) 105 else 146)
     private val tripTable = column().apply {
-        addView(tripRow(TripPanelRow(
-            context.getString(R.string.tec_trip_stop),
-            context.getString(R.string.tec_trip_planned),
-            context.getString(R.string.tec_trip_live),
-        ), header = true))
+        addView(tripHeader(stopPassages = false))
         addView(tripScroll, LayoutParams(MATCH_PARENT, previewHeight))
     }
     private val tripCard = column().apply {
@@ -217,7 +208,12 @@ internal class ExplorerScreen(
         addView(tripSource, rowParams(top = 5))
         isVisible = false
     }
-    private val destinationPane = if (wide) ScrollView(context).apply { addView(destinationCard()) } else destinationCard()
+    private val destinationSummary = destinationCard().apply { isVisible = false }
+    private val destinationArea = column().apply {
+        addView(destinationSummary)
+        addView(locationPanel)
+    }
+    private val destinationPane = if (wide) ScrollView(context).apply { addView(destinationArea) } else destinationArea
     private val journeyMapTitle = label(20, ink, emphasis = true).apply { ViewCompat.setAccessibilityHeading(this, true) }
     private val journeyMapDetails = label(13, muted)
     private val journeyMapCard = column().apply {
@@ -254,11 +250,12 @@ internal class ExplorerScreen(
             body.addView(footer, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
         sizeTripPane()
+        updateTripHeadingAction()
     }
 
     fun showJourneyMap(title: String?, details: Int = R.string.tec_journey_map_legend) {
         journeyMapCard.isVisible = title != null
-        destinationPane.isVisible = title == null && lastTrip == null
+        updateFooter()
         if (title != null) {
             journeyMapTitle.text = title
             journeyMapDetails.setText(details)
@@ -266,15 +263,13 @@ internal class ExplorerScreen(
     }
 
     fun showDestination(destination: Destination?) {
-        destinationTitle.setText(if (destination == null) R.string.destination_prompt else R.string.destination_selected)
-        destinationDetails.text = if (destination == null) {
-            context.getString(R.string.destination_hint)
-        } else {
-            context.getString(R.string.destination_coordinates, destination.latitude, destination.longitude)
+        destinationSummary.isVisible = destination != null
+        if (destination != null) {
+            destinationTitle.setText(R.string.destination_selected)
+            destinationDetails.text = context.getString(R.string.destination_coordinates, destination.latitude, destination.longitude)
         }
-        clear.isVisible = destination != null
-        navigate.isVisible = destination != null
         navigationMessage.isVisible = false
+        updateFooter()
     }
 
     fun showNavigationError() {
@@ -286,6 +281,13 @@ internal class ExplorerScreen(
         locationSettings.isVisible = settingsLabel != 0
         if (settingsLabel != 0) locationSettings.setText(settingsLabel)
         locationPanel.isVisible = true
+        updateFooter()
+    }
+
+    private fun updateFooter() {
+        destinationPane.isVisible = !tripCard.isVisible && !journeyMapCard.isVisible &&
+            (destinationSummary.isVisible || locationPanel.isVisible)
+        footer.isVisible = destinationPane.isVisible || tripCard.isVisible || journeyMapCard.isVisible
     }
 
     fun showMapState(state: MapState) {
@@ -295,17 +297,11 @@ internal class ExplorerScreen(
 
     val isMapUnavailable get() = mapError.isVisible
 
-    fun showTecLive(enabled: Boolean, status: String = "", source: String? = null) {
+    fun showTecLive(enabled: Boolean) {
         if (tecToggle.isSelected != enabled) {
             tecToggle.isSelected = enabled
             tecToggle.background = ripple(if (enabled) lime else white, 18)
         }
-        tecDetails.isVisible = enabled
-        tecDetails.isClickable = source != null
-        tecDetails.isFocusable = source != null
-        if (tecStatus.text.toString() != status) tecStatus.text = status
-        tecSource.isVisible = source != null
-        if (tecSource.text.toString() != source.orEmpty()) tecSource.text = source
     }
 
     fun showTecLine(line: String?) {
@@ -317,10 +313,15 @@ internal class ExplorerScreen(
         if (lastTrip == model) return
         val previous = lastTrip
         lastTrip = model
-        destinationPane.isVisible = model == null && !journeyMapCard.isVisible
         tripCard.isVisible = model != null
+        updateFooter()
         if (model == null) {
-            collapseTecTrip()
+            if (tripProgress != 0f || tripAnimation != null || tripDragging) {
+                cancelTripAnimation()
+                tripDragging = false
+                tripTargetExpanded = false
+                finishTripMotion(0f)
+            }
             return
         }
         tripTitle.text = model.title
@@ -334,15 +335,22 @@ internal class ExplorerScreen(
         tripHeading.isFocusable = tripTable.isVisible
         tripSource.text = model.source
         tripSource.isVisible = model.source.isNotBlank()
+        if (model.stopPassages != (previous?.stopPassages ?: false) || previous == null) {
+            tripTable.removeViewAt(0)
+            tripTable.addView(tripHeader(model.stopPassages), 0)
+        }
         if (model.rows != previous?.rows) {
             val oldY = tripScroll.scrollY
             tripRows.removeAllViews()
-            model.rows.forEach { tripRows.addView(tripRow(it)) }
+            model.rows.forEach { tripRows.addView(tripRow(it, showLive = !model.stopPassages)) }
             tripScroll.post {
                 if (lastTrip?.rows != model.rows) return@post
-                val focus = model.rows.indexOfFirst { it.current }
-                val firstLoad = previous?.rows.isNullOrEmpty()
-                val top = if (firstLoad) tripRows.getChildAt(focus)?.top ?: 0 else oldY
+                val highlighted = model.rows.indexOfFirst { it.highlighted }
+                val focusChanged = highlighted >= 0 && highlighted != previous?.rows?.indexOfFirst { it.highlighted }
+                val focus = if (highlighted >= 0) highlighted else model.rows.indexOfFirst { it.current }
+                val top = if (focusChanged || previous?.rows.isNullOrEmpty()) {
+                    tripRows.getChildAt(focus)?.top ?: 0
+                } else oldY
                 tripScroll.scrollTo(0, top)
             }
         }
@@ -350,51 +358,172 @@ internal class ExplorerScreen(
 
     fun collapseTecTrip(): Boolean = setTripExpanded(false)
 
-    private fun setTripExpanded(expanded: Boolean): Boolean {
-        if (isTripExpanded == expanded || (expanded && lastTrip?.rows.isNullOrEmpty())) return false
-        isTripExpanded = expanded
-        sizeTripPane()
-        if (expanded) onTripLayoutChanged() else mapFrame.doOnNextLayout { onTripLayoutChanged() }
+    private fun withVisibleMap(action: () -> Unit) {
+        if (!setTripExpanded(false, action)) action()
+    }
+
+    private fun tripSwipe() = TripSwipe(context, ::beginTripDrag, ::dragTrip, ::endTripDrag)
+
+    private fun beginTripDrag(expand: Boolean): Boolean {
+        if (lastTrip?.rows.isNullOrEmpty() || (expand && isTripExpanded) || (!expand && tripProgress == 0f)) return false
+        measureCollapsedTrip()
+        cancelTripAnimation()
+        tripDragOrigin = tripProgress
+        tripDragging = true
         return true
+    }
+
+    private fun dragTrip(distance: Float) {
+        if (!tripDragging) return
+        val travel = if (wide) body.height else body.height - collapsedTripSize
+        val next = (tripDragOrigin - distance / travel.coerceAtLeast(1)).coerceIn(0f, 1f)
+        if (tripProgress == next) return
+        tripProgress = next
+        sizeTripPane()
+    }
+
+    private fun endTripDrag(velocity: Float?) {
+        if (!tripDragging) return
+        val expand = when {
+            velocity == null -> tripTargetExpanded
+            abs(velocity) > dp(650) -> velocity < 0
+            else -> tripProgress >= 0.5f
+        }
+        setTripExpanded(expand)
+    }
+
+    private fun setTripExpanded(expanded: Boolean, afterCollapse: (() -> Unit)? = null): Boolean {
+        val target = if (expanded) 1f else 0f
+        if (expanded && lastTrip?.rows.isNullOrEmpty()) return false
+        if (tripProgress == target && tripAnimation == null && !tripDragging) return false
+        measureCollapsedTrip()
+        cancelTripAnimation()
+        tripDragging = false
+        tripTargetExpanded = expanded
+        if (tripProgress == target) {
+            finishTripMotion(target, afterCollapse)
+        } else {
+            val animation = ValueAnimator.ofFloat(tripProgress, target).apply {
+                duration = (130 + abs(target - tripProgress) * 130).toLong()
+                interpolator = DecelerateInterpolator()
+                addUpdateListener {
+                    tripProgress = it.animatedValue as Float
+                    sizeTripPane()
+                }
+                doOnEnd { finishTripMotion(target, afterCollapse) }
+            }
+            tripAnimation = animation
+            animation.start()
+        }
+        return true
+    }
+
+    private fun cancelTripAnimation() {
+        tripAnimation?.let {
+            it.removeAllListeners()
+            it.cancel()
+        }
+        tripAnimation = null
+    }
+
+    private fun measureCollapsedTrip() {
+        if (tripDragging || tripAnimation != null) return
+        if (tripProgress == 0f) {
+            collapsedTripSize = if (wide) footer.width else footer.height
+            collapsedMapWidth = mapView.width
+            collapsedMapHeight = mapView.height
+        }
+        if (isTripExpanded && !wide) collapsedTripSize = tripCard.height - tripScroll.height + previewHeight
+    }
+
+    private fun finishTripMotion(target: Float, afterCollapse: (() -> Unit)? = null) {
+        tripAnimation = null
+        tripProgress = target
+        sizeTripPane()
+        updateTripHeadingAction()
+        if (isTripExpanded) onTripLayoutChanged()
+        else mapFrame.doOnNextLayout {
+            onTripLayoutChanged()
+            afterCollapse?.invoke()
+        }
     }
 
     private fun sizeTripPane() {
         val expanded = isTripExpanded
+        val moving = tripProgress > 0f && !expanded
+        // Clip the map while the pane slides so its rendered texture keeps the same proportions.
+        val freezeMap = tripProgress > 0f && collapsedMapWidth > 0 && collapsedMapHeight > 0
+        val mapWidth = if (freezeMap) collapsedMapWidth else MATCH_PARENT
+        val mapHeight = if (freezeMap) collapsedMapHeight else MATCH_PARENT
+        if (mapView.layoutParams.width != mapWidth || mapView.layoutParams.height != mapHeight) {
+            mapView.updateLayoutParams<FrameLayout.LayoutParams> {
+                width = mapWidth
+                height = mapHeight
+            }
+        }
         mapFrame.isVisible = !expanded
         footer.layoutParams = when {
             wide && expanded -> LayoutParams(MATCH_PARENT, MATCH_PARENT)
+            wide && moving -> LayoutParams(interpolateTripSize(body.width), MATCH_PARENT)
             wide -> LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = dp(8) }
             expanded -> LayoutParams(MATCH_PARENT, 0, 1f)
+            moving -> LayoutParams(MATCH_PARENT, interpolateTripSize(body.height)).apply {
+                topMargin = (dp(8) * (1f - tripProgress)).roundToInt()
+            }
             else -> LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) }
         }
-        val fill = expanded || wide
-        tripCard.updateLayoutParams<FrameLayout.LayoutParams> { height = if (fill) MATCH_PARENT else WRAP_CONTENT }
-        tripTable.updateLayoutParams<LayoutParams> {
-            height = if (fill) 0 else WRAP_CONTENT
-            weight = if (fill) 1f else 0f
+        val fill = tripProgress > 0f || wide
+        if ((tripScroll.layoutParams.height == 0) != fill) {
+            tripCard.updateLayoutParams<FrameLayout.LayoutParams> { height = if (fill) MATCH_PARENT else WRAP_CONTENT }
+            tripTable.updateLayoutParams<LayoutParams> {
+                height = if (fill) 0 else WRAP_CONTENT
+                weight = if (fill) 1f else 0f
+            }
+            tripScroll.updateLayoutParams<LayoutParams> {
+                height = if (fill) 0 else previewHeight
+                weight = if (fill) 1f else 0f
+            }
         }
-        tripScroll.updateLayoutParams<LayoutParams> {
-            height = if (fill) 0 else previewHeight
-            weight = if (fill) 1f else 0f
-        }
-        tripChevron.rotation = if (expanded) 180f else 0f
-        val action = if (expanded) R.string.tec_trip_collapse else R.string.tec_trip_expand
-        ViewCompat.replaceAccessibilityAction(
-            tripHeading, AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK, context.getString(action)
-        ) { _, _ -> setTripExpanded(!isTripExpanded) }
+        tripChevron.rotation = 180f * tripProgress
     }
 
-    private fun tripRow(row: TripPanelRow, header: Boolean = false) = LinearLayout(context).apply {
+    private fun interpolateTripSize(fullSize: Int): Int =
+        (collapsedTripSize * (1f - tripProgress) + fullSize * tripProgress).roundToInt()
+
+    private fun updateTripHeadingAction() {
+        val action = if (isTripExpanded) R.string.tec_trip_collapse else R.string.tec_trip_expand
+        ViewCompat.replaceAccessibilityAction(
+            tripHeading, AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK, context.getString(action)
+        ) { _, _ -> setTripExpanded(!tripTargetExpanded) }
+    }
+
+    private fun tripHeader(stopPassages: Boolean) = tripRow(TripPanelRow(
+        context.getString(if (stopPassages) R.string.tec_stop_direction else R.string.tec_trip_stop),
+        context.getString(R.string.tec_trip_planned),
+        context.getString(R.string.tec_trip_live),
+    ), header = true, showLive = !stopPassages)
+
+    private fun tripRow(row: TripPanelRow, header: Boolean = false, showLive: Boolean = true) = LinearLayout(context).apply {
         gravity = Gravity.TOP
         val color = if (header) muted else ink
-        if (row.current) background = surface(softGreen, 10)
+        if (row.highlighted && showLive) background = surface(lime, 10)
+        else if (row.current) background = surface(softGreen, 10)
         setPadding(dp(6), dp(6), dp(6), dp(6))
-        addView(label(12, color, emphasis = header || row.current).apply { text = row.stop },
+        addView(label(12, color, emphasis = header || row.current || (row.highlighted && showLive)).apply { text = row.stop },
             LayoutParams(0, WRAP_CONTENT, 1.65f))
-        addView(label(12, color, emphasis = header).apply { text = row.planned },
-            LayoutParams(0, WRAP_CONTENT, 0.65f).apply { marginStart = dp(5) })
-        addView(label(12, color, emphasis = header).apply { text = tripLiveText(row) },
+        addView(label(12, color, emphasis = header || row.highlighted).apply { text = row.planned },
+            LayoutParams(0, WRAP_CONTENT, if (showLive) 0.65f else 0.85f).apply { marginStart = dp(5) })
+        if (showLive) addView(label(12, color, emphasis = header || row.highlighted).apply { text = tripLiveText(row) },
             LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(5) })
+        row.mapStop?.let { stop ->
+            foreground = RippleDrawable(ColorStateList.valueOf(line), null, surface(Color.WHITE, 10))
+            isFocusable = true
+            setOnClickListener { withVisibleMap { onTripStop(stop) } }
+            ViewCompat.replaceAccessibilityAction(
+                this, AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK,
+                context.getString(R.string.tec_stop_on_map, stop.name),
+            ) { _, _ -> performClick() }
+        }
     }
 
     private fun tripLiveText(row: TripPanelRow): CharSequence {
@@ -418,7 +547,7 @@ internal class ExplorerScreen(
         background = surface(forest, 16)
         gravity = Gravity.CENTER_VERTICAL
         minimumHeight = dp(44)
-        setPadding(dp(14), dp(8), dp(14), dp(8))
+        setPadding(dp(14), 0, dp(4), 0)
         addView(ImageView(context).apply {
             setImageResource(R.drawable.letec_wordmark)
             contentDescription = context.getString(R.string.app_name)
@@ -429,6 +558,8 @@ internal class ExplorerScreen(
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
             ViewCompat.setAccessibilityHeading(this, true)
         }, LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(10) })
+        addView(iconButton(R.drawable.ic_explorer_info, R.string.tec_data_info, Color.TRANSPARENT, onTecInfo),
+            LayoutParams(dp(48), dp(48)))
     }
 
     private fun mapSurface(mapView: MapView, onZoomIn: () -> Unit, onZoomOut: () -> Unit, onLocate: () -> Unit) =
@@ -437,17 +568,19 @@ internal class ExplorerScreen(
             clipToOutline = true
             addView(mapView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
-            addView(column().apply {
-                addView(LinearLayout(context).apply {
-                    addView(tecToggle, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-                    addView(tecLineSearch, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(6) })
-                    tecToggle.elevation = dp(2).toFloat()
-                    tecLineSearch.elevation = dp(2).toFloat()
-                }, rowParams(width = WRAP_CONTENT))
-                addView(tecDetails, rowParams(top = 6, width = WRAP_CONTENT))
-            }, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.START).apply {
+            addView(LinearLayout(context).apply {
+                listOf(tecToggle, tecLineSearch, plan).forEachIndexed { index, button ->
+                    button.maxLines = 1
+                    button.ellipsize = TextUtils.TruncateAt.END
+                    button.setPadding(dp(6), dp(10), dp(6), dp(10))
+                    button.elevation = dp(2).toFloat()
+                    addView(button, LayoutParams(0, WRAP_CONTENT, if (index == 0) 1.2f else 1f).apply {
+                        if (index > 0) marginStart = dp(6)
+                    })
+                }
+            }, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP or Gravity.START).apply {
                 marginStart = dp(12)
-                marginEnd = dp(44)
+                marginEnd = dp(12)
                 topMargin = dp(12)
             })
 
@@ -511,10 +644,8 @@ internal class ExplorerScreen(
             addView(clear, LayoutParams(dp(48), dp(48)).apply { marginStart = dp(6) })
         }
         addView(row)
-        addView(plan, rowParams(top = 12))
         addView(navigate, rowParams(top = 6))
         addView(navigationMessage, rowParams(top = 8))
-        addView(locationPanel, rowParams(top = 10))
     }
 
     private fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }

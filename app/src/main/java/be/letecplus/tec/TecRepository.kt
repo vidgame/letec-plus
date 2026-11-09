@@ -23,7 +23,9 @@ internal class TecRepository private constructor(context: Context) {
     private val trips = Feed("trips", "trip-update", 8, TecTripUpdates::parse, TecTripUpdates::published)
 
     enum class LiveStatus { LOADING, AVAILABLE, UNAVAILABLE, LIMITED }
-    data class Live<T>(val snapshot: T? = null, val status: LiveStatus = LiveStatus.LOADING)
+    data class Live<T>(
+        val snapshot: T? = null, val status: LiveStatus = LiveStatus.LOADING, val refreshedAt: Instant? = null,
+    )
 
     val live get() = vehicles.live
     val tripUpdates get() = trips.live
@@ -34,14 +36,14 @@ internal class TecRepository private constructor(context: Context) {
 
     fun refreshSchedule(): TecScheduleInfo? = schedule.refreshIfDue(::online)
 
-    suspend fun pollVehicles() = poll(vehicles)
+    suspend fun pollVehicles(resumed: Boolean) = poll(vehicles, resumed)
     suspend fun pollTrips() = poll(trips)
 
-    private suspend fun <T> poll(feed: Feed<T>) = liveLock.withLock {
-        withContext(Dispatchers.IO) { fetchIfDue(feed) }
+    private suspend fun <T> poll(feed: Feed<T>, resumed: Boolean = false) = liveLock.withLock {
+        withContext(Dispatchers.IO) { fetchIfDue(feed, resumed) }
     }
 
-    private fun <T> fetchIfDue(feed: Feed<T>) {
+    private fun <T> fetchIfDue(feed: Feed<T>, resumed: Boolean) {
         val now = Instant.now()
         val fallback = hasTecSubscription && subscriptionQuotaActive(now)
         val subscribed = hasTecSubscription && !fallback
@@ -64,7 +66,9 @@ internal class TecRepository private constructor(context: Context) {
         }
         val lastKey = "last_${feed.name}"
         val interval = if (fallback) 60 else 30
-        if (now < request.retryAt || now.epochSecond - livePrefs.getLong(lastKey, 0) < interval) return
+        if (now < request.serverRetryAt || (!resumed && now < request.retryAt) ||
+            now.epochSecond - livePrefs.getLong(lastKey, 0) in 0 until interval
+        ) return
         val edit = livePrefs.edit().putLong(lastKey, now.epochSecond)
         if (!subscribed) edit.putString("requests", (recent + now.epochSecond).joinToString(","))
         val saved = edit.commit()
@@ -74,30 +78,35 @@ internal class TecRepository private constructor(context: Context) {
         }
         try {
             val url = tecLiveUrl(feed.endpoint, subscribed)
-            tecGet(url, "application/protobuf", etag = request.etag) { response, unchanged ->
+            val etag = request.etag.takeIf {
+                feed.live.snapshot?.let(feed.published)?.let { tecFresh(it, now) } == true
+            }
+            tecGet(url, "application/protobuf", etag = etag, revalidate = true) { response, unchanged ->
                 if (!unchanged) {
                     val bytes = ByteArrayOutputStream()
                     response.inputStream.use { it.copyLimitedTo(bytes, feed.maxMegabytes * 1024L * 1024) }
                     val snapshot = feed.decode(bytes.toByteArray())
                     if (feed.live.snapshot?.let(feed.published)?.isAfter(feed.published(snapshot)) != true) {
-                        feed.live = Live(snapshot, LiveStatus.AVAILABLE)
+                        feed.live = Live(snapshot, LiveStatus.AVAILABLE, Instant.now())
                         request.etag = response.getHeaderField("ETag")
                     }
                 } else {
-                    feed.live = feed.live.copy(status = LiveStatus.AVAILABLE)
+                    feed.live = feed.live.copy(status = LiveStatus.AVAILABLE, refreshedAt = Instant.now())
                 }
             }
             request.failures = 0
+            request.retryAt = Instant.EPOCH
+            request.serverRetryAt = Instant.EPOCH
         } catch (error: IOException) {
             val httpError = error as? TecHttpException
             request.failures = (request.failures + 1).coerceAtMost(4)
-            request.retryAt = maxOf(
-                Instant.now().plusSeconds(30L shl request.failures), httpError?.retryAt ?: Instant.EPOCH
-            )
+            request.retryAt = Instant.now().plusSeconds(30L shl request.failures)
+            request.serverRetryAt = httpError?.retryAt ?: Instant.EPOCH
             val status = when {
                 // BMC reports an exhausted subscription quota with HTTP 403 and Retry-After.
                 subscribed && httpError?.status == 403 && httpError.retryAt != null -> {
-                    subscriptionPrefs.edit().putLong("quota_until", request.retryAt.epochSecond).apply()
+                    val limit = maxOf(request.retryAt, request.serverRetryAt)
+                    subscriptionPrefs.edit().putLong("quota_until", limit.epochSecond).apply()
                     LiveStatus.LIMITED
                 }
                 httpError != null && (httpError.status == 429 || (!subscribed && httpError.status == 403)) -> {
@@ -130,6 +139,7 @@ internal class TecRepository private constructor(context: Context) {
     private class RequestState {
         var etag: String? = null
         var retryAt: Instant = Instant.EPOCH
+        var serverRetryAt: Instant = Instant.EPOCH
         var failures = 0
     }
 

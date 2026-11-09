@@ -13,6 +13,18 @@ class TecJourneyTest {
     private val end = stop("Arrivée", 50.44)
     private val stops = JourneyStops(listOf(start, interchange, otherPlatform, end))
 
+    @Test fun comparesWalkingFromAnAddressWithTransitByArrivalTime() {
+        val from = JourneyPlace("Rue de départ", start.point)
+        val to = JourneyPlace("Commerce", interchange.point)
+        val walk = requireNotNull(directWalkingJourney(from, to, Instant.EPOCH))
+        val fast = trip("1", call(start, 2), call(interchange, 7))
+        val slow = trip("2", call(start, 40), call(interchange, 55))
+        val transit = planJourneys(from, to, Instant.EPOCH, stops, listOf(fast, slow))
+        assertEquals(listOf(1, 0, 1), journeyOptions(transit, walk)?.map { it.rides })
+        assertEquals(0L, walk.departure)
+        assertEquals(listOf(walk), journeyOptions(null, walk))
+    }
+
     @Test fun comparesTheFastestConnectionWithASlowerDirectBus() {
         val direct = trip("1", call(start, 10), call(end, 50))
         val first = trip("2", call(start, 5), call(interchange, 15))

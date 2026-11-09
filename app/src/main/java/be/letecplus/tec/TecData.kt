@@ -59,6 +59,7 @@ internal data class TecVehicle(
     val observed: Instant,
     val trip: TecTripKey?,
     val stopSequence: Int?,
+    val estimatedFromSchedule: Boolean = false,
 )
 
 internal data class TecTripKey(val id: String, val day: LocalDate)
