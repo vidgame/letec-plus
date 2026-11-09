@@ -30,15 +30,21 @@ internal fun <T> tecGet(
     accept: String,
     etag: String? = null,
     lastModified: String? = null,
+    revalidate: Boolean = false,
+    timeoutMillis: Int? = null,
     read: (HttpURLConnection, Boolean) -> T,
 ): T {
     val endpoint = URL(url)
     val connection = endpoint.openConnection() as HttpURLConnection
     try {
-        connection.connectTimeout = 10_000
-        connection.readTimeout = 20_000
+        connection.connectTimeout = timeoutMillis ?: 10_000
+        connection.readTimeout = timeoutMillis ?: 20_000
         connection.instanceFollowRedirects = false
         connection.setRequestProperty("Accept", accept)
+        if (revalidate) {
+            connection.useCaches = false
+            connection.setRequestProperty("Cache-Control", "no-cache")
+        }
         if (hasTecSubscription && endpoint.protocol == "https" && endpoint.host == SUBSCRIPTION_HOST) {
             connection.setRequestProperty("bmc-partner-key", BuildConfig.BMC_API_KEY)
         }

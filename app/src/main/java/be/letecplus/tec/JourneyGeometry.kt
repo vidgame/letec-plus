@@ -20,7 +20,7 @@ internal fun TecJourney.geometry(shapeFor: (TecTripKey) -> List<TecPoint>): List
         }
     }.filter { it.points.size >= 2 }
 
-private fun clipJourneyShape(shape: List<TecPoint>, from: TecPoint, to: TecPoint): List<TecPoint>? {
+internal fun clipJourneyShape(shape: List<TecPoint>, from: TecPoint, to: TecPoint): List<TecPoint>? {
     if (from == to || shape.size < 2) return null
     val start = shape.indices.minByOrNull { shape[it].distanceKm(from) } ?: return null
     val end = shape.indices.minByOrNull { shape[it].distanceKm(to) } ?: return null

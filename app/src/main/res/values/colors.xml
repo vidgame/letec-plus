@@ -13,4 +13,5 @@
     <color name="trip_late">#8A4700</color>
     <color name="trip_very_late">#A12636</color>
     <color name="journey_metro">#253E79</color>
+    <color name="tec_metro_selected">#BDD5FF</color>
 </resources>

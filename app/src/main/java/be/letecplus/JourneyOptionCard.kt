@@ -29,6 +29,7 @@ internal class JourneyOptionCard(
     context: Context,
     journey: TecJourney,
     index: Int,
+    compared: Boolean,
     onMap: () -> Unit,
 ) : LinearLayout(context) {
     private val forest = context.getColor(R.color.explorer_forest)
@@ -49,16 +50,22 @@ internal class JourneyOptionCard(
         }
         val foreground = if (first) white else ink
         val secondary = if (first) lime else muted
-        val category = if (first) context.getString(R.string.tec_journey_best)
-            else context.getString(R.string.tec_journey_option, index + 1)
+        val category = when {
+            first && !compared && journey.rides == 0 -> context.getString(R.string.tec_journey_on_foot)
+            first -> context.getString(R.string.tec_journey_best)
+            else -> context.getString(R.string.tec_journey_option, index + 1)
+        }
         summary.addView(text(category, 13, secondary, bold = true).apply {
             ViewCompat.setAccessibilityHeading(this, true)
         })
         summary.addView(text(context.getString(R.string.tec_journey_time_range,
             hour(journey.departure), hour(journey.arrival)), 26, foreground, bold = true), spacing(top = 3))
         val transfers = journey.rides - 1
-        val transferLabel = if (transfers == 0) context.getString(R.string.tec_journey_direct)
-            else resources.getQuantityString(R.plurals.tec_journey_transfers, transfers, transfers)
+        val transferLabel = when {
+            journey.rides == 0 -> context.getString(R.string.tec_journey_on_foot)
+            transfers == 0 -> context.getString(R.string.tec_journey_direct)
+            else -> resources.getQuantityString(R.plurals.tec_journey_transfers, transfers, transfers)
+        }
         val duration = context.getString(R.string.tec_journey_minutes, minutes(journey.arrival - journey.departure))
         summary.addView(text(context.getString(R.string.tec_journey_summary, duration, transferLabel), 13, foreground),
             spacing(top = 3))
@@ -79,7 +86,7 @@ internal class JourneyOptionCard(
         actions.addView(action(R.string.tec_journey_show_map, lime, ink, R.drawable.ic_journey_map) { onMap() },
             LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
         addView(actions, spacing(top = 9, bottom = 9, inset = 10))
-        val firstRide = journey.services.first()
+        val firstRide = journey.services.firstOrNull()
         journey.legs.forEachIndexed { index, leg ->
             val isLast = index == journey.legs.lastIndex
             val previous = journey.legs.getOrNull(index - 1)

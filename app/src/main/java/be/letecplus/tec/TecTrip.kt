@@ -16,7 +16,11 @@ internal data class TecTripSchedule(
     val published: LocalDate,
     val stops: List<TecTripStop>,
     val shape: List<TecPoint>,
-)
+    val mode: TecMode = TecMode.OTHER,
+) {
+    val hasOfficialTrace = shape.size >= 2 && shape.any { it != shape.first() }
+    val mapTrace = if (hasOfficialTrace) shape else stops.mapNotNull(TecTripStop::point)
+}
 
 internal data class TecTripStop(
     val sequence: Int,

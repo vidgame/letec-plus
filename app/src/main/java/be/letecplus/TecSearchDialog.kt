@@ -7,9 +7,11 @@ import android.app.TimePickerDialog
 import android.content.DialogInterface
 import android.graphics.drawable.GradientDrawable
 import android.text.InputType
+import android.view.KeyEvent
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
@@ -23,11 +25,15 @@ import androidx.core.widget.doAfterTextChanged
 import be.letecplus.tec.JourneyPlace
 import be.letecplus.tec.SchedulePreparation
 import be.letecplus.tec.TecJourney
+import be.letecplus.tec.TecHttpException
 import be.letecplus.tec.TecMode
+import be.letecplus.tec.TecPlaceResult
 import be.letecplus.tec.TecSearchCatalog
 import be.letecplus.tec.TecSearchLine
 import be.letecplus.tec.TecStop
+import be.letecplus.tec.searchTecPlaces
 import be.letecplus.tec.tecZone
+import java.io.IOException
 import java.text.Normalizer
 import java.time.Instant
 import java.time.LocalDate
@@ -40,6 +46,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -70,15 +78,10 @@ internal class TecSearchDialog(
     private var stops = emptyList<Pair<TecStop, String>>()
     private var journey = openJourney
     private var query = ""
-    private var from: JourneyPlace? = null
-    private var to: JourneyPlace? = pin.takeIf { openJourney }
+    private val origin = PlaceField(position?.takeIf { it.point.nearServiceArea })
+    private val destination = PlaceField(pin.takeIf { openJourney })
     private var chosenTime: Instant? = null
-    private var startActive = true
-    private var filling = false
     private lateinit var lineResults: LinearLayout
-    private lateinit var origin: EditText
-    private lateinit var destination: EditText
-    private lateinit var suggestions: LinearLayout
     private lateinit var results: LinearLayout
     private val body = column()
     private val scroll = ScrollView(activity).apply {
@@ -87,6 +90,7 @@ internal class TecSearchDialog(
     }
     private val linesTab = button(R.string.tec_search_lines) { switch(false) }
     private val journeyTab = button(R.string.tec_search_journey) { switch(true) }
+    private val title = label("", 26, ink, true)
 
     init {
         val root = column().apply {
@@ -94,8 +98,7 @@ internal class TecSearchDialog(
             isFocusableInTouchMode = true
             addView(LinearLayout(activity).apply {
                 gravity = android.view.Gravity.CENTER_VERTICAL
-                addView(label(activity.getString(R.string.tec_search_title), 26, ink, true),
-                    LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                addView(title, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                 addView(button(R.string.tec_close) { dismiss() })
             })
             addView(LinearLayout(activity).apply {
@@ -152,6 +155,7 @@ internal class TecSearchDialog(
     }
 
     private fun renderTab() {
+        title.setText(if (journey) R.string.tec_search_journey else R.string.tec_search_title)
         linesTab.isSelected = !journey
         journeyTab.isSelected = journey
         linesTab.background = surface(if (journey) soft else lime)
@@ -207,82 +211,135 @@ internal class TecSearchDialog(
     }
 
     private fun showJourneyForm() {
-        origin = field(R.string.tec_journey_origin_hint).apply { setText(from?.name) }
-        destination = field(R.string.tec_journey_destination_hint).apply { setText(to?.name) }
-        suggestions = column()
         results = column()
         val time = button(R.string.tec_journey_now) { chooseTime() }.apply { text = departureLabel() }
         body.addView(label(activity.getString(R.string.tec_journey_origin), 13, ink, true), margin(top = 4, bottom = 4))
-        body.addView(origin, margin(bottom = 4))
-        if (position != null) body.addView(button(R.string.my_location) { selectPlace(true, position) }, margin(bottom = 6))
+        bindPlace(origin, R.string.tec_journey_origin_hint)
+        if (position != null) body.addView(button(R.string.my_location) { selectPlace(origin, position) }, margin(bottom = 6))
         body.addView(label(activity.getString(R.string.tec_journey_destination), 13, ink, true), margin(top = 6, bottom = 4))
-        body.addView(destination)
-        if (pin != null) body.addView(button(R.string.tec_journey_pin) { selectPlace(false, pin) }, margin(top = 4))
-        body.addView(suggestions, margin(top = 8))
+        bindPlace(destination, R.string.tec_journey_destination_hint)
+        if (pin != null) body.addView(button(R.string.tec_journey_pin) { selectPlace(destination, pin) }, margin(top = 4))
         body.addView(time, margin(top = 8))
         body.addView(button(R.string.tec_journey_calculate, lime) { calculate() }, margin(top = 8))
         body.addView(results, margin(top = 12, bottom = 16))
-        watchPlace(origin, true)
-        watchPlace(destination, false)
         showSuggestions()
     }
 
-    private fun watchPlace(input: EditText, start: Boolean) {
-        input.setOnFocusChangeListener { _, focused ->
-            if (focused && !filling) {
-                startActive = start
-                showSuggestions()
+    private fun bindPlace(place: PlaceField, hint: Int) {
+        val input = field(hint).apply { setText(place.text) }
+        place.input = input
+        place.suggestions = column()
+        body.addView(input, margin(bottom = 4))
+        body.addView(place.suggestions)
+        input.imeOptions = EditorInfo.IME_ACTION_SEARCH
+        input.setOnEditorActionListener { _, action, event ->
+            val enter = event?.keyCode == KeyEvent.KEYCODE_ENTER || event?.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+            if (action != EditorInfo.IME_ACTION_SEARCH && !(action == EditorInfo.IME_NULL && event == null) && !enter) {
+                return@setOnEditorActionListener false
             }
+            if (event == null || event.action == KeyEvent.ACTION_UP) hideKeyboard()
+            true
         }
-        input.doAfterTextChanged {
-            if (!filling) {
-                startActive = start
-                if (start) from = null else to = null
-                resetResults()
-                showSuggestions()
-            }
+        input.doAfterTextChanged { value ->
+            val text = value.toString()
+            if (text == place.text) return@doAfterTextChanged
+            place.text = text
+            place.selection = null
+            place.request?.cancel()
+            place.lookup = null
+            resetResults()
+            showSuggestions(place)
+            searchPlace(place, debounce = true)
         }
     }
 
     private fun showSuggestions() {
+        showSuggestions(origin)
+        showSuggestions(destination)
+    }
+
+    private fun showSuggestions(place: PlaceField) {
+        val suggestions = place.suggestions
         suggestions.removeAllViews()
-        if (catalog == null) {
-            suggestions.addView(message(if (catalogLoading) scheduleProgressText() else R.string.tec_schedule_unavailable))
-            return
-        }
-        if ((if (startActive) from else to) != null) return
-        val input = if (startActive) origin else destination
-        val text = normalized(input.text.toString())
+        if (place.selection != null) return
+        val query = place.text.trim()
+        val text = normalized(query)
         if (text.length < 2) return
+        val here = position?.point
+        var places = emptyList<TecPlaceResult>()
+        val lookup = place.lookup
+        if (lookup != null) {
+            when {
+                lookup.result == null -> suggestions.addView(message(R.string.tec_place_loading), margin(bottom = 6))
+                lookup.result.isFailure -> {
+                    suggestions.addView(message(R.string.tec_place_unavailable), margin(bottom = 6))
+                    suggestions.addView(button(R.string.map_retry) { searchPlace(place) }, margin(bottom = 6))
+                }
+                else -> {
+                    places = lookup.result.getOrThrow()
+                    if (places.isEmpty()) suggestions.addView(message(R.string.tec_place_empty), margin(bottom = 6))
+                }
+            }
+        }
         val words = text.split(' ')
         val matches = stops.asSequence().filter { (_, name) -> words.all { it in name } }
-            .sortedBy { (_, name) -> if (name == text) 0 else if (name.startsWith(text)) 1 else 2 }
+        val orderedStops = if (here == null) {
+            matches.sortedBy { (_, name) -> if (name == text) 0 else if (name.startsWith(text)) 1 else 2 }
+        } else matches.sortedBy { (stop, _) -> here.distanceKm(stop.point) }
+        val stopResults = orderedStops
             .distinctBy { (stop, _) -> stop.name }
-            .take(6).toList()
-        if (matches.isEmpty()) suggestions.addView(message(R.string.tec_journey_no_stop))
-        matches.forEach { (stop, _) ->
-            suggestions.addView(choice(stop.name, "") {
-                selectPlace(startActive, JourneyPlace(stop.name, stop.point, stop))
+            .take(6).map { (stop, _) ->
+                TecPlaceResult(JourneyPlace(stop.name, stop.point, stop), activity.getString(R.string.tec_trip_stop))
+            }.toList()
+        val nearbyPlaces = if (here == null) places else places.sortedBy { here.distanceKm(it.place.point) }
+        val results = nearbyPlaces.take(7) + stopResults
+        val ordered = if (here == null) results else results.sortedBy { here.distanceKm(it.place.point) }
+        ordered.forEach { (result, address) ->
+            suggestions.addView(choice(result.name, address) {
+                val name = if (result.stop != null || address.isBlank()) result.name else "${result.name} · $address"
+                selectPlace(place, result.copy(name = name))
             }, margin(bottom = 4))
+        }
+        if (places.isNotEmpty()) suggestions.addView(message(R.string.tec_place_attribution), margin(bottom = 8))
+    }
+
+    private fun searchPlace(place: PlaceField, debounce: Boolean = false) {
+        val query = place.text.trim()
+        if (query.length < 3 || place.selection != null || place.request?.isActive == true) return
+        place.request = scope.launch {
+            if (debounce) delay(800)
+            place.lookup = PlaceLookup()
+            if (journey) showSuggestions(place)
+            val result = try {
+                Result.success(lookupPlace(query.take(120)))
+            } catch (error: IOException) {
+                Result.failure(error)
+            }
+            ensureActive()
+            place.lookup = PlaceLookup(result)
+            if (journey) showSuggestions(place)
         }
     }
 
-    private fun selectPlace(start: Boolean, place: JourneyPlace) {
-        filling = true
-        if (start) {
-            from = place
-            origin.setText(place.name)
-            destination.requestFocus()
-            startActive = false
-        } else {
-            to = place
-            destination.setText(place.name)
-            startActive = false
-            hideKeyboard()
+    private suspend fun lookupPlace(query: String): List<TecPlaceResult> {
+        try {
+            return withContext(Dispatchers.IO) { searchTecPlaces(query) }
+        } catch (error: IOException) {
+            if (error is TecHttpException && (error.status < 500 || error.retryAt != null)) throw error
+            delay(400)
+            return withContext(Dispatchers.IO) { searchTecPlaces(query) }
         }
-        filling = false
+    }
+
+    private fun selectPlace(field: PlaceField, place: JourneyPlace) {
+        field.request?.cancel()
+        field.lookup = null
+        field.selection = place
+        field.text = place.name
+        field.input.setText(place.name)
+        if (field === origin) destination.input.requestFocus() else hideKeyboard()
         resetResults()
-        showSuggestions()
+        showSuggestions(field)
     }
 
     private fun chooseTime() {
@@ -323,8 +380,8 @@ internal class TecSearchDialog(
     private fun calculate() {
         if (planning?.isActive == true) return
         resetResults()
-        val start = from
-        val end = to
+        val start = origin.selection
+        val end = destination.selection
         if (start == null || end == null) {
             results.addView(message(R.string.tec_journey_choose_places))
             return
@@ -339,7 +396,6 @@ internal class TecSearchDialog(
             return
         }
         hideKeyboard()
-        suggestions.removeAllViews()
         val progress = message(R.string.tec_journey_loading)
         results.addView(progress)
         planning = scope.launch {
@@ -368,7 +424,7 @@ internal class TecSearchDialog(
             ViewCompat.setAccessibilityHeading(this, true)
         }, margin(bottom = 9))
         options.forEachIndexed { index, option ->
-            results.addView(JourneyOptionCard(activity, option, index) {
+            results.addView(JourneyOptionCard(activity, option, index, compared = options.size > 1) {
                 hideKeyboard()
                 showJourneyMap(option)
             }, margin(bottom = 12))
@@ -427,6 +483,16 @@ internal class TecSearchDialog(
         bottomMargin = dp(bottom)
     }
     private fun dp(value: Int) = (value * activity.resources.displayMetrics.density).roundToInt()
+
+    private class PlaceField(var selection: JourneyPlace?) {
+        var text = selection?.name.orEmpty()
+        var request: Job? = null
+        var lookup: PlaceLookup? = null
+        lateinit var input: EditText
+        lateinit var suggestions: LinearLayout
+    }
+
+    private data class PlaceLookup(val result: Result<List<TecPlaceResult>>? = null)
 
     private companion object {
         val date: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM · HH:mm", Locale.FRANCE).withZone(tecZone)

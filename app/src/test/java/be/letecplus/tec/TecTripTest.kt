@@ -1,13 +1,31 @@
 package be.letecplus.tec
 
 import java.time.Instant
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TecTripTest {
     private val noon = Instant.parse("2026-11-08T11:00:00Z")
+
+    @Test fun usesStopCoordinatesWhenNoUsableOfficialTraceIsAvailable() {
+        val start = TecPoint(50.4, 4.4)
+        val end = TecPoint(50.41, 4.4)
+        val stops = listOf(
+            TecTripStop(1, "first", "Départ", noon, true, point = start),
+            TecTripStop(2, "last", "Terminus", noon.plusSeconds(60), false, point = end),
+        )
+        val trip = TecTripSchedule("1", "Terminus", LocalDate.of(2026, 11, 8), stops, listOf(start, start))
+        assertFalse(trip.hasOfficialTrace)
+        assertEquals(listOf(start, end), trip.mapTrace)
+
+        val official = trip.copy(shape = listOf(start, TecPoint(50.405, 4.41), end))
+        assertTrue(official.hasOfficialTrace)
+        assertEquals(official.shape, official.mapTrace)
+    }
 
     @Test fun usesSignedTecDelayAndStopsPropagatingWhenNoDataIsPublished() {
         val stops = (1..7).map { sequence ->

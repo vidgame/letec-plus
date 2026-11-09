@@ -37,7 +37,7 @@ internal class JourneyMapLayer(private val context: Context) {
             PropertyFactory.lineCap(Property.LINE_CAP_ROUND), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
         ))
         style.addLayer(CircleLayer("journey-dots", SOURCE).withFilter(dotted).withProperties(
-            PropertyFactory.circleRadius(3f), PropertyFactory.circleColor(context.getColor(R.color.explorer_muted)),
+            PropertyFactory.circleRadius(3f), PropertyFactory.circleColor(Expression.toColor(Expression.get("tone"))),
             PropertyFactory.circleStrokeWidth(1f), PropertyFactory.circleStrokeColor(Color.WHITE),
         ))
         style.addLayer(CircleLayer("journey-stops", SOURCE)
@@ -50,16 +50,24 @@ internal class JourneyMapLayer(private val context: Context) {
     fun render(segments: List<JourneySegment>) {
         val features = mutableListOf<Feature>()
         segments.forEach { segment ->
+            val color = context.getColor(when {
+                segment.mode == TecMode.METRO -> R.color.journey_metro
+                segment.approximate -> R.color.explorer_muted
+                else -> R.color.explorer_forest
+            })
+            val tone = "#%06X".format(color and 0xFFFFFF)
             if (segment.approximate) {
                 features += dottedPath(segment.points).map {
-                    Feature.fromGeometry(it).apply { addStringProperty("kind", "dot") }
+                    Feature.fromGeometry(it).apply {
+                        addStringProperty("kind", "dot")
+                        addStringProperty("tone", tone)
+                    }
                 }
             } else {
-                val color = context.getColor(if (segment.mode == TecMode.METRO) R.color.journey_metro else R.color.explorer_forest)
                 val points = segment.points.map { Point.fromLngLat(it.longitude, it.latitude) }
                 features += Feature.fromGeometry(LineString.fromLngLats(points)).apply {
                     addStringProperty("kind", "solid")
-                    addStringProperty("tone", "#%06X".format(color and 0xFFFFFF))
+                    addStringProperty("tone", tone)
                 }
             }
         }
