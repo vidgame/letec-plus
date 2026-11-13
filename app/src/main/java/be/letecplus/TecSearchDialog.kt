@@ -5,9 +5,15 @@ import android.app.DatePickerDialog
 import android.app.Dialog
 import android.app.TimePickerDialog
 import android.content.DialogInterface
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.text.InputType
+import android.view.Gravity
 import android.view.KeyEvent
+import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
@@ -15,16 +21,22 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import be.letecplus.tec.JourneyPlace
 import be.letecplus.tec.SchedulePreparation
 import be.letecplus.tec.TecJourney
+import be.letecplus.tec.TecTripKey
+import be.letecplus.tec.TecVehicle
 import be.letecplus.tec.TecHttpException
 import be.letecplus.tec.TecMode
 import be.letecplus.tec.TecPlaceResult
@@ -60,51 +72,67 @@ internal class TecSearchDialog(
     private val schedulePreparation: StateFlow<SchedulePreparation>,
     private val load: suspend () -> TecSearchCatalog?,
     private val plan: suspend (JourneyPlace, JourneyPlace, Instant, (Boolean) -> Unit) -> List<TecJourney>?,
-    private val selectLine: (String?) -> Unit,
+    private val selectLine: (TecSearchLine?) -> Unit,
     private val showJourneyMap: (TecJourney) -> Unit,
+    private val positions: () -> Map<TecTripKey, TecVehicle>,
     onClosed: () -> Unit,
 ) : Dialog(activity, android.R.style.Theme_Material_Light_NoActionBar) {
     private val scope = MainScope()
     private var planning: Job? = null
+    private var positionRefresh: Job? = null
     private var scheduleProgressLabel: TextView? = null
     private val ink = activity.getColor(R.color.explorer_text)
     private val muted = activity.getColor(R.color.explorer_muted)
-    private val lime = activity.getColor(R.color.explorer_lime)
-    private val soft = activity.getColor(R.color.explorer_soft_green)
+    private val accent = activity.getColor(R.color.explorer_lime)
+    private val primary = activity.getColor(R.color.transit_primary)
+    private val rule = activity.getColor(R.color.explorer_line)
     private val paper = activity.getColor(R.color.explorer_background)
-    private val white = android.graphics.Color.WHITE
+    private val white = Color.WHITE
     private var catalog: TecSearchCatalog? = null
     private var catalogLoading = true
     private var stops = emptyList<Pair<TecStop, String>>()
+    private var indexedLines = emptyList<IndexedLine>()
+    private val metroPrefix = normalized(activity.getString(R.string.tec_search_metro))
     private var journey = openJourney
     private var query = ""
-    private val origin = PlaceField(position?.takeIf { it.point.nearServiceArea })
-    private val destination = PlaceField(pin.takeIf { openJourney })
+    private var visibleLineCount = 40
+    private val origin = PlaceField(position?.takeIf { it.point.nearServiceArea }, R.string.my_location)
+    private val destination = PlaceField(pin, R.string.tec_journey_pin, initiallySelected = openJourney)
     private var chosenTime: Instant? = null
     private lateinit var lineResults: LinearLayout
     private lateinit var results: LinearLayout
-    private val body = column()
+    private val body = column().apply { setPadding(dp(16), dp(16), dp(16), 0) }
     private val scroll = ScrollView(activity).apply {
         isFillViewport = true
         addView(body)
     }
-    private val linesTab = button(R.string.tec_search_lines) { switch(false) }
-    private val journeyTab = button(R.string.tec_search_journey) { switch(true) }
-    private val title = label("", 26, ink, true)
+    private val linesTab = button(R.string.tec_search_lines, Color.TRANSPARENT) { switch(false) }
+    private val journeyTab = button(R.string.tec_search_journey, Color.TRANSPARENT) { switch(true) }
+    private val linesIndicator = View(activity)
+    private val journeyIndicator = View(activity)
+    private val title = label(activity.getString(R.string.tec_search_title), 21, ink, true).apply {
+        ViewCompat.setAccessibilityHeading(this, true)
+    }
 
     init {
         val root = column().apply {
             setBackgroundColor(paper)
             isFocusableInTouchMode = true
-            addView(LinearLayout(activity).apply {
-                gravity = android.view.Gravity.CENTER_VERTICAL
-                addView(title, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-                addView(button(R.string.tec_close) { dismiss() })
+            addView(column().apply {
+                setBackgroundColor(white)
+                addView(LinearLayout(activity).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(8), dp(3), dp(16), dp(3))
+                    addView(iconButton(R.drawable.ic_tec_search_back, R.string.tec_close, Color.TRANSPARENT) { dismiss() },
+                        LinearLayout.LayoutParams(dp(48), dp(48)))
+                    addView(title, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
+                })
+                addView(LinearLayout(activity).apply {
+                    addView(tab(journeyTab, journeyIndicator), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                    addView(tab(linesTab, linesIndicator), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                })
+                addView(divider())
             })
-            addView(LinearLayout(activity).apply {
-                addView(linesTab, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-                addView(journeyTab, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
-            }, margin(top = 12, bottom = 8))
             addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         }
         setContentView(root)
@@ -118,7 +146,7 @@ internal class TecSearchDialog(
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val area = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
-            view.setPadding(area.left + dp(16), area.top + dp(12), area.right + dp(16), maxOf(area.bottom, keyboard.bottom))
+            view.setPadding(area.left, area.top, area.right, maxOf(area.bottom, keyboard.bottom))
             insets
         }
         setOnDismissListener {
@@ -136,10 +164,17 @@ internal class TecSearchDialog(
             }
         }
         scope.launch {
-            catalog = load()
-            stops = withContext(Dispatchers.Default) {
-                catalog?.stops.orEmpty().map { it to normalized(it.name) }.sortedBy { it.second }
+            val loaded = load()
+            val (stopIndex, lineIndex) = withContext(Dispatchers.Default) {
+                val stopIndex = loaded?.stops.orEmpty().map { it to normalized(it.name) }.sortedBy { it.second }
+                val lineIndex = loaded?.lines.orEmpty().sortedWith(compareBy<TecSearchLine> { it.mode != TecMode.METRO }
+                    .thenBy { it.label.takeWhile(Char::isDigit).toIntOrNull() ?: Int.MAX_VALUE }
+                    .thenBy { it.label }).map { IndexedLine(it, normalized(it.label), it.directions.map(::normalized)) }
+                stopIndex to lineIndex
             }
+            stops = stopIndex
+            indexedLines = lineIndex
+            catalog = loaded
             catalogLoading = false
             if (journey) showSuggestions() else showLines(lineResults)
         }
@@ -148,6 +183,7 @@ internal class TecSearchDialog(
     private fun switch(next: Boolean) {
         if (journey == next) return
         planning?.cancel()
+        positionRefresh?.cancel()
         scheduleProgressLabel = null
         hideKeyboard()
         journey = next
@@ -155,11 +191,12 @@ internal class TecSearchDialog(
     }
 
     private fun renderTab() {
-        title.setText(if (journey) R.string.tec_search_journey else R.string.tec_search_title)
         linesTab.isSelected = !journey
         journeyTab.isSelected = journey
-        linesTab.background = surface(if (journey) soft else lime)
-        journeyTab.background = surface(if (journey) lime else soft)
+        linesTab.setTextColor(if (journey) muted else primary)
+        journeyTab.setTextColor(if (journey) primary else muted)
+        linesIndicator.setBackgroundColor(if (journey) Color.TRANSPARENT else primary)
+        journeyIndicator.setBackgroundColor(if (journey) primary else Color.TRANSPARENT)
         body.removeAllViews()
         scroll.scrollTo(0, 0)
         if (journey) showJourneyForm() else showLineForm()
@@ -167,13 +204,23 @@ internal class TecSearchDialog(
 
     private fun showLineForm() {
         val input = field(R.string.tec_search_line_query).apply { setText(query) }
-        val list = column()
+        val list = column().apply {
+            background = surface(white, rule)
+            clipToOutline = true
+        }
         lineResults = list
-        body.addView(label(activity.getString(R.string.tec_search_lines_hint), 14, muted), margin(bottom = 8))
-        body.addView(input, margin(bottom = 10))
+        body.addView(LinearLayout(activity).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = surface(white, rule)
+            setPadding(dp(14), 0, dp(10), 0)
+            addView(icon(R.drawable.ic_explorer_search, muted), LinearLayout.LayoutParams(dp(20), dp(20)))
+            addView(input, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(12) })
+        }, margin(bottom = 8))
+        body.addView(message(R.string.tec_search_lines_hint), margin(bottom = 14))
         body.addView(list)
         input.doAfterTextChanged {
             query = it.toString()
+            visibleLineCount = 40
             showLines(list)
         }
         showLines(list)
@@ -181,30 +228,44 @@ internal class TecSearchDialog(
 
     private fun showLines(list: LinearLayout) {
         list.removeAllViews()
-        val data = catalog ?: run {
-            list.addView(message(if (catalogLoading) scheduleProgressText() else R.string.tec_schedule_unavailable))
+        if (catalog == null) {
+            list.addView(listMessage(if (catalogLoading) scheduleProgressText() else R.string.tec_schedule_unavailable))
             return
         }
-        val text = normalized(query)
-        val matches = data.lines.asSequence().filter { line ->
-            val label = normalized(line.label)
-            label.startsWith(text) || line.directions.any { normalized(it).contains(text) }
-        }.sortedWith(compareBy<TecSearchLine> { normalized(it.label) != text }
-            .thenBy { !normalized(it.label).startsWith(text) }
-            .thenBy { it.label.takeWhile(Char::isDigit).toIntOrNull() ?: Int.MAX_VALUE }
-            .thenBy { it.label }).toList()
-        list.addView(button(R.string.tec_line_all) { chooseLine(null) }, margin(bottom = 10))
-        if (matches.isEmpty()) list.addView(message(R.string.tec_line_empty))
-        matches.take(if (text.isBlank()) 40 else 60).forEach { line ->
-            val type = activity.getString(if (line.mode == TecMode.METRO) R.string.tec_search_metro else R.string.tec_search_bus)
-            val directions = line.directions.firstOrNull { normalized(it).contains(text) }.takeIf { text.isNotBlank() }
-                ?: line.directions.take(2).joinToString(" · ")
-            list.addView(choice("$type ${line.label}", directions) { chooseLine(line.label) }, margin(bottom = 6))
+        val text = normalized(query).removePrefix("bus ").trim()
+        val number = text.substringBefore(' ').takeIf { candidate ->
+            candidate.isNotEmpty() && indexedLines.any { it.label == candidate }
         }
-        if (matches.size > (if (text.isBlank()) 40 else 60)) list.addView(message(R.string.tec_search_refine))
+        val directionQuery = if (number == null) text else text.substringAfter(' ', "")
+        val matches = indexedLines.asSequence().filter { entry ->
+            entry.label == number || entry.label.startsWith(text) ||
+                (entry.line.mode == TecMode.METRO && "$metroPrefix ${entry.label}".startsWith(text)) ||
+                entry.directions.any { it.contains(text) }
+        }.sortedWith(compareBy<IndexedLine> { it.label != (number ?: text) }.thenBy { !it.label.startsWith(text) }).toList()
+        list.addView(button(R.string.tec_line_all, Color.TRANSPARENT) { chooseLine(null) }.apply {
+            setTextColor(primary)
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setPadding(dp(16), 0, dp(16), 0)
+        })
+        if (matches.isEmpty()) list.addView(listMessage(R.string.tec_line_empty))
+        matches.take(visibleLineCount).forEach { entry ->
+            val line = entry.line
+            val type = activity.getString(if (line.mode == TecMode.METRO) R.string.tec_search_metro else R.string.tec_search_bus)
+            val matchedDirection = if (directionQuery.isBlank()) -1 else entry.directions.indexOfFirst { it.contains(directionQuery) }
+            val directions = line.directions.getOrNull(matchedDirection)
+                ?: line.directions.let { if (entry.label == number) it else it.take(2) }.joinToString(" · ")
+            list.addView(divider())
+            list.addView(lineChoice(line.label, type, directions) { chooseLine(line) })
+        }
+        if (matches.size > visibleLineCount) {
+            list.addView(button(R.string.tec_search_more_lines) {
+                visibleLineCount += 40
+                showLines(list)
+            })
+        }
     }
 
-    private fun chooseLine(line: String?) {
+    private fun chooseLine(line: TecSearchLine?) {
         hideKeyboard()
         selectLine(line)
         dismiss()
@@ -212,25 +273,77 @@ internal class TecSearchDialog(
 
     private fun showJourneyForm() {
         results = column()
-        val time = button(R.string.tec_journey_now) { chooseTime() }.apply { text = departureLabel() }
-        body.addView(label(activity.getString(R.string.tec_journey_origin), 13, ink, true), margin(top = 4, bottom = 4))
-        bindPlace(origin, R.string.tec_journey_origin_hint)
-        if (position != null) body.addView(button(R.string.my_location) { selectPlace(origin, position) }, margin(bottom = 6))
-        body.addView(label(activity.getString(R.string.tec_journey_destination), 13, ink, true), margin(top = 6, bottom = 4))
-        bindPlace(destination, R.string.tec_journey_destination_hint)
-        if (pin != null) body.addView(button(R.string.tec_journey_pin) { selectPlace(destination, pin) }, margin(top = 4))
-        body.addView(time, margin(top = 8))
-        body.addView(button(R.string.tec_journey_calculate, lime) { calculate() }, margin(top = 8))
-        body.addView(results, margin(top = 12, bottom = 16))
+        val time = button(R.string.tec_journey_now, Color.TRANSPARENT) { chooseTime() }.apply {
+            text = departureLabel()
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setPadding(dp(14), 0, dp(14), 0)
+            setCompoundDrawablesRelative(
+                tintedIcon(R.drawable.ic_journey_clock, primary, 20), null,
+                tintedIcon(R.drawable.ic_tec_search_chevron, muted, 18), null,
+            )
+            compoundDrawablePadding = dp(12)
+        }
+        body.addView(column().apply {
+            background = surface(white, rule)
+            clipToOutline = true
+            addView(LinearLayout(activity).apply {
+                gravity = Gravity.TOP
+                setPadding(dp(12), dp(4), dp(10), dp(4))
+                addView(column().apply {
+                    bindPlace(this, origin, R.string.tec_journey_origin, R.string.tec_journey_origin_hint, first = true)
+                    addView(divider(), LinearLayout.LayoutParams(MATCH_PARENT, dp(1)).apply { marginStart = dp(28) })
+                    bindPlace(this, destination, R.string.tec_journey_destination, R.string.tec_journey_destination_hint, first = false)
+                }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                addView(iconButton(R.drawable.ic_journey_swap, R.string.tec_journey_swap, accent, primary) { swapPlaces() },
+                    LinearLayout.LayoutParams(dp(48), dp(48)).apply {
+                        marginStart = dp(6)
+                        topMargin = dp(42)
+                    })
+            })
+            addView(divider())
+            addView(time)
+        })
+        body.addView(button(R.string.tec_journey_calculate, primary) { calculate() }.apply {
+            setTextColor(white)
+            minHeight = dp(54)
+            textSize = 16f
+        }, margin(top = 12))
+        body.addView(results, margin(top = 20, bottom = 16))
         showSuggestions()
     }
 
-    private fun bindPlace(place: PlaceField, hint: Int) {
-        val input = field(hint).apply { setText(place.text) }
+    private fun bindPlace(parent: LinearLayout, place: PlaceField, title: Int, hint: Int, first: Boolean) {
+        val input = field(hint).apply {
+            id = View.generateViewId()
+            setText(place.text)
+        }
         place.input = input
         place.suggestions = column()
-        body.addView(input, margin(bottom = 4))
-        body.addView(place.suggestions)
+        parent.addView(FrameLayout(activity).apply {
+            val fields = column().apply {
+                addView(label(activity.getString(title), 12, muted, true).apply { labelFor = input.id }, margin(top = 8))
+                addView(input)
+                place.shortcut = place.quickPlace?.let { quick ->
+                    button(place.quickLabel, accent) { selectPlace(place, quick) }.apply { setTextColor(primary) }
+                        .also { addView(it, margin(bottom = 6)) }
+                }
+                addView(place.suggestions)
+            }
+            addView(fields, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { marginStart = dp(28) })
+            addView(View(activity).apply { setBackgroundColor(rule) },
+                FrameLayout.LayoutParams(dp(2), dp(if (first) 42 else 29), Gravity.START or Gravity.TOP).apply {
+                    marginStart = dp(8)
+                    if (first) topMargin = dp(28)
+                })
+            addView(View(activity).apply {
+                background = surface(if (first) white else primary, if (first) primary else null,
+                    radius = if (first) 12 else 3, strokeWidth = 2)
+            }, FrameLayout.LayoutParams(dp(12), dp(12), Gravity.START or Gravity.TOP).apply {
+                marginStart = dp(3)
+                topMargin = dp(23)
+            })
+        })
+        place.updateShortcut()
         input.imeOptions = EditorInfo.IME_ACTION_SEARCH
         input.setOnEditorActionListener { _, action, event ->
             val enter = event?.keyCode == KeyEvent.KEYCODE_ENTER || event?.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
@@ -247,10 +360,23 @@ internal class TecSearchDialog(
             place.selection = null
             place.request?.cancel()
             place.lookup = null
+            place.updateShortcut()
             resetResults()
             showSuggestions(place)
             searchPlace(place, debounce = true)
         }
+    }
+
+    private fun swapPlaces() {
+        val oldOrigin = origin.selection
+        val oldOriginText = origin.text
+        origin.setPlace(destination.selection, destination.text)
+        destination.setPlace(oldOrigin, oldOriginText)
+        hideKeyboard()
+        resetResults()
+        showSuggestions()
+        searchPlace(origin)
+        searchPlace(destination)
     }
 
     private fun showSuggestions() {
@@ -281,24 +407,26 @@ internal class TecSearchDialog(
                 }
             }
         }
-        val words = text.split(' ')
-        val matches = stops.asSequence().filter { (_, name) -> words.all { it in name } }
-        val orderedStops = if (here == null) {
-            matches.sortedBy { (_, name) -> if (name == text) 0 else if (name.startsWith(text)) 1 else 2 }
-        } else matches.sortedBy { (stop, _) -> here.distanceKm(stop.point) }
-        val stopResults = orderedStops
-            .distinctBy { (stop, _) -> stop.name }
-            .take(6).map { (stop, _) ->
+        val stopResults = place.stopMatches?.takeIf { it.query == text && it.index === stops }?.results ?: run {
+            val words = text.split(' ')
+            val matches = stops.asSequence().filter { (_, name) -> words.all { it in name } }
+            val relevance = compareBy<Pair<TecStop, String>> { (_, name) ->
+                if (name == text) 0 else if (name.startsWith(text)) 1 else 2
+            }.thenBy { (stop, _) -> here?.distanceKm(stop.point) ?: 0.0 }
+            matches.sortedWith(relevance).distinctBy { (stop, _) -> stop.name }.take(6).map { (stop, _) ->
                 TecPlaceResult(JourneyPlace(stop.name, stop.point, stop), activity.getString(R.string.tec_trip_stop))
-            }.toList()
+            }.toList().also { place.stopMatches = StopMatches(text, stops, it) }
+        }
         val nearbyPlaces = if (here == null) places else places.sortedBy { here.distanceKm(it.place.point) }
         val results = nearbyPlaces.take(7) + stopResults
         val ordered = if (here == null) results else results.sortedBy { here.distanceKm(it.place.point) }
         ordered.forEach { (result, address) ->
-            suggestions.addView(choice(result.name, address) {
+            suggestions.addView(divider())
+            val symbol = if (result.stop == null) R.drawable.ic_explorer_pin else R.drawable.ic_tec_bus
+            suggestions.addView(placeChoice(symbol, result.name, address) {
                 val name = if (result.stop != null || address.isBlank()) result.name else "${result.name} · $address"
                 selectPlace(place, result.copy(name = name))
-            }, margin(bottom = 4))
+            })
         }
         if (places.isNotEmpty()) suggestions.addView(message(R.string.tec_place_attribution), margin(bottom = 8))
     }
@@ -307,7 +435,7 @@ internal class TecSearchDialog(
         val query = place.text.trim()
         if (query.length < 3 || place.selection != null || place.request?.isActive == true) return
         place.request = scope.launch {
-            if (debounce) delay(800)
+            if (debounce) delay(450)
             place.lookup = PlaceLookup()
             if (journey) showSuggestions(place)
             val result = try {
@@ -332,11 +460,7 @@ internal class TecSearchDialog(
     }
 
     private fun selectPlace(field: PlaceField, place: JourneyPlace) {
-        field.request?.cancel()
-        field.lookup = null
-        field.selection = place
-        field.text = place.name
-        field.input.setText(place.name)
+        field.setPlace(place, place.name)
         if (field === origin) destination.input.requestFocus() else hideKeyboard()
         resetResults()
         showSuggestions(field)
@@ -367,6 +491,7 @@ internal class TecSearchDialog(
 
     private fun resetResults() {
         planning?.cancel()
+        positionRefresh?.cancel()
         scheduleProgressLabel = null
         results.removeAllViews()
     }
@@ -423,11 +548,29 @@ internal class TecSearchDialog(
             options.size, options.size), 18, ink, bold = true).apply {
             ViewCompat.setAccessibilityHeading(this, true)
         }, margin(bottom = 9))
-        options.forEachIndexed { index, option ->
-            results.addView(JourneyOptionCard(activity, option, index, compared = options.size > 1) {
+        val fastest = options.first()
+        val leastWalking = options.minBy { it.walkingMetres }
+        val fewestRides = options.minBy { it.rides }
+        val cards = options.mapIndexed { index, option ->
+            val distinction = when {
+                index == 0 && options.size > 1 -> R.string.tec_journey_best
+                option === fewestRides && option.rides in 1 until fastest.rides -> R.string.tec_journey_fewer_transfers
+                option === leastWalking && option.walkingMetres < fastest.walkingMetres -> R.string.tec_journey_less_walking
+                else -> 0
+            }
+            JourneyOptionCard(activity, option, recommended = index == 0, distinction = distinction) {
                 hideKeyboard()
                 showJourneyMap(option)
-            }, margin(bottom = 12))
+            }.also { results.addView(it, margin(bottom = 12)) }
+        }
+        if (options.any { it.rides > 0 }) {
+            positionRefresh = scope.launch {
+                while (true) {
+                    val currentPositions = positions()
+                    cards.forEach { it.updatePositions(currentPositions) }
+                    delay(5_000)
+                }
+            }
         }
         results.addView(message(R.string.tec_journey_walk_hint))
     }
@@ -441,41 +584,105 @@ internal class TecSearchDialog(
         setHint(hint)
         setTextColor(ink)
         setHintTextColor(muted)
-        background = surface(white)
-        setPadding(dp(12), dp(10), dp(12), dp(10))
-        minHeight = dp(50)
+        textSize = 16f
+        background = null
+        setPadding(0, 0, dp(2), dp(4))
+        minHeight = dp(46)
     }
 
-    private fun choice(title: String, subtitle: String, action: () -> Unit) = column().apply {
-        background = surface(white)
-        setPadding(dp(12), dp(8), dp(12), dp(8))
+    private fun lineChoice(number: String, type: String, direction: String, action: () -> Unit) = choiceRow(action).apply {
+        setPadding(dp(14), dp(10), dp(14), dp(10))
+        addView(label(number, 15, primary, true).apply {
+            background = surface(accent, radius = 8)
+            gravity = Gravity.CENTER
+            minWidth = dp(38)
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+        })
+        addView(choiceText(type, direction), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(12) })
+        addView(icon(R.drawable.ic_tec_search_chevron, muted), LinearLayout.LayoutParams(dp(18), dp(18)).apply {
+            marginStart = dp(8)
+        })
+    }
+
+    private fun placeChoice(symbol: Int, title: String, subtitle: String, action: () -> Unit) = choiceRow(action).apply {
+        setPadding(0, dp(8), dp(6), dp(8))
+        addView(icon(symbol, primary.takeUnless { symbol == R.drawable.ic_tec_bus }),
+            LinearLayout.LayoutParams(dp(18), dp(18)))
+        addView(choiceText(title, subtitle), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(9) })
+    }
+
+    private fun choiceRow(action: () -> Unit) = LinearLayout(activity).apply {
+        background = ripple(Color.TRANSPARENT)
         minimumHeight = dp(48)
         gravity = android.view.Gravity.CENTER_VERTICAL
         isFocusable = true
         setOnClickListener { action() }
+    }
+
+    private fun choiceText(title: String, subtitle: String) = column().apply {
         addView(label(title, 15, ink, true))
         if (subtitle.isNotBlank()) addView(label(subtitle, 13, muted), margin(top = 2))
     }
 
+    private fun tab(button: Button, indicator: View) = FrameLayout(activity).apply {
+        addView(button, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        addView(indicator, FrameLayout.LayoutParams(MATCH_PARENT, dp(3), Gravity.BOTTOM))
+    }
+
+    private fun divider() = View(activity).apply {
+        setBackgroundColor(rule)
+        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(1))
+    }
+
     private fun message(resource: Int) = label(activity.getString(resource), 14, muted)
+    private fun listMessage(resource: Int) = message(resource).apply { setPadding(dp(14), dp(12), dp(14), dp(12)) }
     private fun label(value: String, size: Int, color: Int, bold: Boolean = false) = TextView(activity).apply {
         text = value
         textSize = size.toFloat()
         setTextColor(color)
-        if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+        if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
-    private fun button(resource: Int, color: Int = soft, action: () -> Unit) = Button(activity).apply {
+    private fun button(resource: Int, color: Int = accent, action: () -> Unit) = Button(activity).apply {
         setText(resource)
         setTextColor(ink)
         isAllCaps = false
+        textSize = 14f
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         minimumHeight = dp(48)
-        background = surface(color)
+        minHeight = dp(48)
+        stateListAnimator = null
+        background = ripple(color)
         setPadding(dp(12), 0, dp(12), 0)
         setOnClickListener { action() }
     }
-    private fun surface(color: Int) = GradientDrawable().apply {
+
+    private fun iconButton(resource: Int, description: Int, fill: Int, tint: Int = ink, action: () -> Unit) =
+        ImageButton(activity).apply {
+            setImageDrawable(tintedIcon(resource, tint, 22))
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = activity.getString(description)
+            stateListAnimator = null
+            background = ripple(fill)
+            setPadding(0, 0, 0, 0)
+            setOnClickListener { action() }
+        }
+
+    private fun icon(resource: Int, tint: Int?) = ImageView(activity).apply {
+        setImageResource(resource)
+        tint?.let(::setColorFilter)
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    private fun tintedIcon(resource: Int, tint: Int, size: Int) = activity.getDrawable(resource)?.mutate()?.apply {
+        setTint(tint)
+        setBounds(0, 0, dp(size), dp(size))
+    }
+
+    private fun ripple(color: Int) = RippleDrawable(ColorStateList.valueOf(0x24214FE2), surface(color), surface(white))
+    private fun surface(color: Int, border: Int? = null, radius: Int = 12, strokeWidth: Int = 1) = GradientDrawable().apply {
         setColor(color)
-        cornerRadius = dp(14).toFloat()
+        cornerRadius = dp(radius).toFloat()
+        border?.let { setStroke(dp(strokeWidth), it) }
     }
     private fun column() = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     private fun margin(top: Int = 0, bottom: Int = 0) = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
@@ -484,13 +691,33 @@ internal class TecSearchDialog(
     }
     private fun dp(value: Int) = (value * activity.resources.displayMetrics.density).roundToInt()
 
-    private class PlaceField(var selection: JourneyPlace?) {
+    private class PlaceField(val quickPlace: JourneyPlace?, val quickLabel: Int, initiallySelected: Boolean = true) {
+        var selection = quickPlace.takeIf { initiallySelected }
         var text = selection?.name.orEmpty()
         var request: Job? = null
         var lookup: PlaceLookup? = null
+        var stopMatches: StopMatches? = null
+        var shortcut: View? = null
         lateinit var input: EditText
         lateinit var suggestions: LinearLayout
+
+        fun setPlace(place: JourneyPlace?, value: String) {
+            request?.cancel()
+            request = null
+            lookup = null
+            selection = place
+            text = value
+            input.setText(value)
+            updateShortcut()
+        }
+
+        fun updateShortcut() {
+            shortcut?.isVisible = selection != quickPlace
+        }
     }
+
+    private data class StopMatches(val query: String, val index: List<Pair<TecStop, String>>, val results: List<TecPlaceResult>)
+    private data class IndexedLine(val line: TecSearchLine, val label: String, val directions: List<String>)
 
     private data class PlaceLookup(val result: Result<List<TecPlaceResult>>? = null)
 

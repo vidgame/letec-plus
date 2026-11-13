@@ -50,6 +50,41 @@ class TecJourneyTest {
         assertTrue(plan(listOf(pickupForbidden, dropOffForbidden)).isEmpty())
     }
 
+    @Test fun boardsTheSameBusCloserToTheOriginWhenReachable() {
+        val near = stop("Arrêt proche", 50.403)
+        val farther = stop("Arrêt éloigné", 50.407)
+        val bus = trip("1", call(farther, 12), call(near, 16), call(end, 30))
+        val result = planJourneys(JourneyPlace("Adresse", start.point), JourneyPlace(end.name, end.point, end),
+            Instant.EPOCH, JourneyStops(listOf(near, farther, end)), listOf(bus)).single()
+        assertEquals(near, result.services.single().board.stop)
+    }
+
+    @Test fun showsOnlyFreshPositionsForTheExactCourseBeforeItsExit() {
+        val now = Instant.ofEpochSecond(100)
+        val key = TecTripKey("course", LocalDate.of(2026, 11, 11))
+        val board = call(start, 3).copy(sequence = 2)
+        val exit = call(end, 10).copy(sequence = 5)
+        val ride = JourneyLeg.Ride(trip("1", board, exit).copy(key = key), board, exit)
+        val journey = TecJourney(listOf(ride), 1)
+        val position = TecVehicle("live", "1", start.point, now, key, 3)
+        val vehicles = listOf(
+            position,
+            position.copy(id = "different-day", trip = key.copy(day = key.day.plusDays(1))),
+            position.copy(id = "stale", observed = now.minusSeconds(91)),
+        )
+        assertEquals(listOf(position), journey.liveVehicles(TecSnapshot(now, vehicles), now))
+        assertTrue(journey.liveVehicles(TecSnapshot(now, listOf(position.copy(stopSequence = 6))), now).isEmpty())
+        assertTrue(journey.liveVehicles(TecSnapshot(now.minusSeconds(91), vehicles), now).isEmpty())
+    }
+
+    @Test fun gpsDepartureIncludesScheduledDwellAndKeepsOfficialPredictionsDistinct() {
+        val planned = TecTripStop(2, start.id, start.name, Instant.ofEpochSecond(150), true,
+            arrival = Instant.ofEpochSecond(120))
+        val predicted = TecTripTime(planned, Instant.ofEpochSecond(300), null, estimatedFromGps = true)
+        assertEquals(330L, predicted.gpsDepartureEstimate())
+        assertEquals(null, predicted.copy(estimatedFromGps = false).gpsDepartureEstimate())
+    }
+
     @Test fun keepsLaterDirectDeparturesAndDeduplicatesIdenticalOptions() {
         val trips = (1..6).map { trip("1", call(start, it * 10), call(end, it * 10 + 12)) }
         val results = plan(listOf(trips.first().copy()) + trips)
@@ -73,6 +108,19 @@ class TecJourneyTest {
         val points = ride.calls.map { it.stop.point }
         assertEquals(listOf(JourneySegment(points.subList(1, 4), TecMode.BUS, false)), journey.geometry { points })
         assertEquals(listOf(JourneySegment(points.subList(1, 4), TecMode.BUS, true)), journey.geometry { emptyList() })
+    }
+
+    @Test fun mapSegmentsKeepTheirLegIndexWhenAStageHasNoGeometry() {
+        val board = call(start, 5)
+        val exit = call(interchange, 12)
+        val ride = JourneyLeg.Ride(trip("27", board, exit), board, exit)
+        val stationary = JourneyLeg.Walk(start.name, start.name, 0, 0, 0, start.point, start.point)
+        val walk = JourneyLeg.Walk(interchange.name, end.name, 12 * 60, 22 * 60, 700, interchange.point, end.point)
+        val journey = TecJourney(listOf(stationary, ride, walk), 1)
+        assertEquals(listOf(
+            JourneySegment(listOf(start.point, interchange.point), TecMode.BUS, approximate = true, legIndex = 1),
+            JourneySegment(listOf(interchange.point, end.point), null, approximate = true, legIndex = 2),
+        ), journey.geometry { emptyList() })
     }
 
     private fun plan(trips: List<JourneyTrip>) = planJourneys(

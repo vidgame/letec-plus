@@ -2,9 +2,22 @@ package be.letecplus.tec
 
 internal data class TecTimedStop(val point: TecPoint, val arrival: Long, val departure: Long)
 
-internal data class TecScheduledBus(val key: TecTripKey, val routeId: String, val legs: List<TecScheduledLeg>) {
+internal data class TecScheduledVehicle(val key: TecTripKey, val routeId: String, val legs: List<TecScheduledLeg>) {
     fun positionAt(second: Long): TecPoint? =
         legs.firstOrNull { second >= it.start && second < it.end }?.positionAt(second)
+}
+
+internal fun List<TecScheduledVehicle>.withoutLivePositions(
+    live: List<TecVehicle>, routes: Map<String, TecRoute>,
+): List<TecScheduledVehicle> {
+    val liveTrips = live.mapNotNullTo(hashSetOf(), TecVehicle::trip)
+    val liveRoutes = live.mapTo(hashSetOf(), TecVehicle::routeId)
+    val liveRoutesWithoutTrip = live.filter { it.trip == null }.mapTo(hashSetOf(), TecVehicle::routeId)
+    return filter { vehicle ->
+        // Buses retain their line-wide fallback. A metro fix with a trip ID only replaces that trip.
+        val coveredRoutes = if (routes[vehicle.routeId]?.mode == TecMode.METRO) liveRoutesWithoutTrip else liveRoutes
+        vehicle.key !in liveTrips && vehicle.routeId !in coveredRoutes
+    }
 }
 
 internal data class TecScheduledLeg(val start: Long, val end: Long, val points: List<TecPoint>) {

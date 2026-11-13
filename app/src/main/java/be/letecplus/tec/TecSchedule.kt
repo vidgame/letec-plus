@@ -23,10 +23,24 @@ private const val SCHEDULE_CACHE_VERSION = JOURNEY_CACHE_VERSION
 private const val NO_PICKUP = 1
 private const val NO_DROP_OFF = 2
 
-internal data class TecSearchLine(val label: String, val mode: TecMode, val directions: List<String>)
+internal data class TecSearchLine(val routeId: String, val label: String, val mode: TecMode, val directions: List<String>)
 internal data class TecSearchCatalog(val lines: List<TecSearchLine>, val stops: List<TecStop>)
 internal data class TecStopPassage(val direction: String, val time: Instant)
-internal data class TecLineMap(val stops: List<TecStop>, val metroStopIds: Set<String>, val metroShapes: List<List<TecPoint>>)
+internal data class TecLineCourse(
+    val key: TecTripKey,
+    val routeId: String,
+    val line: String,
+    val mode: TecMode,
+    val origin: String,
+    val destination: String,
+    val departure: Instant,
+    val arrival: Instant,
+)
+
+internal data class TecLineDay(val firstDay: LocalDate, val lastDay: LocalDate, val courses: List<TecLineCourse>)
+
+internal data class TecLineTrace(val points: List<TecPoint>, val mode: TecMode, val approximate: Boolean)
+internal data class TecLineMap(val stops: List<TecStop>, val metroStopIds: Set<String>, val traces: List<TecLineTrace>)
 internal enum class SchedulePreparation { IDLE, DOWNLOADING, IMPORTING }
 
 internal class TecSchedule(context: Context) {
@@ -55,21 +69,21 @@ internal class TecSchedule(context: Context) {
     }
 
     fun searchCatalog(): TecSearchCatalog? = read { db ->
-        val directions = mutableMapOf<Pair<String, TecMode>, MutableList<String>>()
+        val directions = mutableMapOf<Triple<String, String, TecMode>, MutableList<String>>()
         db.rawQuery(
-            """SELECT r.label, r.bus, t.headsign, COUNT(*) AS frequency
+            """SELECT r.id, r.label, r.bus, t.headsign, COUNT(*) AS frequency
                 FROM trips t JOIN routes r ON r.id = t.route
                 WHERE r.bus <> 0 AND r.label <> ''
-                GROUP BY r.label, r.bus, t.headsign ORDER BY frequency DESC, t.headsign""",
+                GROUP BY r.id, r.label, r.bus, t.headsign ORDER BY frequency DESC, t.headsign""",
             null,
         ).use { cursor ->
             while (cursor.moveToNext()) {
-                val line = cursor.getString(0) to TecMode.fromCache(cursor.getLong(1))
-                directions.getOrPut(line, ::mutableListOf).add(cursor.getString(2))
+                val line = Triple(cursor.getString(0), cursor.getString(1), TecMode.fromCache(cursor.getLong(2)))
+                directions.getOrPut(line, ::mutableListOf).add(cursor.getString(3))
             }
         }
         TecSearchCatalog(
-            directions.map { (line, names) -> TecSearchLine(line.first, line.second, names.filter(String::isNotBlank)) },
+            directions.map { (line, names) -> TecSearchLine(line.first, line.second, line.third, names.filter(String::isNotBlank)) },
             readStops(db).values.toList(),
         )
     }
@@ -79,29 +93,68 @@ internal class TecSchedule(context: Context) {
         val width = if (db.version >= JOURNEY_CACHE_VERSION) 5 else 4
         val numbers = mutableSetOf<Int>()
         val metroNumbers = mutableSetOf<Int>()
-        val metroShapeIds = mutableSetOf<String>()
+        val shapes = mutableMapOf<String, List<TecPoint>>()
+        val seenShapes = mutableSetOf<Pair<TecMode, String>>()
+        val traces = mutableSetOf<TecLineTrace>()
+        val patterns = mutableSetOf<Triple<TecMode, String, List<Int>>>()
+        val pattern = mutableListOf<Pair<Int, Int>>()
+        var trip = -1L
+        var mode = TecMode.OTHER
+        var shapeId = ""
+        fun finishPattern() {
+            if (pattern.isNotEmpty()) {
+                val ordered = pattern.sortedBy { it.first }.distinctBy { it.first }.map { it.second }
+                patterns += Triple(mode, shapeId, ordered)
+                pattern.clear()
+            }
+        }
         db.rawQuery(
-            """SELECT s.data, r.bus, t.shape
+            """SELECT t.number, s.data, r.bus, t.shape
                 FROM routes r JOIN trips t ON t.route = r.id JOIN trip_stops s ON s.trip = t.number
-                WHERE r.label = ? AND r.bus <> 0""",
+                WHERE r.id = ? AND r.bus <> 0 ORDER BY t.number, s.part""",
             arrayOf(line),
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 checkCancelled()
-                val metro = cursor.getLong(1) == TecMode.METRO.cacheCode
-                if (metro) metroShapeIds += cursor.getString(2)
-                readGtfsChunk(cursor.getBlob(0), width) {
+                val number = cursor.getLong(0)
+                if (number != trip) {
+                    finishPattern()
+                    trip = number
+                    mode = TecMode.fromCache(cursor.getLong(2))
+                    val id = cursor.getString(3)
+                    shapeId = id
+                    val shape = shapes.getOrPut(id) {
+                        readShape(db, id).filterAdjacentDuplicates().takeIf { it.size >= 2 }.orEmpty()
+                    }
+                    if (shape.isNotEmpty() && seenShapes.add(mode to id)) {
+                        traces += TecLineTrace(shape, mode, approximate = false)
+                    }
+                }
+                readGtfsChunk(cursor.getBlob(1), width) {
                     numbers += it[1]
-                    if (metro) metroNumbers += it[1]
+                    if (mode == TecMode.METRO) metroNumbers += it[1]
+                    pattern += it[0] to it[1]
                 }
             }
         }
+        finishPattern()
         val stops = readStops(db, numbers)
-        val metroShapes = metroShapeIds.map { id ->
+        for ((patternMode, id, stopNumbers) in patterns) {
             checkCancelled()
-            readShape(db, id)
-        }.filter { it.size >= 2 }
-        TecLineMap(stops.values.toList(), metroNumbers.mapNotNull { stops[it]?.id }.toSet(), metroShapes)
+            val points = stopNumbers.mapNotNull { stops[it]?.point }.filterAdjacentDuplicates()
+            val shape = shapes[id].orEmpty()
+            if (shape.isEmpty()) {
+                if (points.size >= 2) traces += TecLineTrace(points, patternMode, approximate = true)
+            } else {
+                val covered = points.map { stop -> shape.coversStop(stop) }
+                for (index in 0 until points.lastIndex) {
+                    if (!covered[index] || !covered[index + 1]) {
+                        traces += TecLineTrace(points.subList(index, index + 2), patternMode, approximate = true)
+                    }
+                }
+            }
+        }
+        TecLineMap(stops.values.toList(), metroNumbers.mapNotNull { stops[it]?.id }.toSet(), traces.toList())
     }
 
     fun stopPassages(
@@ -121,7 +174,7 @@ internal class TecSchedule(context: Context) {
             db.rawQuery(
                 """SELECT t.headsign, s.data
                     FROM routes r JOIN trips t ON t.route = r.id JOIN trip_stops s ON s.trip = t.number
-                    WHERE r.label = ? AND r.bus <> 0 AND
+                    WHERE r.id = ? AND r.bus <> 0 AND
                         EXISTS (SELECT 1 FROM service_days d WHERE d.day = ? AND d.service = t.service)""",
                 arrayOf(line, day.toEpochDay().toString()),
             ).use { cursor ->
@@ -145,9 +198,9 @@ internal class TecSchedule(context: Context) {
         passages.sortedBy(TecStopPassage::time).take(8)
     }.orEmpty()
 
-    fun scheduledBuses(
+    fun scheduledVehicles(
         center: TecPoint, start: Instant, end: Instant, checkCancelled: () -> Unit,
-    ): List<TecScheduledBus> = read { db ->
+    ): List<TecScheduledVehicle> = read { db ->
         if (db.version < TRIP_CACHE_VERSION) return@read emptyList()
         val stops = readStops(db)
         val nearby = stops.filterValues { center.distanceKm(it.point) <= TEC_LIVE_RADIUS_KM * 2 }.keys
@@ -184,14 +237,14 @@ internal class TecSchedule(context: Context) {
                     val legs = scheduledLegs(timed, start.epochSecond, end.epochSecond) {
                         shapes.getOrPut(shape) { readShape(db, shape) }
                     }
-                    if (legs.isNotEmpty()) add(TecScheduledBus(TecTripKey(id, day), route, legs))
+                    if (legs.isNotEmpty()) add(TecScheduledVehicle(TecTripKey(id, day), route, legs))
                 }
                 db.rawQuery(
                     """SELECT t.id, t.route, t.shape, s.data
                         FROM trips t JOIN routes r ON r.id = t.route JOIN trip_stops s ON s.trip = t.number
-                        WHERE r.bus = ? AND EXISTS (SELECT 1 FROM service_days d WHERE d.day = ? AND d.service = t.service)
+                        WHERE r.bus IN (?, ?) AND EXISTS (SELECT 1 FROM service_days d WHERE d.day = ? AND d.service = t.service)
                         ORDER BY t.number, s.part""",
-                    arrayOf(TecMode.BUS.cacheCode.toString(), day.toEpochDay().toString()),
+                    arrayOf(TecMode.BUS.cacheCode.toString(), TecMode.METRO.cacheCode.toString(), day.toEpochDay().toString()),
                 ).use { cursor ->
                     while (cursor.moveToNext()) {
                         checkCancelled()
@@ -217,6 +270,7 @@ internal class TecSchedule(context: Context) {
         to: JourneyPlace,
         departure: Instant,
         realtime: TecTripUpdates?,
+        positions: TecSnapshot?,
         checkCancelled: () -> Unit,
     ): List<TecJourney>? = read { db ->
         if (db.version < JOURNEY_CACHE_VERSION) return@read null
@@ -230,10 +284,12 @@ internal class TecSchedule(context: Context) {
         val lastDay = end.atZone(tecZone).toLocalDate()
         val now = Instant.now()
         val live = realtime?.takeIf { tecFresh(it.published, now) }?.trips.orEmpty()
+        val vehicles = positions?.freshVehiclesByTrip(now).orEmpty()
+        val shapes = mutableMapOf<String, List<TecPoint>>()
         val trips = mutableListOf<JourneyTrip>()
         var serviceDay = day.minusDays(1)
         while (serviceDay <= lastDay) {
-            readJourneyTrips(db, serviceDay, stops, departure, end, live, now, trips, checkCancelled)
+            readJourneyTrips(db, serviceDay, stops, departure, end, live, vehicles, shapes, now, trips, checkCancelled)
             serviceDay = serviceDay.plusDays(1)
         }
         planJourneys(from, to, departure, JourneyStops(stops.values), trips, checkCancelled)
@@ -255,7 +311,8 @@ internal class TecSchedule(context: Context) {
 
     private fun readJourneyTrips(
         db: SQLiteDatabase, day: LocalDate, stops: Map<Int, TecStop>, start: Instant, end: Instant,
-        live: Map<TecTripKey, TecTripUpdate>, now: Instant, trips: MutableList<JourneyTrip>, checkCancelled: () -> Unit,
+        live: Map<TecTripKey, TecTripUpdate>, vehicles: Map<TecTripKey, TecVehicle>,
+        shapes: MutableMap<String, List<TecPoint>>, now: Instant, trips: MutableList<JourneyTrip>, checkCancelled: () -> Unit,
     ) {
         val midnight = gtfsInstant(day, 0).epochSecond
         val rows = mutableListOf<CourseStop>()
@@ -263,40 +320,54 @@ internal class TecSchedule(context: Context) {
         var line = ""
         var headsign = ""
         var mode = TecMode.OTHER
+        var shape = ""
         fun finishTrip() {
-            val update = live[TecTripKey(id, day)]?.takeIf { tecFresh(it.observed, now) }
+            val key = TecTripKey(id, day)
+            val update = live[key]?.takeIf { tecFresh(it.observed, now) }
+            val vehicle = vehicles[key]
             if (update?.cancelled == true || rows.size < 2) return
-            if (update == null && rows.none {
+            if (update == null && vehicle == null && rows.none {
                     it.departure >= 0 && midnight + it.departure in start.epochSecond..end.epochSecond
                 }
             ) return
             val ordered = rows.sortedBy { it.sequence }.distinctBy { it.sequence }.mapNotNull { row ->
                 stops[row.number]?.let { row to it }
             }
-            val planned = if (update == null) emptyList() else ordered.map { (row, stop) ->
+            val planned = if (update == null && vehicle == null) emptyList() else ordered.map { (row, stop) ->
                 val arrival = row.arrival.takeIf { it >= 0 }?.let { Instant.ofEpochSecond(midnight + it) }
                 val departure = row.departure.takeIf { it >= 0 }?.let { Instant.ofEpochSecond(midnight + it) }
-                TecTripStop(row.sequence, stop.id, stop.name, departure ?: arrival, departure != null, arrival)
+                TecTripStop(row.sequence, stop.id, stop.name, departure ?: arrival, departure != null, arrival, stop.point)
             }
-            val arrivals = if (update == null) emptyList() else tripTimes(planned, update)
-            val departures = if (update == null) emptyList() else tripTimes(planned, update, preferDeparture = true)
+            val officialArrivals = tripTimes(planned, update)
+            val arrivals = if (vehicle?.stopSequence != null && planned.any { it.sequence == vehicle.stopSequence }) {
+                officialArrivals.withGpsEstimates(shapes.getOrPut(shape) { readShape(db, shape) }, vehicle, now)
+            } else officialArrivals
+            val departures = tripTimes(planned, update, preferDeparture = true)
+            val currentSequence = vehicle?.stopSequence?.takeIf { sequence -> ordered.any { it.first.sequence == sequence } }
             val calls = ordered.mapIndexed { index, (row, stop) ->
                 val arrival = arrivals.getOrNull(index)
                 val departure = departures.getOrNull(index)
+                val gpsDeparture = arrival?.gpsDepartureEstimate().takeIf { departure?.predicted == null }
                 JourneyCall(
                     stop,
                     arrival?.predicted?.epochSecond ?: row.arrival.takeIf { it >= 0 }?.let { midnight + it },
-                    departure?.predicted?.epochSecond ?: row.departure.takeIf { it >= 0 }?.let { midnight + it },
-                    row.access and NO_PICKUP == 0 && departure?.skipped != true && row.departure >= 0,
+                    departure?.predicted?.epochSecond ?: gpsDeparture ?: row.departure.takeIf { it >= 0 }?.let { midnight + it },
+                    row.access and NO_PICKUP == 0 && departure?.skipped != true && row.departure >= 0 &&
+                        (currentSequence == null || row.sequence >= currentSequence),
                     row.access and NO_DROP_OFF == 0 && arrival?.skipped != true && row.arrival >= 0,
-                    arrival?.predicted != null,
+                    arrival?.predicted != null && !arrival.estimatedFromGps,
                     departure?.predicted != null,
+                    gpsArrival = arrival?.estimatedFromGps == true,
+                    gpsDeparture = gpsDeparture != null,
+                    sequence = row.sequence,
                 )
             }
-            trips += JourneyTrip(line, mode, headsign, calls, TecTripKey(id, day))
+            if (calls.any { it.board && it.departure != null && it.departure in start.epochSecond..end.epochSecond }) {
+                trips += JourneyTrip(line, mode, headsign, calls, key)
+            }
         }
         db.rawQuery(
-            """SELECT t.id, r.label, t.headsign, r.bus, s.data
+            """SELECT t.id, r.label, t.headsign, r.bus, s.data, t.shape
                 FROM trips t JOIN routes r ON r.id = t.route JOIN trip_stops s ON s.trip = t.number
                 WHERE EXISTS (SELECT 1 FROM service_days d WHERE d.day = ? AND d.service = t.service)
                 ORDER BY t.number, s.part""",
@@ -312,6 +383,7 @@ internal class TecSchedule(context: Context) {
                     line = cursor.getString(1)
                     headsign = cursor.getString(2)
                     mode = TecMode.fromCache(cursor.getLong(3))
+                    shape = cursor.getString(5)
                 }
                 readGtfsChunk(cursor.getBlob(4), 5) { rows += CourseStop(it[0], it[1], it[2], it[3], it[4]) }
             }
@@ -384,6 +456,82 @@ internal class TecSchedule(context: Context) {
             preparationState.value = SchedulePreparation.IDLE
         }
     }
+
+    fun lineCourses(routeId: String, line: String, day: LocalDate, checkCancelled: () -> Unit): TecLineDay? = read { db ->
+        if (db.version < TRIP_CACHE_VERSION) return@read null
+        val (firstDay, lastDay) = db.rawQuery("SELECT first_day, last_day FROM feed", null).use { cursor ->
+            if (!cursor.moveToFirst()) return@read null
+            LocalDate.ofEpochDay(cursor.getLong(0)) to LocalDate.ofEpochDay(cursor.getLong(1)).plusDays(1)
+        }
+        if (day < firstDay || day > lastDay) return@read TecLineDay(firstDay, lastDay, emptyList())
+        val from = day.atStartOfDay(tecZone).toInstant()
+        val until = day.plusDays(1).atStartOfDay(tecZone).toInstant()
+        val width = if (db.version >= JOURNEY_CACHE_VERSION) 5 else 4
+        val endpoints = mutableListOf<LineCourseEndpoints>()
+        var key: TecTripKey? = null
+        var route = ""
+        var mode = TecMode.OTHER
+        var direction = ""
+        var first: CourseStop? = null
+        var last: CourseStop? = null
+
+        fun finishCourse() {
+            val currentKey = key ?: return
+            val start = first ?: return
+            val end = last ?: return
+            val departure = gtfsInstant(currentKey.day, start.departure.takeIf { it >= 0 } ?: start.arrival)
+            val arrival = gtfsInstant(currentKey.day, end.arrival.takeIf { it >= 0 } ?: end.departure)
+            if (departure >= from && departure < until && arrival >= departure) {
+                endpoints += LineCourseEndpoints(currentKey, route, mode, direction, start.number, end.number, departure, arrival)
+            }
+        }
+
+        db.rawQuery(
+            """SELECT d.day, t.id, r.id, r.bus, t.headsign, s.data
+                FROM routes r JOIN trips t ON t.route = r.id
+                JOIN service_days d ON d.service = t.service
+                JOIN trip_stops s ON s.trip = t.number
+                WHERE r.id = ? AND r.bus <> 0 AND d.day BETWEEN ? AND ?
+                ORDER BY d.day, t.number, s.part""",
+            arrayOf(routeId, day.minusDays(1).toEpochDay().toString(), day.plusDays(1).toEpochDay().toString()),
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                checkCancelled()
+                val next = TecTripKey(cursor.getString(1), LocalDate.ofEpochDay(cursor.getLong(0)))
+                if (next != key) {
+                    finishCourse()
+                    key = next
+                    route = cursor.getString(2)
+                    mode = TecMode.fromCache(cursor.getLong(3))
+                    direction = cursor.getString(4)
+                    first = null
+                    last = null
+                }
+                readGtfsChunk(cursor.getBlob(5), width) { fields ->
+                    if (fields[2] >= 0 || fields[3] >= 0) {
+                        if (fields[0] < (first?.sequence ?: Int.MAX_VALUE)) {
+                            first = CourseStop(fields[0], fields[1], fields[2], fields[3])
+                        }
+                        if (fields[0] > (last?.sequence ?: Int.MIN_VALUE)) {
+                            last = CourseStop(fields[0], fields[1], fields[2], fields[3])
+                        }
+                    }
+                }
+            }
+        }
+        finishCourse()
+        val stopNames = readStops(db, endpoints.flatMap { listOf(it.firstStop, it.lastStop) }.toSet())
+        val courses = endpoints.sortedBy { it.departure }.map {
+            TecLineCourse(it.key, it.route, line, it.mode, stopNames[it.firstStop]?.name.orEmpty(),
+                it.direction.ifBlank { stopNames[it.lastStop]?.name.orEmpty() }, it.departure, it.arrival)
+        }
+        TecLineDay(firstDay, lastDay, courses)
+    }
+
+    private data class LineCourseEndpoints(
+        val key: TecTripKey, val route: String, val mode: TecMode, val direction: String,
+        val firstStop: Int, val lastStop: Int, val departure: Instant, val arrival: Instant,
+    )
 
     fun trip(key: TecTripKey): TecTripSchedule? = read { db ->
         if (db.version < TRIP_CACHE_VERSION) return@read null

@@ -8,8 +8,8 @@
 4. Refuser la permission, puis la refuser durablement : la carte reste utilisable et le bouton permet d’accéder aux réglages de l’application.
 5. Désactiver le GPS puis le réactiver dans les réglages : vérifier la reprise des mises à jour. Tester aussi à l’intérieur sans signal GPS.
 6. Déplacer la carte manuellement : le GPS ne doit plus ramener la caméra ; « Ma position » réactive le suivi.
-7. Appui long : destination visible ; rotation : destination conservée ; « Effacer » supprime le marqueur et désactive le guidage.
-8. Ouvrir le guidage avec puis sans application compatible : destination correcte, message si aucune application ne peut traiter l’URI.
+7. Appui long sur la carte pour afficher la destination. Vérifier que le repère est conservé après une rotation et que le bouton de fermeture retire le repère et sa fiche.
+8. Toucher « Itinéraire vers ce repère » et vérifier que la destination est préremplie. Avec une position récente dans la zone TEC, vérifier que le départ est « Ma position ». Sans GPS, sélectionner un arrêt de départ. Calculer le trajet et afficher une option sur la carte.
 9. Couper Internet avant chargement : message puis reprise via « Réessayer carte » après reconnexion.
 10. Passer en arrière-plan et revenir, verrouiller/déverrouiller, retirer la permission via les réglages : aucune mise à jour en arrière-plan et reprise sans crash.
 11. Vérifier petits écrans, taille de texte agrandie, TalkBack et appareils Android 15+ (barres système).

@@ -1,0 +1,18 @@
+<resources>
+    <string name="line_course_back_to_list">Retour à la liste des courses</string>
+    <string name="line_courses_map">Carte</string>
+    <string name="line_courses_show_map">Voir la ligne sur la carte</string>
+    <string name="line_courses_previous">Jour précédent</string>
+    <string name="line_courses_next">Jour suivant</string>
+    <string name="line_courses_loading">Chargement des courses…</string>
+    <string name="line_courses_empty">Aucune course pour cette ligne ce jour-là.</string>
+    <string name="line_courses_origin">Départ de %1$s</string>
+    <string name="line_courses_day_offset">%1$s (%2$+d j)</string>
+    <string name="line_course_scheduled">Horaires prévus</string>
+    <string name="line_course_position_live">Position GPS en direct sur la carte</string>
+    <string name="line_course_trip_direction">%1$s · %2$s</string>
+    <plurals name="line_courses_count">
+        <item quantity="one">%d course prévue</item>
+        <item quantity="other">%d courses prévues</item>
+    </plurals>
+</resources>
