@@ -6,6 +6,13 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToLong
 
+internal fun TecTripTime.gpsDepartureEstimate(): Long? {
+    if (!estimatedFromGps || !stop.usesDeparture) return null
+    val arrival = stop.plannedArrival ?: return null
+    val departure = stop.scheduled ?: return null
+    return predicted?.plusSeconds(Duration.between(arrival, departure).seconds.coerceAtLeast(0))?.epochSecond
+}
+
 internal fun List<TecTripTime>.withGpsEstimates(
     shape: List<TecPoint>,
     vehicle: TecVehicle,

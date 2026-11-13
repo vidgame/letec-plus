@@ -1,17 +1,18 @@
 <resources>
-    <color name="explorer_background">#F5F7F2</color>
-    <color name="explorer_forest">#102F28</color>
-    <color name="explorer_lime">#CFF08A</color>
-    <color name="explorer_text">#152F27</color>
-    <color name="explorer_muted">#50635B</color>
-    <color name="explorer_line">#DFE7DC</color>
-    <color name="explorer_soft_green">#EAF2E4</color>
-    <color name="explorer_map_placeholder">#E5EDE2</color>
-    <color name="explorer_position">#235FC4</color>
+    <color name="transit_primary">#214FE2</color>
+    <color name="explorer_background">#F4F6F9</color>
+    <color name="explorer_forest">#101B32</color>
+    <color name="explorer_lime">#DFE8FF</color>
+    <color name="explorer_text">#101B32</color>
+    <color name="explorer_muted">#526078</color>
+    <color name="explorer_line">#DEE4EE</color>
+    <color name="explorer_soft_green">#EDF1F7</color>
+    <color name="explorer_map_placeholder">#E5EBF3</color>
+    <color name="explorer_position">#214FE2</color>
     <color name="trip_early">#21549B</color>
     <color name="trip_on_time">#216148</color>
     <color name="trip_late">#8A4700</color>
     <color name="trip_very_late">#A12636</color>
-    <color name="journey_metro">#253E79</color>
-    <color name="tec_metro_selected">#BDD5FF</color>
+    <color name="journey_metro">#6040A8</color>
+    <color name="tec_metro_selected">#E2D7FF</color>
 </resources>

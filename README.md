@@ -10,11 +10,12 @@ Première base d’une application Android de mobilité, en Kotlin. Nom provisoi
 - Localisation Android au premier plan, GPS ou réseau suivant les autorisations disponibles ; position approximative acceptée.
 - Bouton « Ma position », suivi de la caméra jusqu’au déplacement manuel de la carte.
 - « Rechercher » permet de filtrer les véhicules par numéro de ligne ou par destination. Les horaires des bus et du métro léger TEC de Charleroi restent disponibles hors ligne après leur téléchargement.
+- Les lignes de métro s’affichent en tête de « Rechercher ». Sélectionne une ligne puis un arrêt sur la carte pour voir ses prochains passages. Les rames dont la position est estimée à partir des horaires portent un pictogramme bleu avec une horloge.
 - « Itinéraire » recherche un lieu ou un arrêt pour le départ et l’arrivée, puis classe jusqu’à quatre options par heure d’arrivée. Les fiches détaillent la marche, les correspondances et les horaires prévus ou en direct.
 - « Bus et métro » active les positions du direct sur la carte. Un appui sur un pictogramme ouvre la fiche de la course avec le tracé officiel, les arrêts, les heures prévues et les écarts en direct lorsqu’ils sont publiés.
 - Destination choisie par appui long, conservée lors d’une rotation, effaçable.
-- « Ouvrir le guidage » transmet la destination à une application compatible via une URI `geo:`. Le calcul de trajet et le guidage sont effectués par cette application.
-- Messages en cas de permission refusée, localisation désactivée, problème de carte ou absence d’application de navigation.
+- « Itinéraire vers ce repère » ouvre le calculateur avec le point sélectionné en destination et, si elle est disponible, la position actuelle en départ.
+- Messages en cas de permission refusée, de localisation désactivée ou de problème de carte.
 
 ## Démarrer
 
@@ -34,12 +35,12 @@ Sur émulateur : choisir une image avec prise en charge OpenGL ES et injecter un
 - `MainActivity.kt` : écran natif, cycle de vie de la carte, autorisations et abonnement à la localisation Android.
 - `TecMap.kt` : affichage des véhicules et consultation des départs TEC.
 - `tec/` : accès aux deux flux Belgian Mobility, calendrier GTFS indexé en SQLite et cache du direct.
-- `Destination.kt` : validation des coordonnées et URI de navigation indépendante de la langue du téléphone.
-- `DestinationTest.kt` : coordonnées invalides et format de navigation sous locale française.
+- `Destination.kt` : validation des coordonnées du repère.
+- `DestinationTest.kt` : rejet des coordonnées invalides.
 
 ## Données et confidentialité
 
-Par défaut, l’application appelle directement les flux publics. Le mode abonné est disponible dans une compilation `debug` locale. Les mises à jour GPS s’arrêtent quand l’écran quitte le premier plan. La carte peut être utilisée sans permission de localisation. Les coordonnées GPS restent dans l’application. Les requêtes de carte révèlent au fournisseur les zones consultées et l’adresse IP. Le bouton de guidage transmet la destination choisie à l’application sélectionnée.
+Par défaut, l’application appelle directement les flux publics. Le mode abonné est disponible dans une compilation `debug` locale. Les mises à jour GPS s’arrêtent quand l’écran quitte le premier plan. La carte peut être utilisée sans permission de localisation. Les coordonnées GPS restent dans l’application. Les requêtes de carte révèlent au fournisseur les zones consultées et l’adresse IP.
 
 À partir de trois caractères, le texte saisi dans les champs de départ et de destination est envoyé à [Photon](https://github.com/komoot/photon) après une courte pause de saisie. Photon utilise les données OpenStreetMap. Les recherches d’arrêts TEC et le calcul des trajets utilisent l’index local. Les distances et durées de marche sont estimées à partir des coordonnées.
 

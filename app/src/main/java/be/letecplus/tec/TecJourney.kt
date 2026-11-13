@@ -17,6 +17,9 @@ internal data class JourneyCall(
     val alight: Boolean = true,
     val liveArrival: Boolean = false,
     val liveDeparture: Boolean = false,
+    val gpsArrival: Boolean = false,
+    val gpsDeparture: Boolean = false,
+    val sequence: Int? = null,
 )
 internal data class JourneyTrip(
     val line: String, val mode: TecMode, val headsign: String, val calls: List<JourneyCall>,
@@ -44,12 +47,33 @@ internal sealed interface JourneyLeg {
 
 internal data class TecJourney(val legs: List<JourneyLeg>, val rides: Int) {
     val arrival get() = legs.last().arrival
-    val services get() = legs.filterIsInstance<JourneyLeg.Ride>()
-    val departure get() = services.firstOrNull()?.let { ride ->
+    val services = legs.filterIsInstance<JourneyLeg.Ride>()
+    val departure = services.firstOrNull()?.let { ride ->
         ride.departure - (legs.first() as? JourneyLeg.Walk).let { if (it == null) 0L else it.arrival - it.departure }
     } ?: legs.first().departure
-    val walkingMetres get() = legs.filterIsInstance<JourneyLeg.Walk>().sumOf { it.metres }
+    val walkingMetres = legs.filterIsInstance<JourneyLeg.Walk>().sumOf { it.metres }
 }
+
+private val journeyOrder = compareBy<TecJourney> { it.arrival }.thenBy { it.rides }
+    .thenBy { it.walkingMetres }.thenByDescending { it.departure }
+
+internal fun TecJourney.liveVehicles(snapshot: TecSnapshot?, now: Instant): List<TecVehicle> {
+    val vehicles = snapshot?.freshVehiclesByTrip(now).orEmpty()
+    return services.mapNotNull { it.liveVehicle(vehicles) }.distinctBy { it.id }
+}
+
+internal fun JourneyLeg.Ride.liveVehicle(vehicles: Map<TecTripKey, TecVehicle>): TecVehicle? {
+    val vehicle = vehicles[trip.key] ?: return null
+    val currentSequence = vehicle.stopSequence
+    val exitSequence = exit.sequence
+    return vehicle.takeIf { currentSequence == null || exitSequence == null || currentSequence <= exitSequence }
+}
+
+internal val TecJourney.destinationPoint: TecPoint
+    get() = when (val last = legs.last()) {
+        is JourneyLeg.Walk -> last.end
+        is JourneyLeg.Ride -> last.exit.stop.point
+    }
 
 internal fun directWalkingJourney(from: JourneyPlace, to: JourneyPlace, departure: Instant): TecJourney? {
     val distance = from.point.distanceKm(to.point)
@@ -61,7 +85,7 @@ internal fun directWalkingJourney(from: JourneyPlace, to: JourneyPlace, departur
 internal fun journeyOptions(transit: List<TecJourney>?, walking: TecJourney?): List<TecJourney>? {
     if (walking == null) return transit
     return (transit.orEmpty() + walking)
-        .sortedWith(compareBy<TecJourney> { it.arrival }.thenBy { it.rides })
+        .sortedWith(journeyOrder)
         .take(MAX_JOURNEY_OPTIONS)
 }
 
@@ -96,7 +120,7 @@ internal fun planJourneys(
     val end = start + JOURNEY_HOURS * 3600
     var ready = stops.access(from).associate { (stop, distance) ->
         val walk = walkLeg(from.name, stop.name, from.point, stop.point, start, distance)
-        stop to Arrival(walk.arrival, walk.takeIf { distance > 0 }, null)
+        stop to Arrival(walk.arrival, walk.takeIf { distance > 0 }, null, walk.metres)
     }
     val exits = stops.access(to).toMap()
     if (ready.isEmpty() || exits.isEmpty()) return emptyList()
@@ -109,33 +133,48 @@ internal fun planJourneys(
             var boarded: JourneyCall? = null
             var prior: Arrival? = null
             var bestExit: Arrival? = null
+            var leastWalkingExit: Arrival? = null
             for (call in trip.calls) {
                 val arrive = call.arrival
                 if (call.alight && boarded != null && arrive != null && arrive in requireNotNull(boarded.departure)..end) {
                     val distance = exits[call.stop]
-                    val improvesStop = arrive < (reached[call.stop]?.time ?: Long.MAX_VALUE)
+                    val walking = requireNotNull(prior).walkingMetres
+                    val improvesStop = reached[call.stop].isImprovedBy(arrive, walking)
                     if (improvesStop || distance != null) {
-                        val alighted = Arrival(arrive, JourneyLeg.Ride(trip, boarded, call), prior)
+                        val alighted = Arrival(arrive, JourneyLeg.Ride(trip, boarded, call), prior, walking)
                         if (improvesStop) reached[call.stop] = alighted
                         if (distance != null) {
                             val walk = walkLeg(call.stop.name, to.name, call.stop.point, to.point, arrive, distance)
-                            val finish = if (distance == 0.0) alighted else Arrival(walk.arrival, walk, alighted)
-                            if (finish.time <= end && finish.time < (bestExit?.time ?: Long.MAX_VALUE)) bestExit = finish
+                            val finish = if (distance == 0.0) alighted else Arrival(walk.arrival, walk, alighted, walking + walk.metres)
+                            if (finish.time <= end) {
+                                if (bestExit.isImprovedBy(finish.time, finish.walkingMetres)) bestExit = finish
+                                val leastWalking = leastWalkingExit
+                                if (leastWalking == null || finish.walkingMetres < leastWalking.walkingMetres ||
+                                    (finish.walkingMetres == leastWalking.walkingMetres && finish.time < leastWalking.time)
+                                ) leastWalkingExit = finish
+                            }
                         }
                     }
                 }
-                if (boarded == null && call.board && call.departure != null && call.departure <= end) {
+                if (call.board && call.departure != null && call.departure <= end) {
                     val atStop = ready[call.stop]
-                    if (atStop != null && atStop.time <= call.departure && !atStop.hasRidden(trip)) {
+                    if (atStop != null && atStop.time <= call.departure &&
+                        atStop.walkingMetres < (prior?.walkingMetres ?: Int.MAX_VALUE) && !atStop.hasRidden(trip)
+                    ) {
                         boarded = call
                         prior = atStop
                     }
                 }
             }
-            bestExit?.let { finish ->
+            val fastestExit = bestExit ?: continue
+            fun addCandidate(finish: Arrival) {
                 val legs = generateSequence(finish) { it.previous }.mapNotNull { it.leg }.toList().asReversed()
                 candidates += TecJourney(legs, rides)
             }
+            addCandidate(fastestExit)
+            leastWalkingExit?.takeIf {
+                it.walkingMetres + 50 <= fastestExit.walkingMetres && it.time <= fastestExit.time + 10 * 60
+            }?.let(::addCandidate)
         }
         if (rides == JOURNEY_MAX_RIDES || reached.isEmpty()) break
         val next = mutableMapOf<TecStop, Arrival>()
@@ -143,16 +182,18 @@ internal fun planJourneys(
             checkCancelled()
             val nearby = transferStops.getOrPut(stop) { stops.near(stop.point, 0.25) }
             for ((other, distance) in nearby) {
-                val walk = walkLeg(stop.name, other.name, stop.point, other.point, arrival.time, distance)
-                val time = walk.arrival + 120
-                if (time < (next[other]?.time ?: Long.MAX_VALUE)) {
-                    next[other] = Arrival(time, walk.takeIf { stop != other }, arrival)
+                val metres = walkingMetres(distance)
+                val walking = arrival.walkingMetres + metres
+                val time = arrival.time + walkingSeconds(metres) + 120
+                if (time <= end && next[other].isImprovedBy(time, walking)) {
+                    val walk = if (stop == other) null else walkLeg(stop.name, other.name, stop.point, other.point, arrival.time, distance)
+                    next[other] = Arrival(time, walk, arrival, walking)
                 }
             }
         }
         ready = next
     }
-    val ranked = candidates.sortedWith(compareBy<TecJourney> { it.arrival }.thenBy { it.rides }.thenByDescending { it.departure })
+    val ranked = candidates.sortedWith(journeyOrder)
         .distinctBy { it.services.map { ride -> ride.signature() } }
     val byLastService = ranked.groupBy { it.services.last().finalService() }
     val useful = ranked.filter { option ->
@@ -162,18 +203,27 @@ internal fun planJourneys(
         }
     }
     val fastest = useful.firstOrNull() ?: return emptyList()
+    val competitive = useful.takeWhile { it.arrival <= fastest.arrival + 10 * 60 }
     val simplest = useful.minBy { it.rides }
-    // Reserve room for a simpler trip and departures on a different first service.
-    return (sequenceOf(fastest, simplest) + useful.asSequence().distinctBy { it.services.first().signature() } + useful)
-        .distinctBy { it.services.map(JourneyLeg.Ride::signature) }.take(MAX_JOURNEY_OPTIONS).sortedBy { it.arrival }.toList()
+    val leastWalking = competitive.minBy { it.walkingMetres }
+    return (sequenceOf(fastest, simplest, leastWalking) +
+        competitive.asSequence().distinctBy { option -> option.services.map { it.trip.line to it.trip.headsign } } + useful)
+        .distinctBy { it.services.map(JourneyLeg.Ride::signature) }.take(MAX_JOURNEY_OPTIONS).sortedWith(journeyOrder).toList()
 }
 
-private data class Arrival(val time: Long, val leg: JourneyLeg?, val previous: Arrival?) {
+private data class Arrival(val time: Long, val leg: JourneyLeg?, val previous: Arrival?, val walkingMetres: Int) {
     fun hasRidden(trip: JourneyTrip) =
         generateSequence(this) { it.previous }.any { (it.leg as? JourneyLeg.Ride)?.trip === trip }
 }
 
-private fun JourneyLeg.Ride.signature() = listOf(trip.mode.name, trip.line, trip.headsign, (departure / 60).toString())
+private fun Arrival?.isImprovedBy(time: Long, walking: Int) =
+    this == null || time < this.time || (time == this.time && walking < walkingMetres)
+
+private data class RideSignature(
+    val mode: TecMode, val line: String, val headsign: String, val minute: Long, val board: String, val exit: String,
+)
+
+private fun JourneyLeg.Ride.signature() = RideSignature(trip.mode, trip.line, trip.headsign, departure / 60, board.stop.id, exit.stop.id)
 private fun JourneyLeg.Ride.finalService() = trip.key ?: trip.calls.first().let {
     listOf(trip.mode.name, trip.line, trip.headsign, it.departure.toString())
 }
@@ -183,6 +233,9 @@ private fun JourneyStops.access(place: JourneyPlace): List<Pair<TecStop, Double>
 
 private fun walkLeg(from: String, to: String, start: TecPoint, end: TecPoint, departure: Long, km: Double): JourneyLeg.Walk {
     // Approximate the walk from straight-line distance with room for street detours.
-    val metres = ceil(km * 1250).toInt()
-    return JourneyLeg.Walk(from, to, departure, departure + ceil(metres / 1.25).toLong(), metres, start, end)
+    val metres = walkingMetres(km)
+    return JourneyLeg.Walk(from, to, departure, departure + walkingSeconds(metres), metres, start, end)
 }
+
+private fun walkingMetres(km: Double) = ceil(km * 1250).toInt()
+private fun walkingSeconds(metres: Int) = ceil(metres / 1.25).toLong()

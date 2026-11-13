@@ -2,7 +2,6 @@ package be.letecplus
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -58,8 +57,11 @@ class MainActivity : ComponentActivity() {
     private val listener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
             position = location
-            screen.showLocationStatus(getString(R.string.location_accuracy, location.accuracy))
+            screen.clearLocationStatus()
             renderPosition()
+            if (SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos in 0..30_000_000_000L) {
+                tec.onJourneyLocation(TecPoint(location.latitude, location.longitude), location.accuracy)
+            }
         }
         override fun onProviderEnabled(provider: String) { restartLocation() }
         override fun onProviderDisabled(provider: String) {
@@ -90,7 +92,6 @@ class MainActivity : ComponentActivity() {
             onZoomOut = { map?.animateCamera(CameraUpdateFactory.zoomOut()) },
             onLocate = ::locate,
             onClear = ::clearDestination,
-            onNavigate = ::openNavigation,
             onPlan = { openTecSearch(journey = true) },
             onRetry = ::loadStyle,
             onLocationSettings = ::openLocationSettings,
@@ -98,21 +99,26 @@ class MainActivity : ComponentActivity() {
             onTecLineSearch = { openTecSearch(journey = false) },
             onTecSource = { tec.openSource() },
             onTecInfo = { tec.showDataInfo() },
-            onTripClose = { tec.closeTrip() },
+            onTripClose = { tec.closeTripOrShowCourses() },
             onTripFit = {
                 follow = false
                 tec.fitTrip()
             },
             onTripStop = { tec.focusStop(it) },
             onJourneyOptions = { tec.closeJourneyMap() },
+            onJourneyFollow = { tec.toggleJourneyFollow() },
+            onJourneyNext = { tec.advanceJourneyFollow() },
             onTripLayoutChanged = { tec.onTripLayoutChanged() },
         )
         tec = TecMap(
             this, screen, savedInstanceState?.getBoolean("tec_live") == true, savedInstanceState?.getString("tec_line"),
+            savedInstanceState?.getString("tec_route_id"),
             reloadMap = ::loadStyle,
+            onJourneyMapChanged = ::renderDestination,
+            onFollowLocation = ::locate,
         ) { follow = false }
         onBackPressedDispatcher.addCallback(this) {
-            if (!tec.closeJourneyMap() && !screen.collapseTecTrip() && !tec.closeTrip()) {
+            if (!tec.closeJourneyMap() && !screen.collapseTecTrip() && !tec.closeTripOrShowCourses()) {
                 isEnabled = false
                 onBackPressedDispatcher.onBackPressed()
                 isEnabled = true
@@ -126,6 +132,7 @@ class MainActivity : ComponentActivity() {
             ready.uiSettings.isCompassEnabled = true
             if (savedInstanceState == null) ready.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(50.4669, 4.8675), 12.0))
             ready.addOnMapLongClickListener { point ->
+                if (tec.isJourneyMapOpen) return@addOnMapLongClickListener true
                 destination = Destination(point.latitude, point.longitude)
                 renderDestination()
                 screen.showDestination(destination)
@@ -229,7 +236,7 @@ class MainActivity : ComponentActivity() {
         val ready = map ?: return
         if (ready.style == null) return
         destinationMarker?.let(ready::removeMarker)
-        destinationMarker = destination?.let {
+        destinationMarker = destination?.takeUnless { tec.isJourneyMapOpen }?.let {
             ready.addMarker(
                 MarkerOptions().position(LatLng(it.latitude, it.longitude)).icon(destinationIcon)
                     .title(getString(R.string.destination_section))
@@ -243,15 +250,6 @@ class MainActivity : ComponentActivity() {
         destination = null
         screen.showDestination(null)
     }
-    private fun openNavigation() {
-        val selected = destination ?: return
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(selected.navigationUri())))
-        } catch (_: ActivityNotFoundException) {
-            screen.showNavigationError()
-        }
-    }
-
     private fun openTecSearch(journey: Boolean) {
         val origin = position?.takeIf {
             hasLocationPermission() && SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos <= 120_000_000_000L
@@ -285,6 +283,7 @@ class MainActivity : ComponentActivity() {
         mapView.onSaveInstanceState(outState)
         outState.putBoolean("tec_live", tec.enabled)
         outState.putString("tec_line", tec.lineFilter)
+        outState.putString("tec_route_id", tec.routeFilter)
         destination?.let { outState.putDouble("destination_lat", it.latitude); outState.putDouble("destination_lon", it.longitude) }
     }
 }
