@@ -14,6 +14,7 @@ Première base d’une application Android de mobilité, en Kotlin. Nom provisoi
 - « Itinéraire » recherche un lieu ou un arrêt pour le départ et l’arrivée. Il recommande un trajet selon l’heure d’arrivée, la marche, le nombre de correspondances et leur marge. Jusqu’à trois alternatives peuvent montrer une arrivée plus tôt, un trajet plus simple, moins de marche ou une autre combinaison de lignes. Les fiches détaillent les horaires prévus ou en direct.
 - « Lancer le suivi » affiche l’étape en cours. Tu peux valider les étapes manuellement ou laisser l’application avancer quand le GPS confirme ta progression. Les paramètres permettent de régler la validation automatique et les notifications à l’approche de l’arrêt de descente.
 - « Bus et métro » active les positions du direct sur la carte. Un appui sur un pictogramme ouvre la fiche de la course avec le tracé officiel, les arrêts, les heures prévues et les écarts en direct lorsqu’ils sont publiés.
+- Les horaires d’une ligne indiquent la destination de chaque course et permettent de filtrer par sens. L’étoile ajoute une ligne ou un bus en direct à l’écran « Favoris » de la carte. Les favoris sont enregistrés sur l’appareil.
 - Destination choisie par appui long, conservée lors d’une rotation, effaçable.
 - « Itinéraire vers ce repère » ouvre le calculateur avec le point sélectionné en destination et, si elle est disponible, la position actuelle en départ.
 - Messages en cas de permission refusée, de localisation désactivée ou de problème de carte.
@@ -65,6 +66,6 @@ Source des horaires et positions : [LETEC – Open Data via Belgian Mobility](ht
 
 ## Prochaines étapes
 
-Tracés piétons sur la voirie, vélo et favoris.
+Tracés piétons sur la voirie et vélo.
 
 Le nom affiché se change dans `app/src/main/res/values/strings.xml`. L’identifiant provisoire est `be.letecplus` ; le fixer avant une première publication Play Store.

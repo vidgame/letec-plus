@@ -61,6 +61,7 @@ internal data class TripPanelModel(
     val stopPassages: Boolean = false,
     val returnsToCourses: Boolean = false,
     val alerts: String = "",
+    val busFavorite: Boolean? = null,
 )
 
 internal class ExplorerScreen(
@@ -76,9 +77,11 @@ internal class ExplorerScreen(
     onTecToggle: () -> Unit,
     onTecLineSearch: () -> Unit,
     onTecSource: () -> Unit,
+    private val onFavorites: () -> Unit,
     private val onSettings: () -> Unit,
     onTripClose: () -> Unit,
     onTripFit: () -> Unit,
+    onTripFavorite: () -> Unit,
     private val onTripStop: (TecStop) -> Unit,
     onJourneyOptions: () -> Unit,
     onJourneyClose: () -> Unit,
@@ -220,6 +223,7 @@ internal class ExplorerScreen(
         addView(tripScroll, LayoutParams(MATCH_PARENT, previewHeight))
     }
     private val tripBack = iconButton(R.drawable.ic_explorer_close, R.string.tec_trip_close, softGreen, onTripClose)
+    private val tripFavorite = iconButton(R.drawable.ic_tec_favorite, R.string.tec_favorite_bus_add, softGreen, onTripFavorite)
     private val tripCard = column().apply {
         setBackgroundColor(white)
         addView(divider())
@@ -227,11 +231,18 @@ internal class ExplorerScreen(
         addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(tripHeading, LayoutParams(0, WRAP_CONTENT, 1f))
+            if (!wide) addView(tripFavorite, LayoutParams(dp(48), dp(48)).apply { marginStart = dp(4) })
             addView(tripTrace, LayoutParams(dp(48), dp(48)).apply { marginStart = dp(8) })
             addView(tripBack,
                 LayoutParams(dp(48), dp(48)).apply { marginStart = dp(4) })
         }, rowParams(top = 8))
-        addView(tripStatus, rowParams(top = 4))
+        if (wide) {
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(tripStatus, LayoutParams(0, WRAP_CONTENT, 1f))
+                addView(tripFavorite, LayoutParams(dp(48), dp(48)).apply { marginStart = dp(4) })
+            }, rowParams(top = 4))
+        } else addView(tripStatus, rowParams(top = 4))
         addView(tripAlerts, rowParams(top = 4))
         addView(tripTable, rowParams(top = 5))
         addView(tripSource, rowParams(top = 5))
@@ -254,6 +265,9 @@ internal class ExplorerScreen(
     }
     private val journeyOptionsButton = actionButton(R.string.tec_journey_map_options, softGreen, ink, action = onJourneyOptions)
     private val journeyClose = iconButton(R.drawable.ic_explorer_close, R.string.tec_close, softGreen, onJourneyClose)
+    private val favoritesShortcut = iconButton(R.drawable.ic_tec_favorite, R.string.tec_favorites, Color.TRANSPARENT, onFavorites).apply {
+        setColorFilter(primary)
+    }
     private val journeyFollow = actionButton(R.string.tec_follow_start, primary, white, action = onJourneyFollow)
     private val journeyNext = actionButton(R.string.tec_follow_walk_done, primary, white, action = onJourneyNext)
     private val journeyMapCard = column().apply {
@@ -303,6 +317,7 @@ internal class ExplorerScreen(
 
     fun showJourneyMap(title: String?, details: Int = R.string.tec_journey_map_legend, hasOptions: Boolean = true, alerts: String = "") {
         journeyMapCard.isVisible = title != null
+        favoritesShortcut.isVisible = title == null
         tecToggle.isVisible = title == null
         tecGpsStatus.isVisible = false
         updateFooter()
@@ -330,6 +345,7 @@ internal class ExplorerScreen(
         val entering = !journeyStep.isVisible || !journeyMapCard.isVisible
         if (!journeyMapCard.isVisible) {
             journeyMapCard.isVisible = true
+            favoritesShortcut.isVisible = false
             tecToggle.isVisible = false
             updateFooter()
         }
@@ -441,6 +457,15 @@ internal class ExplorerScreen(
             return
         }
         tripTitle.text = model.title
+        if (previous == null || previous.busFavorite != model.busFavorite) {
+            val saved = model.busFavorite == true
+            tripFavorite.isVisible = model.busFavorite != null
+            tripFavorite.isSelected = saved
+            tripFavorite.setImageResource(if (saved) R.drawable.ic_tec_favorite_filled else R.drawable.ic_tec_favorite)
+            tripFavorite.contentDescription = context.getString(
+                if (saved) R.string.tec_favorite_bus_remove else R.string.tec_favorite_bus_add,
+            )
+        }
         tripBack.setImageResource(if (model.returnsToCourses) R.drawable.ic_tec_search_back else R.drawable.ic_explorer_close)
         tripBack.setColorFilter(if (model.returnsToCourses) primary else ink)
         tripBack.contentDescription = context.getString(
@@ -736,6 +761,7 @@ internal class ExplorerScreen(
             scaleType = ImageView.ScaleType.FIT_CENTER
         }, LayoutParams(dp(104), dp(18)))
         addView(View(context), LayoutParams(0, 0, 1f))
+        addView(favoritesShortcut, LayoutParams(dp(48), dp(48)))
         addView(iconButton(R.drawable.ic_explorer_settings, R.string.tec_settings, Color.TRANSPARENT, onSettings).apply {
             setColorFilter(muted)
         }, LayoutParams(dp(48), dp(48)))

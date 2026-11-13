@@ -4,6 +4,7 @@ import com.google.transit.realtime.GtfsRealtime.FeedEntity
 import com.google.transit.realtime.GtfsRealtime.FeedHeader
 import com.google.transit.realtime.GtfsRealtime.FeedMessage
 import com.google.transit.realtime.GtfsRealtime.Position
+import com.google.transit.realtime.GtfsRealtime.VehicleDescriptor
 import com.google.transit.realtime.GtfsRealtime.VehiclePosition
 import java.time.Instant
 import java.time.LocalDate
@@ -71,6 +72,44 @@ class TecDataTest {
         assertEquals(snapshot.freshVehiclesByTrip(now)[key], snapshot.freshVehicleForTrip(key, now))
         assertEquals("future", snapshot.freshVehicleForTrip(key, now.plusSeconds(1))?.id)
         assertNull(snapshot.freshVehicleForTrip(key, now.plusSeconds(91)))
+    }
+
+    @Test fun favoriteVehicleIdentityFollowsTheFleetIdAcrossFeedEntities() {
+        val now = Instant.parse("2026-11-08T13:00:00Z")
+        fun snapshot(entityId: String, fleetId: String? = null): TecVehicle {
+            val entity = vehicle(entityId, 50.467f, 4.867f, now).toBuilder()
+            if (fleetId != null) entity.vehicleBuilder.setVehicle(VehicleDescriptor.newBuilder().setId(fleetId))
+            val feed = FeedMessage.newBuilder()
+                .setHeader(FeedHeader.newBuilder().setGtfsRealtimeVersion("2.0").setTimestamp(now.epochSecond))
+                .addEntity(entity)
+                .build()
+            return TecSnapshot.parse(feed.toByteArray()).vehicles.single()
+        }
+
+        val first = snapshot("entity-a", "123")
+        val second = snapshot("entity-b", "123")
+        val fallback = snapshot("123", " ")
+        assertEquals("entity-a", first.id)
+        assertEquals("entity-b", second.id)
+        assertEquals("123", first.displayId)
+        assertEquals(first.favoriteId, second.favoriteId)
+        assertEquals("123", fallback.displayId)
+        assertEquals("entity:123", fallback.favoriteId)
+        assertTrue(first.favoriteId != fallback.favoriteId)
+    }
+
+    @Test fun favoriteBusLookupUsesTheFreshestLivePositionEvenAfterTheRouteChanges() {
+        val now = Instant.parse("2026-11-08T13:00:00Z")
+        val old = TecVehicle("previous", "old-route", TecPoint(50.46, 4.86), now.minusSeconds(20), null, null,
+            fleetId = "123")
+        val current = old.copy(id = "new", routeId = "new-route", observed = now.minusSeconds(5))
+        val estimated = old.copy(id = "estimate", observed = now, estimatedFromSchedule = true)
+        val unrelated = old.copy(id = "unrelated", observed = now, fleetId = "456")
+        val snapshot = TecSnapshot(now, listOf(current, old, estimated, unrelated))
+        val ids = setOf(old.favoriteId)
+        assertEquals(mapOf(old.favoriteId to current), snapshot.freshFavoriteVehicles(ids, now))
+        assertTrue(snapshot.freshFavoriteVehicles(ids, now.plusSeconds(91)).isEmpty())
+        assertTrue(TecSnapshot(now, listOf(estimated)).freshFavoriteVehicles(ids, now).isEmpty())
     }
 
     private fun vehicle(id: String, latitude: Float, longitude: Float, observed: Instant): FeedEntity =
