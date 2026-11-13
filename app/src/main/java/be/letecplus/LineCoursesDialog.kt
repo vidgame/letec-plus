@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Dialog
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -17,6 +18,7 @@ import android.widget.Button
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -38,9 +40,10 @@ import kotlinx.coroutines.launch
 
 internal class LineCoursesDialog(
     private val activity: Activity,
-    line: String,
+    private val line: String,
     initialDay: LocalDate,
     private val load: suspend (LocalDate) -> TecLineDay?,
+    private val loadAlerts: suspend (LocalDate) -> List<String>?,
     private val dayChanged: (LocalDate) -> Unit,
     private val select: (TecLineCourse) -> Unit,
     showLine: () -> Unit,
@@ -48,6 +51,7 @@ internal class LineCoursesDialog(
 ) : Dialog(activity, R.style.AppTheme) {
     private val scope = MainScope()
     private var loading: Job? = null
+    private var alertMessages = emptyList<String>()
     private var day = initialDay
     private var firstDay: LocalDate? = null
     private var lastDay: LocalDate? = null
@@ -66,6 +70,27 @@ internal class LineCoursesDialog(
     private val status = text(14, muted).apply {
         setPadding(dp(16), dp(12), dp(16), dp(12))
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    }
+    private val alertsButton = Button(activity).apply {
+        isVisible = false
+        setText(R.string.tec_line_alerts)
+        setTextColor(ink)
+        setTypeface(typeface, Typeface.BOLD)
+        textSize = 16f
+        isAllCaps = false
+        minHeight = dp(52)
+        gravity = Gravity.CENTER_VERTICAL or Gravity.START
+        setPaddingRelative(dp(16), dp(8), dp(16), dp(8))
+        setCompoundDrawablesRelativeWithIntrinsicBounds(android.R.drawable.ic_dialog_alert, 0, 0, 0)
+        compoundDrawableTintList = ColorStateList.valueOf(ink)
+        compoundDrawablePadding = dp(12)
+        backgroundTintList = null
+        stateListAnimator = null
+        background = RippleDrawable(ColorStateList.valueOf(0x22000000), GradientDrawable().apply {
+            setColor(0xFFFFDB62.toInt())
+            cornerRadius = dp(12).toFloat()
+        }, null)
+        setOnClickListener { showAlerts() }
     }
     private var courses = emptyList<TecLineCourse>()
     private val adapter = object : BaseAdapter() {
@@ -121,6 +146,9 @@ internal class LineCoursesDialog(
                 addView(date, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                 addView(next, LinearLayout.LayoutParams(dp(48), dp(48)))
             })
+            addView(alertsButton, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                setMargins(dp(16), dp(8), dp(16), dp(12))
+            })
             addView(divider())
             addView(status)
             addView(list, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
@@ -144,9 +172,109 @@ internal class LineCoursesDialog(
         showDay(initialDay)
     }
 
+    private fun showAlerts() {
+        if (alertMessages.isEmpty()) return
+        val panel = Dialog(activity, R.style.AppTheme)
+        val surface = 0xFFF3F5F9.toInt()
+        val yellow = 0xFFFFDB62.toInt()
+        val content = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(surface, 26)
+            clipToOutline = true
+            val header = LinearLayout(activity).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(20), dp(18), dp(12), dp(14))
+                addView(text(19, ink, true).apply {
+                    text = line
+                    gravity = Gravity.CENTER
+                    minWidth = dp(46)
+                    setPadding(dp(8), dp(8), dp(8), dp(8))
+                    background = rounded(yellow, 12)
+                })
+                addView(LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPaddingRelative(dp(12), 0, 0, 0)
+                    addView(text(22, ink, true).apply {
+                        setText(R.string.tec_line_alerts)
+                        ViewCompat.setAccessibilityHeading(this, true)
+                    })
+                    addView(text(13, muted).apply {
+                        text = day.format(DATE).replaceFirstChar { it.titlecase(Locale.FRANCE) }
+                    })
+                }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                addView(ImageButton(activity).apply {
+                    setImageResource(R.drawable.ic_explorer_close)
+                    setColorFilter(ink)
+                    contentDescription = activity.getString(R.string.tec_close)
+                    background = ripple()
+                    setOnClickListener { panel.dismiss() }
+                }, LinearLayout.LayoutParams(dp(48), dp(48)))
+            }
+            addView(header)
+            addView(ScrollView(activity).apply {
+                addView(LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(16), 0, dp(16), dp(18))
+                    alertMessages.forEach { addView(alertCard(it, yellow)) }
+                })
+            }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        }
+        panel.setContentView(content)
+        panel.show()
+        panel.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.46f)
+            val frame = android.graphics.Rect()
+            this@LineCoursesDialog.window?.decorView?.getWindowVisibleDisplayFrame(frame)
+            val width = frame.width().takeIf { it > dp(64) } ?: activity.resources.displayMetrics.widthPixels
+            val height = frame.height().takeIf { it > dp(120) } ?: activity.resources.displayMetrics.heightPixels
+            setLayout(minOf(dp(520), width - dp(24)), minOf(dp(580), height - dp(24)))
+        }
+    }
+
+    private fun alertCard(message: String, yellow: Int): View = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(14), dp(16), dp(16))
+        background = rounded(white, 16)
+        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) }
+        val heading = message.substringBefore('\n')
+        val parts = heading.split('|').map(String::trim).filter(String::isNotBlank)
+        val title = if (parts.size >= 3) parts[1] else heading
+        val detail = message.substringAfter('\n', "").trim()
+        addView(text(17, ink, true).apply {
+            text = title
+            ViewCompat.setAccessibilityHeading(this, true)
+            val icon = activity.getDrawable(android.R.drawable.ic_dialog_alert)?.mutate()
+            icon?.setTint(0xFF694900.toInt())
+            icon?.setBounds(0, 0, dp(22), dp(22))
+            setCompoundDrawablesRelative(icon, null, null, null)
+            compoundDrawablePadding = dp(8)
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+            background = rounded(yellow, 9)
+            layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+        })
+        if (parts.size >= 3) addView(text(13, muted, true).apply {
+            text = (listOf(parts.first()) + parts.drop(2)).joinToString(" · ")
+            setPadding(0, dp(10), 0, 0)
+        })
+        if (detail.isNotEmpty()) addView(text(15, ink).apply {
+            text = detail
+            setPadding(0, dp(9), 0, 0)
+            setLineSpacing(dp(3).toFloat(), 1f)
+        })
+    }
+
+    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
+    }
+
     private fun showDay(target: LocalDate) {
         if (firstDay?.let { target < it } == true || lastDay?.let { target > it } == true) return
         loading?.cancel()
+        alertMessages = emptyList()
+        alertsButton.isVisible = false
         day = target
         dayChanged(day)
         date.text = DATE.format(day).replaceFirstChar { it.titlecase(Locale.FRANCE) }
@@ -154,6 +282,10 @@ internal class LineCoursesDialog(
         status.setText(R.string.line_courses_loading)
         list.isVisible = false
         loading = scope.launch {
+            launch {
+                alertMessages = loadAlerts(target).orEmpty()
+                alertsButton.isVisible = alertMessages.isNotEmpty()
+            }
             val data = load(target)
             if (data == null) {
                 status.setText(R.string.tec_schedule_unavailable)
@@ -221,7 +353,7 @@ internal class LineCoursesDialog(
         private val origin = text(13, muted)
 
         init {
-            orientation = VERTICAL
+            orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(10), dp(16), dp(10))
             addView(hours)
             addView(destination)

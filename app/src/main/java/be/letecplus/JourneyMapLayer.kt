@@ -65,6 +65,20 @@ internal class JourneyMapLayer(private val context: Context) {
                 PropertyFactory.circleStrokeWidth(2f), PropertyFactory.circleStrokeColor(color),
                 PropertyFactory.circleOpacity(opacity), PropertyFactory.circleStrokeOpacity(opacity),
             ))
+        style.addImage(DIRECTION, requireNotNull(context.getDrawable(R.drawable.ic_journey_direction)).toBitmap())
+        style.addLayer(SymbolLayer("journey-direction", SOURCE)
+            .withFilter(Expression.eq(Expression.get("activeRide"), Expression.literal(true)))
+            .withProperties(
+                PropertyFactory.symbolPlacement(Property.SYMBOL_PLACEMENT_LINE),
+                PropertyFactory.symbolSpacing(90f),
+                PropertyFactory.iconImage(DIRECTION),
+                PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+            ))
+        style.addLayer(CircleLayer("journey-target", SOURCE)
+            .withFilter(filter("target")).withProperties(
+                PropertyFactory.circleRadius(9f), PropertyFactory.circleColor(color),
+                PropertyFactory.circleStrokeWidth(3f), PropertyFactory.circleStrokeColor(Color.WHITE),
+            ))
     }
 
     fun installDestination(style: Style) {
@@ -76,7 +90,10 @@ internal class JourneyMapLayer(private val context: Context) {
             ))
     }
 
-    fun render(segments: List<JourneySegment>, destination: TecPoint?, activeLegIndex: Int? = null) {
+    fun render(
+        segments: List<JourneySegment>, destination: TecPoint?, activeLegIndex: Int? = null,
+        target: TecPoint? = null,
+    ) {
         val ready = source ?: return
         val features = mutableListOf<Feature>()
         val stops = mutableMapOf<TecPoint, JourneySegment>()
@@ -90,6 +107,7 @@ internal class JourneyMapLayer(private val context: Context) {
             val points = segment.points.map { it.geoJson() }
             features += Feature.fromGeometry(LineString.fromLngLats(points)).apply {
                 style(kind, segment.legIndex, activeLegIndex)
+                addBooleanProperty("activeRide", segment.mode != null && segment.legIndex == activeLegIndex)
             }
             stops[segment.points.first()] = segment
             stops[segment.points.last()] = segment
@@ -98,7 +116,10 @@ internal class JourneyMapLayer(private val context: Context) {
             if (point == destination) continue
             features += Feature.fromGeometry(point.geoJson()).apply { style("stop", segment.legIndex, activeLegIndex) }
         }
-        if (destination != null) {
+        if (target != null && activeLegIndex != null) {
+            features += Feature.fromGeometry(target.geoJson()).apply { style("target", activeLegIndex, activeLegIndex) }
+        }
+        if (destination != null && destination != target) {
             features += Feature.fromGeometry(destination.geoJson()).apply {
                 addStringProperty("kind", "arrival")
             }
@@ -111,7 +132,7 @@ internal class JourneyMapLayer(private val context: Context) {
     private fun Feature.style(kind: String, legIndex: Int, activeLegIndex: Int?) {
         addStringProperty("kind", kind)
         addStringProperty("tone", "#%06X".format(journeyLegColor(legIndex) and 0xFFFFFF))
-        addNumberProperty("opacity", if (activeLegIndex != null && legIndex < activeLegIndex) 0.45 else 1.0)
+        addNumberProperty("opacity", if (activeLegIndex == null || legIndex == activeLegIndex) 1.0 else 0.35)
     }
 
     private fun TecPoint.geoJson() = Point.fromLngLat(longitude, latitude)
@@ -119,5 +140,6 @@ internal class JourneyMapLayer(private val context: Context) {
     private companion object {
         const val SOURCE = "tec-itinerary"
         const val DESTINATION = "tec-itinerary-destination"
+        const val DIRECTION = "tec-itinerary-direction"
     }
 }

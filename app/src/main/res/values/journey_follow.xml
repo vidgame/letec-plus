@@ -1,14 +1,21 @@
 <resources>
     <string name="tec_follow_start">Lancer le suivi</string>
     <string name="tec_follow_stop">Arrêter le suivi</string>
-    <string name="tec_follow_next">Étape suivante</string>
+    <string name="tec_follow_walk_done">Étape suivante</string>
     <string name="tec_follow_finish">Terminer</string>
     <string name="tec_follow_close_route">Fermer le trajet</string>
     <string name="tec_follow_step">Étape %1$d sur %2$d</string>
     <string name="tec_follow_walk_to">Marchez jusqu’à %1$s</string>
     <string name="tec_follow_distance">À %1$d m à vol d’oiseau</string>
-    <string name="tec_follow_board">Montez à %1$s · %2$s</string>
-    <string name="tec_follow_exit">Descendez à %1$s · %2$s</string>
+    <string name="tec_follow_board">Montez à %1$s</string>
+    <string name="tec_follow_boarded">Je suis à bord</string>
+    <string name="tec_follow_direction">%1$s · direction %2$s</string>
+    <string name="tec_follow_departure">%1$s · départ à %2$s</string>
+    <string name="tec_follow_exit">Descendez à %1$s</string>
+    <string name="tec_follow_prepare_exit">Préparez-vous à descendre à %1$s</string>
+    <string name="tec_follow_exit_here">Descendez ici · %1$s</string>
+    <string name="tec_follow_arrival">%1$s · arrivée prévue à %2$s</string>
+    <string name="tec_follow_alighted">Je suis descendu</string>
     <string name="tec_follow_arrived">Arrivée à destination</string>
     <string name="tec_follow_completed">Itinéraire terminé</string>
 </resources>

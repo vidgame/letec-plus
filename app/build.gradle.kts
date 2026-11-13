@@ -1,28 +1,20 @@
-import com.android.build.api.variant.BuildConfigField
+import java.net.URI
 
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
 
-val repositoryDirectory = rootProject.projectDir.canonicalFile
-val apiFile = providers.environmentVariable("LOCALAPPDATA").filter { it.isNotBlank() }
-    .map { File(it, "LetecPlus/api.local") }
-    .orElse(providers.systemProperty("user.home").map { File(it, ".local/share/LetecPlus/api.local") })
-    .map {
-        val path = it.canonicalFile
-        require(!path.toPath().startsWith(repositoryDirectory.toPath())) {
-            "Le fichier api.local doit rester hors du dépôt."
-        }
-        path
-    }
-val localApiKey = providers.fileContents(layout.file(apiFile)).asText.orElse("").map { contents ->
-    val lines = contents.removePrefix("\uFEFF").lineSequence()
-        .map(String::trim).filter { it.isNotEmpty() && !it.startsWith("#") }.toList()
-    require(lines.size <= 1) { "Mets une seule clé Belgian Mobility dans api.local." }
-    val key = lines.singleOrNull().orEmpty().removePrefix("BMC_API_KEY=").trim()
-    require(key.matches(Regex("[A-Za-z0-9_-]*"))) { "Format de clé Belgian Mobility invalide dans api.local." }
-    key
+val apiBaseUrl = providers.gradleProperty("LETEC_API_BASE_URL")
+    .orElse(providers.environmentVariable("LETEC_API_BASE_URL"))
+    .getOrElse("").trim()
+val normalizedApiBaseUrl = if (apiBaseUrl.isEmpty()) "" else {
+    val uri = runCatching { URI(apiBaseUrl) }.getOrNull()
+    require(uri != null && uri.scheme.equals("https", ignoreCase = true) && uri.host != null &&
+        (uri.port == -1 || uri.port in 1..65535) &&
+        uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null
+    ) { "LETEC_API_BASE_URL doit être une URL HTTPS sans identifiants, paramètres ni fragment." }
+    uri.toASCIIString().trimEnd('/')
 }
 
 android {
@@ -35,7 +27,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "BMC_API_KEY", "\"\"")
+        buildConfigField("String", "LETEC_API_BASE_URL", "\"$normalizedApiBaseUrl\"")
     }
     buildFeatures {
         buildConfig = true
@@ -45,15 +37,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-}
-
-if (providers.environmentVariable("GITHUB_ACTIONS").orNull != "true") {
-    androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
-        variant.buildConfigFields.put(
-            "BMC_API_KEY",
-            localApiKey.map { key -> BuildConfigField("String", "\"$key\"", null) },
-        )
-    }
 }
 
 dependencies {

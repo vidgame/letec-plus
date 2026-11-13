@@ -15,6 +15,8 @@ internal data class JourneyFollowSnapshot(
     val journey: TecJourney,
     val geometry: List<JourneySegment>,
     val activeLegIndex: Int,
+    val boarded: Boolean = false,
+    val alightingAlertSent: Boolean = false,
 )
 
 /** Stores the active route with its rendered geometry so resuming does not depend on the schedule cache. */
@@ -71,6 +73,8 @@ internal class JourneyFollowCache(context: Context) {
         require(snapshot.geometry.size <= legs.size)
         writeInt(FORMAT_VERSION)
         writeInt(snapshot.activeLegIndex)
+        writeBoolean(snapshot.boarded)
+        writeBoolean(snapshot.alightingAlertSent)
         writeInt(legs.size)
         legs.forEach { writeLeg(it) }
         writeInt(snapshot.geometry.size)
@@ -85,8 +89,11 @@ internal class JourneyFollowCache(context: Context) {
     }
 
     private fun DataInputStream.readSnapshot(): JourneyFollowSnapshot {
-        require(readInt() == FORMAT_VERSION)
+        val version = readInt()
+        require(version in 1..FORMAT_VERSION)
         val active = readInt()
+        val boarded = version >= 2 && readBoolean()
+        val alightingAlertSent = version >= 3 && readBoolean()
         val legCount = readInt()
         require(legCount in 1..MAX_LEGS && active in 0 until legCount)
         val legs = List(legCount) { readLeg() }
@@ -105,7 +112,7 @@ internal class JourneyFollowCache(context: Context) {
             JourneySegment(List(pointCount) { readPoint() }, mode, approximate, legIndex)
         }
         require(read() == -1)
-        return JourneyFollowSnapshot(TecJourney(legs, rides), geometry, active)
+        return JourneyFollowSnapshot(TecJourney(legs, rides), geometry, active, boarded, alightingAlertSent)
     }
 
     private fun DataOutputStream.writeLeg(leg: JourneyLeg) {
@@ -198,7 +205,7 @@ internal class JourneyFollowCache(context: Context) {
 
     private companion object {
         val lock = Any()
-        const val FORMAT_VERSION = 1
+        const val FORMAT_VERSION = 3
         const val WALK = 0
         const val RIDE = 1
         const val MAX_LEGS = JOURNEY_MAX_RIDES * 2 + 1

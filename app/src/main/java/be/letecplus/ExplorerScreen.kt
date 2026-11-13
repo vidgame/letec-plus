@@ -59,6 +59,7 @@ internal data class TripPanelModel(
     val rows: List<TripPanelRow> = emptyList(),
     val stopPassages: Boolean = false,
     val returnsToCourses: Boolean = false,
+    val alerts: String = "",
 )
 
 internal class ExplorerScreen(
@@ -74,11 +75,12 @@ internal class ExplorerScreen(
     onTecToggle: () -> Unit,
     onTecLineSearch: () -> Unit,
     onTecSource: () -> Unit,
-    private val onTecInfo: () -> Unit,
+    private val onSettings: () -> Unit,
     onTripClose: () -> Unit,
     onTripFit: () -> Unit,
     private val onTripStop: (TecStop) -> Unit,
     onJourneyOptions: () -> Unit,
+    onJourneyClose: () -> Unit,
     onJourneyFollow: () -> Unit,
     onJourneyNext: () -> Unit,
     private val onTripLayoutChanged: () -> Unit,
@@ -178,6 +180,7 @@ internal class ExplorerScreen(
         ellipsize = TextUtils.TruncateAt.END
     }
     private val tripStatus = label(12, muted, emphasis = true)
+    private val tripAlerts = label(13, ink).apply { isVisible = false }
     private val tripSource = label(11, muted).apply {
         gravity = Gravity.CENTER_VERTICAL
         setOnClickListener { onTecSource() }
@@ -227,6 +230,7 @@ internal class ExplorerScreen(
                 LayoutParams(dp(48), dp(48)).apply { marginStart = dp(4) })
         }, rowParams(top = 8))
         addView(tripStatus, rowParams(top = 4))
+        addView(tripAlerts, rowParams(top = 4))
         addView(tripTable, rowParams(top = 5))
         addView(tripSource, rowParams(top = 5))
         isVisible = false
@@ -238,24 +242,28 @@ internal class ExplorerScreen(
     }
     private val destinationPane = if (wide) ScrollView(context).apply { addView(destinationArea) } else destinationArea
     private val journeyMapTitle = label(20, ink, emphasis = true).apply { ViewCompat.setAccessibilityHeading(this, true) }
-    private val journeyMapDetails = label(13, muted)
-    private val journeyStep = label(13, primary, emphasis = true).apply {
+    private val journeyMapDetails = label(14, muted)
+    private val journeyStep = label(13, primary, emphasis = true)
+    private val journeyInstruction = column().apply {
+        addView(journeyStep)
+        addView(journeyMapTitle, rowParams(top = 4))
+        addView(journeyMapDetails, rowParams(top = 4))
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     private val journeyOptionsButton = actionButton(R.string.tec_journey_map_options, softGreen, ink, action = onJourneyOptions)
+    private val journeyClose = iconButton(R.drawable.ic_explorer_close, R.string.tec_close, softGreen, onJourneyClose)
     private val journeyFollow = actionButton(R.string.tec_follow_start, primary, white, action = onJourneyFollow)
-    private val journeyNext = actionButton(R.string.tec_follow_next, primary, white, action = onJourneyNext)
+    private val journeyNext = actionButton(R.string.tec_follow_walk_done, primary, white, action = onJourneyNext)
     private val journeyMapCard = column().apply {
         setBackgroundColor(white)
         setPadding(dp(16), 0, dp(16), dp(12))
         addView(divider())
-        addView(journeyStep, rowParams(top = 10))
-        addView(journeyMapTitle, rowParams(top = 10))
-        addView(journeyMapDetails, rowParams(top = 4))
+        addView(journeyInstruction, rowParams(top = 10))
         addView(LinearLayout(context).apply {
             addView(journeyOptionsButton, LayoutParams(0, MATCH_PARENT, 1f))
             addView(journeyFollow, LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = dp(8) })
-            addView(journeyNext, LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = dp(8) })
+            addView(journeyNext, LayoutParams(0, MATCH_PARENT, 1.35f).apply { marginStart = dp(8) })
+            addView(journeyClose, LayoutParams(dp(48), MATCH_PARENT).apply { marginStart = dp(8) })
         }, rowParams(top = 8))
         isVisible = false
     }
@@ -291,16 +299,22 @@ internal class ExplorerScreen(
         showTecLive(false)
     }
 
-    fun showJourneyMap(title: String?, details: Int = R.string.tec_journey_map_legend, hasOptions: Boolean = true) {
+    fun showJourneyMap(title: String?, details: Int = R.string.tec_journey_map_legend, hasOptions: Boolean = true, alerts: String = "") {
         journeyMapCard.isVisible = title != null
         tecToggle.isVisible = title == null
         tecGpsStatus.isVisible = false
         updateFooter()
         if (title != null) {
             journeyStep.isVisible = false
+            journeyInstruction.background = null
+            journeyInstruction.setPadding(0, 0, 0, 0)
+            journeyMapTitle.setTextColor(ink)
+            journeyMapDetails.setTextColor(muted)
+            journeyMapTitle.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, 0, 0)
             journeyMapTitle.text = title
-            journeyMapDetails.setText(details)
+            journeyMapDetails.text = listOf(context.getString(details), alerts).filter(String::isNotBlank).joinToString("\n")
             journeyOptionsButton.isVisible = true
+            journeyClose.isVisible = hasOptions
             journeyOptionsButton.setText(if (hasOptions) R.string.tec_journey_map_options else R.string.tec_follow_close_route)
             journeyFollow.setText(R.string.tec_follow_start)
             journeyFollow.background = ripple(primary, 12)
@@ -309,7 +323,8 @@ internal class ExplorerScreen(
         }
     }
 
-    fun showJourneyGuidance(step: String, title: String, detail: String, color: Int, finished: Boolean) {
+    fun showJourneyGuidance(step: String, instruction: JourneyInstruction) {
+        val finished = instruction.action == null
         val entering = !journeyStep.isVisible || !journeyMapCard.isVisible
         if (!journeyMapCard.isVisible) {
             journeyMapCard.isVisible = true
@@ -317,15 +332,37 @@ internal class ExplorerScreen(
             updateFooter()
         }
         if (journeyStep.text != step) journeyStep.text = step
-        journeyStep.setTextColor(color)
+        journeyStep.setTextColor(white)
         journeyStep.isVisible = true
-        if (journeyMapTitle.text != title) journeyMapTitle.text = title
-        if (journeyMapDetails.text != detail) journeyMapDetails.text = detail
+        val fill = if (instruction.urgent) 0xFF86350D.toInt() else instruction.color
+        if (entering || journeyInstruction.tag != fill) {
+            journeyInstruction.background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(fill)
+            }
+            journeyInstruction.tag = fill
+            journeyInstruction.setPadding(dp(14), dp(10), dp(14), dp(12))
+        }
+        journeyMapTitle.setTextColor(white)
+        journeyMapDetails.setTextColor(white)
+        if (entering || journeyMapTitle.tag != instruction.icon) {
+            val icon = context.getDrawable(instruction.icon)?.mutate()?.apply { setTint(white) }
+            journeyMapTitle.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, null, null, null)
+            journeyMapTitle.compoundDrawablePadding = dp(10)
+            journeyMapTitle.tag = instruction.icon
+        }
+        if (journeyMapTitle.text != instruction.title) journeyMapTitle.text = instruction.title
+        if (journeyMapDetails.text != instruction.detail) journeyMapDetails.text = instruction.detail
         journeyOptionsButton.isVisible = false
+        journeyClose.isVisible = false
         if (entering || journeyNext.isVisible == finished) {
             journeyFollow.setText(if (finished) R.string.tec_follow_finish else R.string.tec_follow_stop)
             journeyFollow.background = ripple(if (finished) primary else softGreen, 12)
             journeyFollow.setTextColor(if (finished) white else ink)
+        }
+        instruction.action?.let {
+            val label = context.getText(it)
+            if (journeyNext.text != label) journeyNext.text = label
         }
         journeyNext.isVisible = !finished
     }
@@ -372,13 +409,12 @@ internal class ExplorerScreen(
             tecToggle.setTextColor(if (enabled) white else ink)
             tecToggle.compoundDrawableTintList = ColorStateList.valueOf(if (enabled) white else ink)
         }
-        ViewCompat.setStateDescription(tecToggle, context.getString(
-            if (enabled) R.string.tec_vehicles_visible else R.string.tec_vehicles_hidden,
-        ))
+        val description = context.getString(if (enabled) R.string.tec_vehicles_visible else R.string.tec_vehicles_hidden)
+        if (ViewCompat.getStateDescription(tecToggle) != description) ViewCompat.setStateDescription(tecToggle, description)
     }
 
     fun showTecGpsStatus(status: String) {
-        tecGpsStatus.text = status
+        if (tecGpsStatus.text != status) tecGpsStatus.text = status
         tecGpsStatus.isVisible = status.isNotBlank() && tecToggle.isVisible && tecToggle.isSelected
     }
 
@@ -411,6 +447,8 @@ internal class ExplorerScreen(
         tripDirection.text = model.direction
         tripDirection.isVisible = model.direction.isNotBlank()
         tripStatus.text = model.status
+        tripAlerts.text = model.alerts
+        tripAlerts.isVisible = model.alerts.isNotBlank()
         tripTrace.isVisible = model.hasTrace || model.rows.isNotEmpty()
         updateTripHeadingAction()
         tripTable.isVisible = model.rows.isNotEmpty()
@@ -636,7 +674,7 @@ internal class ExplorerScreen(
         setBackgroundColor(white)
         gravity = Gravity.CENTER_VERTICAL
         minimumHeight = dp(44)
-        setPadding(dp(16), 0, dp(8), 0)
+        setPaddingRelative(dp(16), 0, dp(8), 0)
         addView(ImageView(context).apply {
             setImageResource(R.drawable.letec_wordmark)
             setColorFilter(forest)
@@ -644,10 +682,9 @@ internal class ExplorerScreen(
             scaleType = ImageView.ScaleType.FIT_CENTER
         }, LayoutParams(dp(104), dp(18)))
         addView(View(context), LayoutParams(0, 0, 1f))
-        addView(iconButton(R.drawable.ic_explorer_info, R.string.tec_data_info, Color.TRANSPARENT, onTecInfo).apply {
+        addView(iconButton(R.drawable.ic_explorer_settings, R.string.tec_settings, Color.TRANSPARENT, onSettings).apply {
             setColorFilter(muted)
-        },
-            LayoutParams(dp(48), dp(48)))
+        }, LayoutParams(dp(48), dp(48)))
     }
 
     private fun mapSurface(mapView: MapView, onZoomIn: () -> Unit, onZoomOut: () -> Unit, onLocate: () -> Unit) =

@@ -14,13 +14,14 @@ import java.time.format.DateTimeParseException
 internal const val TEC_SOURCE_PAGE = "https://data.belgianmobility.io/fr/data.html?agency=tec"
 internal const val TEC_STATIC_URL =
     "https://opendata-discovery-gtfs-static.api.production.belgianmobility.io/api/gtfs/feed/tec/static"
-private const val SUBSCRIPTION_HOST = "api-management-opendata-production.azure-api.net"
 private const val PUBLIC_HOST = "api-management-discovery-production.azure-api.net"
-internal val hasTecSubscription = BuildConfig.BMC_API_KEY.isNotEmpty()
+private val apiBaseUrl = BuildConfig.LETEC_API_BASE_URL
+internal val usesTecRelay = apiBaseUrl.isNotEmpty()
 
-internal fun tecLiveUrl(endpoint: String, subscribed: Boolean): String {
-    val host = if (subscribed) SUBSCRIPTION_HOST else PUBLIC_HOST
-    return "https://$host/api/gtfs/feed/tec/rt/$endpoint?format=protobuf"
+internal fun tecLiveUrl(endpoint: String): String = if (usesTecRelay) {
+    "$apiBaseUrl/v1/tec/$endpoint"
+} else {
+    "https://$PUBLIC_HOST/api/gtfs/feed/tec/rt/$endpoint?format=protobuf"
 }
 
 internal class TecHttpException(val status: Int, val retryAt: Instant?) : IOException("HTTP $status")
@@ -34,8 +35,7 @@ internal fun <T> tecGet(
     timeoutMillis: Int? = null,
     read: (HttpURLConnection, Boolean) -> T,
 ): T {
-    val endpoint = URL(url)
-    val connection = endpoint.openConnection() as HttpURLConnection
+    val connection = URL(url).openConnection() as HttpURLConnection
     try {
         connection.connectTimeout = timeoutMillis ?: 10_000
         connection.readTimeout = timeoutMillis ?: 20_000
@@ -44,9 +44,6 @@ internal fun <T> tecGet(
         if (revalidate) {
             connection.useCaches = false
             connection.setRequestProperty("Cache-Control", "no-cache")
-        }
-        if (hasTecSubscription && endpoint.protocol == "https" && endpoint.host == SUBSCRIPTION_HOST) {
-            connection.setRequestProperty("bmc-partner-key", BuildConfig.BMC_API_KEY)
         }
         etag?.let { connection.setRequestProperty("If-None-Match", it) }
         lastModified?.let { connection.setRequestProperty("If-Modified-Since", it) }

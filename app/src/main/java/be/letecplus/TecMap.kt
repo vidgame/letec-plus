@@ -8,10 +8,13 @@ import android.graphics.Color
 import android.graphics.RectF
 import android.net.Uri
 import androidx.core.graphics.drawable.toBitmap
+import be.letecplus.tec.AlightingProximity
 import be.letecplus.tec.JourneyFollowCache
 import be.letecplus.tec.JourneyFollowSnapshot
 import be.letecplus.tec.JourneyLeg
 import be.letecplus.tec.JourneyPlace
+import be.letecplus.tec.JourneyRideProgress
+import be.letecplus.tec.RideProgressEvent
 import be.letecplus.tec.JourneySegment
 import be.letecplus.tec.SchedulePreparation
 import be.letecplus.tec.TecLineCourse
@@ -32,10 +35,10 @@ import be.letecplus.tec.TecTripKey
 import be.letecplus.tec.TecTripSchedule
 import be.letecplus.tec.TecVehicle
 import be.letecplus.tec.directWalkingJourney
+import be.letecplus.tec.alightingProximity
 import be.letecplus.tec.destinationPoint
 import be.letecplus.tec.TEC_LIVE_RADIUS_KM
 import be.letecplus.tec.geometry
-import be.letecplus.tec.journeyOptions
 import be.letecplus.tec.liveVehicles
 import be.letecplus.tec.reachesEnd
 import be.letecplus.tec.tecFresh
@@ -107,7 +110,11 @@ internal class TecMap(
     initialRouteId: String?,
     private val reloadMap: () -> Unit,
     private val onJourneyMapChanged: () -> Unit,
-    private val onFollowLocation: () -> Unit,
+    private val onFollowLocation: (requestPermission: Boolean) -> Unit,
+    private val onJourneyFollowEnded: () -> Unit,
+    private val onAlightingApproach: (stop: String) -> Boolean,
+    private val onClearAlightingAlert: () -> Unit,
+    private val automaticJourneyProgress: () -> Boolean,
     private val stopFollowingLocation: () -> Unit,
 ) {
     private val repository = TecRepository.get(activity)
@@ -120,8 +127,15 @@ internal class TecMap(
     private var displayedStops = emptyMap<String, TecStop>()
     private var info: TecScheduleInfo? = null
     private var liveMapStatus = emptyList<String>()
-    private var displayed = emptyList<TecVehicle>()
-    private var displayedRoutes = emptyMap<String, TecRoute>()
+    private var displayed = emptyMap<String, TecVehicle>()
+    private var displayedVehicles = emptyList<TecVehicle>()
+    private var vehicleSymbols = emptyList<VehicleSymbol>()
+    private var renderedTraces = emptyList<TecLineTrace>()
+    private var renderedStops = emptyList<TecStop>()
+    private var renderedMetroStops = emptySet<String>()
+    private var renderedSelectedStop: String? = null
+    private var viewportJob: Job? = null
+    private var cameraMoving = false
     private var scheduleJob: Job? = null
     private var liveJob: Job? = null
     private var refreshOnResume = false
@@ -151,7 +165,15 @@ internal class TecMap(
     private var journeyGeometry = emptyList<JourneySegment>()
     private var journeyMapJob: Job? = null
     private var journeyFollowIndex: Int? = null
+    val isJourneyFollowActive: Boolean
+        get() = journeyFollowIndex?.let { mapJourney?.legs?.getOrNull(it) } != null
     private var journeyFix: TecPoint? = null
+    private var journeyAccuracy = Float.NaN
+    private var journeyFixExpiry: Job? = null
+    private var journeyBoarded = false
+    private var journeyRideProgress: JourneyRideProgress? = null
+    private var journeyAlightingAlertSent = false
+    private var lastJourneyFixMillis = Long.MIN_VALUE
     private var restoredJourney = false
     private val journeyFollowCache = JourneyFollowCache(activity.applicationContext)
     private val journeyFollowWrites = Channel<JourneyFollowSnapshot?>(Channel.CONFLATED)
@@ -184,7 +206,14 @@ internal class TecMap(
 
     fun attach(map: MapLibreMap) {
         this.map = map
-        map.addOnCameraIdleListener { updateLive() }
+        map.addOnCameraMoveStartedListener {
+            cameraMoving = true
+            viewportJob?.cancel()
+        }
+        map.addOnCameraIdleListener {
+            cameraMoving = false
+            updateLive()
+        }
         map.addOnMapClickListener { point ->
             if (mapJourney != null) return@addOnMapClickListener false
             val center = map.projection.toScreenLocation(point)
@@ -196,7 +225,7 @@ internal class TecMap(
             }
             fun vehicleAt(features: List<Feature>): TecVehicle? = features.mapNotNull { feature ->
                 val id = feature.getStringProperty("id")
-                displayed.firstOrNull { it.id == id }
+                displayed[id]
             }.minByOrNull { distance(it.point) }
             val icon = vehicleAt(map.queryRenderedFeatures(center, LAYER_ID))
             val vehicle = icon ?: vehicleAt(map.queryRenderedFeatures(target, LAYER_ID, LABEL_LAYER_ID))
@@ -219,7 +248,13 @@ internal class TecMap(
         stopSource = null
         displayedStops = emptyMap()
         journeyLayer.detach()
-        displayed = emptyList()
+        displayed = emptyMap()
+        displayedVehicles = emptyList()
+        vehicleSymbols = emptyList()
+        renderedTraces = emptyList()
+        renderedStops = emptyList()
+        renderedMetroStops = emptySet()
+        renderedSelectedStop = null
         updateLive()
     }
 
@@ -279,8 +314,8 @@ internal class TecMap(
             textHaloWidth(1.5f),
         ))
         journeyLayer.installDestination(style)
-        journeyLayer.render(journeyGeometry, mapJourney?.destinationPoint, journeyFollowIndex)
-        if (journeyGeometry.isNotEmpty()) fitJourney()
+        renderJourneyLayer()
+        if (journeyFollowIndex == null && journeyGeometry.isNotEmpty()) fitJourney()
         renderTrace()
         updateLive()
     }
@@ -305,8 +340,12 @@ internal class TecMap(
 
     fun stop() {
         foreground = false
-        liveJob?.cancel()
-        liveJob = null
+        viewportJob?.cancel()
+        if (!isJourneyFollowActive) {
+            clearJourneyLocation()
+            liveJob?.cancel()
+            liveJob = null
+        }
         estimateJob?.cancel()
         estimateJob = null
         updateTripPolling()
@@ -447,7 +486,7 @@ internal class TecMap(
                         repository.schedule.journeys(from, to, effectiveDeparture, realtime, positions) { context.ensureActive() }
                     }
                 }
-                journeyOptions(transit, directWalkingJourney(from, to, effectiveDeparture))
+                transit ?: directWalkingJourney(from, to, effectiveDeparture)?.let(::listOf)
             },
             selectLine = ::selectLine,
             showJourneyMap = ::showJourneyMap,
@@ -475,16 +514,18 @@ internal class TecMap(
         journeyMapJob?.cancel()
         mapJourney = journey
         journeyFollowIndex = cached?.activeLegIndex
-        journeyFix = null
+        journeyBoarded = cached?.boarded == true
+        journeyAlightingAlertSent = cached?.alightingAlertSent == true
+        clearJourneyLocation()
         journeyGeometry = cached?.geometry ?: journey.geometry { emptyList() }
         onJourneyMapChanged()
-        journeyLayer.render(journeyGeometry, journey.destinationPoint, journeyFollowIndex)
+        renderJourneyLayer()
         renderTrace()
         showJourneyPanel(journey, loading = cached == null)
         if (screen.isMapUnavailable) reloadMap()
         updateLive()
         if (cached != null) {
-            fitJourney()
+            onFollowLocation(false)
             return
         }
         journeyMapJob = scope.launch {
@@ -493,7 +534,7 @@ internal class TecMap(
                 journey.geometry { key -> shapes.getOrPut(key) { repository.schedule.trip(key)?.shape.orEmpty() } }
             }
             journeyMapJob = null
-            journeyLayer.render(journeyGeometry, journey.destinationPoint, journeyFollowIndex)
+            renderJourneyLayer()
             showJourneyPanel(journey)
             if (journeyFollowIndex == null) fitJourney() else persistJourneyFollow()
         }
@@ -503,7 +544,7 @@ internal class TecMap(
         val journey = mapJourney ?: return
         if (journeyFollowIndex == null) {
             setJourneyFollowIndex(journey, 0)
-            onFollowLocation()
+            onFollowLocation(true)
         } else {
             stopFollowingLocation()
             setJourneyFollowIndex(journey, null)
@@ -513,31 +554,110 @@ internal class TecMap(
     fun advanceJourneyFollow() {
         val journey = mapJourney ?: return
         val index = journeyFollowIndex ?: return
-        if (index < journey.legs.size) setJourneyFollowIndex(journey, index + 1)
+        when (journey.legs.getOrNull(index)) {
+            is JourneyLeg.Ride -> if (journeyBoarded) {
+                setJourneyFollowIndex(journey, index + 1)
+            } else {
+                confirmBoarding(journey)
+            }
+            is JourneyLeg.Walk -> setJourneyFollowIndex(journey, index + 1)
+            null -> Unit
+        }
     }
 
-    fun onJourneyLocation(point: TecPoint, accuracyMetres: Float) {
+    private fun confirmBoarding(journey: TecJourney) {
+        journeyBoarded = true
+        renderJourneyLayer()
+        showJourneyPanel(journey)
+        persistJourneyFollow()
+    }
+
+    fun onJourneyLocation(point: TecPoint, accuracyMetres: Float, elapsedMillis: Long, speedMetresPerSecond: Float?) {
         val journey = mapJourney ?: return
         val index = journeyFollowIndex ?: return
         val leg = journey.legs.getOrNull(index) ?: return
+        if (elapsedMillis <= lastJourneyFixMillis) return
+        lastJourneyFixMillis = elapsedMillis
         journeyFix = point.takeIf { accuracyMetres in 0f..80f }
-        if (leg.reachesEnd(point, accuracyMetres, Instant.now().epochSecond)) {
+        journeyAccuracy = accuracyMetres
+        journeyFixExpiry?.cancel()
+        journeyFixExpiry = if (journeyFix == null) null else scope.launch {
+            delay(30_000)
+            journeyFix = null
+            showJourneyPanel(journey)
+        }
+        val automatic = automaticJourneyProgress()
+        if (automatic && leg is JourneyLeg.Walk && leg.reachesEnd(point, accuracyMetres)) {
             setJourneyFollowIndex(journey, index + 1)
+            return
+        }
+        if (leg is JourneyLeg.Ride) {
+            val event = if (automatic) {
+                val vehicle = leg.trip.key?.let { repository.live.snapshot?.freshVehiclesByTrip(Instant.now())?.get(it) }
+                val progress = journeyRideProgress ?: JourneyRideProgress(leg).also { journeyRideProgress = it }
+                val routeShape = journeyGeometry.firstOrNull { it.legIndex == index && !it.approximate }?.points.orEmpty()
+                progress.update(point, accuracyMetres, elapsedMillis, speedMetresPerSecond, journeyBoarded, vehicle, routeShape)
+            } else null
+            if (event == RideProgressEvent.BOARD) confirmBoarding(journey)
+            if (!journeyAlightingAlertSent &&
+                leg.alightingProximity(journeyFix, accuracyMetres, journeyBoarded) != AlightingProximity.AHEAD &&
+                onAlightingApproach(leg.to)
+            ) {
+                journeyAlightingAlertSent = true
+                persistJourneyFollow()
+            }
+            if (event == RideProgressEvent.ALIGHT) setJourneyFollowIndex(journey, index + 1)
+            else if (event == null) showJourneyPanel(journey)
         } else showJourneyPanel(journey)
+    }
+
+    fun resetAutomaticJourneyProgress() {
+        journeyRideProgress = null
+    }
+
+    fun clearJourneyLocation() {
+        journeyFixExpiry?.cancel()
+        journeyFixExpiry = null
+        journeyFix = null
+        journeyRideProgress = null
+        if (journeyFollowIndex != null) mapJourney?.let { showJourneyPanel(it) }
+    }
+
+    private fun renderJourneyLayer() {
+        val journey = mapJourney
+        val leg = journeyFollowIndex?.let { journey?.legs?.getOrNull(it) }
+        val target = when (leg) {
+            is JourneyLeg.Walk -> leg.end
+            is JourneyLeg.Ride -> (if (journeyBoarded) leg.exit else leg.board).stop.point
+            null -> null
+        }
+        journeyLayer.render(journeyGeometry, journey?.destinationPoint, journeyFollowIndex, target)
     }
 
     private fun setJourneyFollowIndex(journey: TecJourney, index: Int?) {
         journeyFollowIndex = index
+        journeyBoarded = false
+        journeyRideProgress = null
+        journeyAlightingAlertSent = false
+        onClearAlightingAlert()
+        if (index == null || index == journey.legs.size) clearJourneyLocation()
+        if (index == null || index == journey.legs.size) {
+            lastJourneyFixMillis = Long.MIN_VALUE
+            onJourneyFollowEnded()
+        }
         if (index == journey.legs.size) stopFollowingLocation()
-        journeyLayer.render(journeyGeometry, journey.destinationPoint, index)
+        renderJourneyLayer()
         showJourneyPanel(journey, loading = journeyMapJob?.isActive == true)
         persistJourneyFollow()
+        updateLive()
     }
 
     private fun persistJourneyFollow() {
         val journey = mapJourney ?: return
         val index = journeyFollowIndex?.takeIf { it in journey.legs.indices }
-        journeyFollowWrites.trySend(index?.let { JourneyFollowSnapshot(journey, journeyGeometry, it) })
+        journeyFollowWrites.trySend(index?.let {
+            JourneyFollowSnapshot(journey, journeyGeometry, it, journeyBoarded, journeyAlightingAlertSent)
+        })
     }
 
     private fun showJourneyPanel(journey: TecJourney, loading: Boolean = false) {
@@ -548,31 +668,68 @@ internal class TecMap(
                 loading -> R.string.tec_journey_map_loading
                 journey.services.isEmpty() -> R.string.tec_journey_map_legend
                 else -> R.string.tec_journey_map_live_legend
-            }, hasOptions = search != null)
+            }, hasOptions = search != null, alerts = alertText(journey.services.flatMap { ride ->
+                val calls = ride.trip.calls
+                val first = calls.indexOf(ride.board)
+                val last = calls.indexOf(ride.exit)
+                val stops = if (first >= 0 && last >= first) calls.subList(first, last + 1) else listOf(ride.board, ride.exit)
+                repository.serviceAlerts?.messages(ride.trip.routeId, stops.map { it.stop.id }.toSet(),
+                    ride.trip.key, Instant.ofEpochSecond(ride.departure), Instant.ofEpochSecond(ride.arrival),
+                    ride.trip.mode).orEmpty()
+            }))
             return
         }
         val leg = journey.legs.getOrNull(index)
         val step = if (leg == null) activity.getString(R.string.tec_follow_completed)
             else activity.getString(R.string.tec_follow_step, index + 1, journey.legs.size)
-        val (title, detail) = when (leg) {
-            is JourneyLeg.Walk -> activity.getString(R.string.tec_follow_walk_to, leg.to) to
-                (journeyFix?.let { activity.getString(R.string.tec_follow_distance, (it.distanceKm(leg.end) * 1000).roundToInt()) }
-                    ?: activity.getString(R.string.tec_journey_walk_distance, leg.metres))
+        val color = journeyLegColor(index)
+        val instruction = when (leg) {
+            is JourneyLeg.Walk -> JourneyInstruction(
+                activity.getString(R.string.tec_follow_walk_to, leg.to),
+                journeyFix?.let {
+                    activity.getString(R.string.tec_follow_distance, (it.distanceKm(leg.end) * 1000).roundToInt())
+                } ?: activity.getString(R.string.tec_journey_walk_distance, leg.metres),
+                R.drawable.ic_journey_walk, R.string.tec_follow_walk_done, color,
+            )
             is JourneyLeg.Ride -> {
                 val mode = activity.getString(if (leg.trip.mode == TecMode.METRO) R.string.tec_search_metro else R.string.tec_search_bus)
                 val service = activity.getString(R.string.tec_journey_vehicle, mode, leg.trip.line)
-                val board = activity.getString(R.string.tec_follow_board, leg.from, journeyHour(leg.departure))
-                val exit = activity.getString(R.string.tec_follow_exit, leg.to, journeyHour(leg.arrival))
-                service to "$board\n$exit"
+                if (!journeyBoarded) {
+                    val direction = leg.trip.headsign.takeIf(String::isNotBlank)?.let {
+                        activity.getString(R.string.tec_follow_direction, service, it)
+                    } ?: service
+                    JourneyInstruction(
+                        activity.getString(R.string.tec_follow_board, leg.from),
+                        activity.getString(R.string.tec_follow_departure, direction, journeyHour(leg.departure)),
+                        R.drawable.ic_journey_board, R.string.tec_follow_boarded, color,
+                    )
+                } else {
+                    val proximity = leg.alightingProximity(journeyFix, journeyAccuracy, journeyBoarded)
+                    val title = when (proximity) {
+                        AlightingProximity.AHEAD -> R.string.tec_follow_exit
+                        AlightingProximity.APPROACHING -> R.string.tec_follow_prepare_exit
+                        AlightingProximity.HERE -> R.string.tec_follow_exit_here
+                    }
+                    JourneyInstruction(
+                        activity.getString(title, leg.to),
+                        activity.getString(R.string.tec_follow_arrival, service, journeyHour(leg.arrival)),
+                        R.drawable.ic_journey_alight, R.string.tec_follow_alighted, color,
+                        urgent = proximity != AlightingProximity.AHEAD,
+                    )
+                }
             }
-            null -> activity.getString(R.string.tec_follow_arrived) to journey.legs.last().to
+            null -> JourneyInstruction(activity.getString(R.string.tec_follow_arrived), journey.legs.last().to,
+                R.drawable.ic_destination_marker, null, color)
         }
-        screen.showJourneyGuidance(step, title, detail, journeyLegColor(index), finished = leg == null)
+        screen.showJourneyGuidance(step, instruction)
     }
 
     private fun journeyHour(seconds: Long) = HOUR.format(Instant.ofEpochSecond(seconds))
 
-    fun closeJourneyMap(): Boolean {
+    private fun alertText(messages: List<String>): String = messages.distinct().take(3)
+        .joinToString("\n\n") { activity.getString(R.string.tec_service_alert, it) }
+
+    fun closeJourneyMap(returnToOptions: Boolean = true): Boolean {
         if (mapJourney == null) return false
         if (journeyFollowIndex != null) {
             toggleJourneyFollow()
@@ -586,7 +743,7 @@ internal class TecMap(
         journeyGeometry = emptyList()
         journeyLayer.render(journeyGeometry, null)
         screen.showJourneyMap(null)
-        search?.show()
+        if (returnToOptions) search?.show() else search?.dismiss()
         updateLive()
         return true
     }
@@ -600,7 +757,9 @@ internal class TecMap(
         val bounds = LatLngBounds.Builder().includes(points).build()
         val padding = (40 * activity.resources.displayMetrics.density).roundToInt()
         screen.root.post {
-            if (mapJourney === journey) map?.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, padding))
+            if (mapJourney === journey && journeyFollowIndex == null) {
+                map?.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, padding))
+            }
         }
     }
 
@@ -626,6 +785,13 @@ internal class TecMap(
         if (lineCourses != null) return
         val initialDay = lineCourseDay ?: Instant.now().atZone(tecZone).toLocalDate()
         val dialog = LineCoursesDialog(activity, line, initialDay,
+            loadAlerts = { day ->
+                repository.pollAlerts()
+                val start = day.atStartOfDay(tecZone).toInstant()
+                val end = day.plusDays(1).atStartOfDay(tecZone).toInstant().minusSeconds(1)
+                if (end < start) emptyList() else repository.serviceAlerts?.messages(routeId,
+                    from = start, to = end, mode = info?.routes?.get(routeId)?.mode, lineOnly = true)
+            },
             load = { day ->
                 suspend fun readDay() = withContext(Dispatchers.IO) {
                     val context = currentCoroutineContext()
@@ -735,14 +901,15 @@ internal class TecMap(
     }
 
     private fun updateEstimates() {
-        val center = map?.cameraPosition?.target?.tecPoint()
-        if (!foreground || !enabled || search != null || mapJourney != null ||
-            info == null || center == null || !canShowLive()
+        if (!foreground || !enabled || search != null || lineCourses != null || mapJourney != null || selectedCourse != null ||
+            info == null || !canShowLive()
         ) {
             estimateJob?.cancel()
             estimateJob = null
             return
         }
+        if (cameraMoving) return
+        val center = map?.cameraPosition?.target?.tecPoint() ?: return
         if (estimateCenter?.let { it.distanceKm(center) <= TEC_LIVE_RADIUS_KM / 2 } != true) {
             estimateJob?.cancel()
             estimateJob = null
@@ -772,7 +939,7 @@ internal class TecMap(
         val needsPositions = selectedCourse?.let(::needsCourseLive) ?: if (screen.isTripExpanded) {
             selected?.trip != null && selected?.estimatedFromSchedule == false
         } else canShowLive()
-        if (foreground && (mapJourney?.services?.any { it.trip.key != null } == true ||
+        if ((foreground || isJourneyFollowActive) && (mapJourney?.services?.any { it.trip.key != null } == true ||
                 (mapJourney == null && search == null && lineCourses == null && enabled && needsPositions))) {
             if (liveJob?.isActive != true) {
                 liveJob = scope.launch {
@@ -786,6 +953,12 @@ internal class TecMap(
                             }
                         if (needsJourneyPositions && selectedCourse?.let(::needsCourseLive) != false) {
                             repository.pollVehicles(resumed)
+                        }
+                        if (journey?.services?.isNotEmpty() == true && journeyFollowIndex == null) {
+                            repository.pollAlerts()
+                            if (mapJourney === journey && journeyFollowIndex == null) {
+                                showJourneyPanel(journey, loading = journeyMapJob?.isActive == true)
+                            }
                         }
                         renderLive()
                         renderTrip()
@@ -808,6 +981,8 @@ internal class TecMap(
     }
 
     private fun renderLive() {
+        viewportJob?.cancel()
+        if (!foreground) return
         val journey = mapJourney
         if (journey != null) {
             screen.showTecLive(false)
@@ -846,41 +1021,64 @@ internal class TecMap(
             renderVehicles(emptyList())
             return
         }
+        if (cameraMoving || search != null || lineCourses != null) return
         val now = Instant.now()
         val live = repository.live
         val snapshot = live.snapshot
         val fresh = snapshot?.isFresh(now) == true
         val bounds = ready.projection.visibleRegion.latLngBounds
-        val recent = snapshot?.vehicles.orEmpty().filter { fresh && tecFresh(it.observed, now) }
         val routes = info?.routes.orEmpty()
-        val vehicles = recent.filter { vehicle ->
-            val route = routes[vehicle.routeId]
-            route?.isSupported != false && (routeFilter == null || vehicle.routeId == routeFilter) &&
-                center.distanceKm(vehicle.point) <= TEC_LIVE_RADIUS_KM &&
-                bounds.contains(LatLng(vehicle.point.latitude, vehicle.point.longitude))
-        }
+        val filter = routeFilter
+        val scheduled = scheduledVehicles.takeIf { now < estimatedUntil }.orEmpty()
         val updates = repository.tripUpdates.snapshot?.takeIf { tecFresh(it.published, now) }?.trips.orEmpty()
-        val estimates = if (now < estimatedUntil) scheduledVehicles.withoutLivePositions(recent, routes).mapNotNull { vehicle ->
-            if ((routeFilter != null && vehicle.routeId != routeFilter) ||
-                updates[vehicle.key]?.let { it.cancelled && tecFresh(it.observed, now) } == true
-            ) return@mapNotNull null
-            val point = vehicle.positionAt(now.epochSecond) ?: return@mapNotNull null
-            if (center.distanceKm(point) > TEC_LIVE_RADIUS_KM ||
-                !bounds.contains(LatLng(point.latitude, point.longitude))
-            ) return@mapNotNull null
-            TecVehicle("scheduled:${vehicle.key.day}:${vehicle.key.id}", vehicle.routeId, point, now, vehicle.key, null,
-                estimatedFromSchedule = true)
-        } else emptyList()
+        viewportJob = scope.launch {
+            val (vehicles, estimates) = withContext(Dispatchers.Default) {
+                val context = currentCoroutineContext()
+                fun visible(point: TecPoint) =
+                    bounds.contains(LatLng(point.latitude, point.longitude)) &&
+                        center.distanceKm(point) <= TEC_LIVE_RADIUS_KM
+                val oldest = now.minusSeconds(90)
+                val newest = now.plusSeconds(30)
+                val recent = if (fresh) snapshot?.vehicles.orEmpty().filter {
+                    context.ensureActive()
+                    it.observed >= oldest && it.observed <= newest
+                } else emptyList()
+                val vehicles = recent.filter { vehicle ->
+                    context.ensureActive()
+                    (filter == null || vehicle.routeId == filter) &&
+                        routes[vehicle.routeId]?.isSupported != false && visible(vehicle.point)
+                }
+                val estimates = if (scheduled.isEmpty()) emptyList() else {
+                    scheduled.withoutLivePositions(recent, routes).mapNotNull { vehicle ->
+                        context.ensureActive()
+                        if ((filter != null && vehicle.routeId != filter) ||
+                            updates[vehicle.key]?.let { it.cancelled && tecFresh(it.observed, now) } == true
+                        ) return@mapNotNull null
+                        val point = vehicle.positionAt(now.epochSecond) ?: return@mapNotNull null
+                        if (!visible(point)) return@mapNotNull null
+                        TecVehicle("scheduled:${vehicle.key.day}:${vehicle.key.id}", vehicle.routeId, point, now, vehicle.key,
+                            null, estimatedFromSchedule = true)
+                    }
+                }
+                vehicles to estimates
+            }
+            renderViewport(vehicles, estimates, live.status, fresh, snapshot != null)
+        }
+    }
+
+    private fun renderViewport(
+        vehicles: List<TecVehicle>, estimates: List<TecVehicle>, liveStatus: LiveStatus, fresh: Boolean, hasSnapshot: Boolean,
+    ) {
         val status = when {
             vehicles.isNotEmpty() -> activity.resources.getQuantityString(
                 R.plurals.tec_live_count, vehicles.size, vehicles.size
             )
-            live.status == LiveStatus.LIMITED -> activity.getString(R.string.tec_live_limited)
-            live.status == LiveStatus.UNAVAILABLE -> activity.getString(R.string.tec_live_unavailable)
+            liveStatus == LiveStatus.LIMITED -> activity.getString(R.string.tec_live_limited)
+            liveStatus == LiveStatus.UNAVAILABLE -> activity.getString(R.string.tec_live_unavailable)
             fresh && estimates.isEmpty() -> lineFilter?.let { activity.getString(R.string.tec_line_no_bus, it) }
                 ?: activity.getString(R.string.tec_live_empty)
             fresh -> activity.getString(R.string.tec_gps_estimates_only)
-            snapshot != null -> activity.getString(R.string.tec_live_stale)
+            hasSnapshot -> activity.getString(R.string.tec_live_stale)
             else -> activity.getString(R.string.tec_loading_live)
         }
         val estimateStatus = if (estimates.isEmpty()) "" else activity.resources.getQuantityString(
@@ -894,23 +1092,32 @@ internal class TecMap(
     private fun renderVehicles(vehicles: List<TecVehicle>) {
         val ready = source ?: return
         val routes = info?.routes.orEmpty()
-        if (displayed == vehicles && displayedRoutes == routes) return
-        displayed = vehicles
-        displayedRoutes = routes
-        ready.setGeoJson(FeatureCollection.fromFeatures(vehicles.map { vehicle ->
+        if (displayedVehicles != vehicles) {
+            displayedVehicles = vehicles
+            displayed = vehicles.associateBy(TecVehicle::id)
+        }
+        val symbols = vehicles.map { vehicle ->
             val route = routes[vehicle.routeId]
                 ?: selectedCourse?.takeIf { it.key == vehicle.trip }?.let { TecRoute(it.line, it.mode) }
-            Feature.fromGeometry(Point.fromLngLat(vehicle.point.longitude, vehicle.point.latitude)).apply {
-                addStringProperty("id", vehicle.id)
-                addStringProperty("line", route?.label?.takeIf { it.length <= 8 }.orEmpty())
-                addStringProperty("icon", when {
-                    route?.mode == TecMode.METRO -> if (vehicle.estimatedFromSchedule) ESTIMATED_METRO_IMAGE else METRO_IMAGE
-                    vehicle.estimatedFromSchedule -> ESTIMATED_BUS_IMAGE
-                    else -> BUS_IMAGE
-                })
+            val icon = when {
+                route?.mode == TecMode.METRO -> if (vehicle.estimatedFromSchedule) ESTIMATED_METRO_IMAGE else METRO_IMAGE
+                vehicle.estimatedFromSchedule -> ESTIMATED_BUS_IMAGE
+                else -> BUS_IMAGE
+            }
+            VehicleSymbol(vehicle.id, vehicle.point, route?.label?.takeIf { it.length <= 8 }.orEmpty(), icon)
+        }
+        if (symbols == vehicleSymbols) return
+        vehicleSymbols = symbols
+        ready.setGeoJson(FeatureCollection.fromFeatures(symbols.map { symbol ->
+            Feature.fromGeometry(Point.fromLngLat(symbol.point.longitude, symbol.point.latitude)).apply {
+                addStringProperty("id", symbol.id)
+                addStringProperty("line", symbol.line)
+                addStringProperty("icon", symbol.icon)
             }
         }))
     }
+
+    private data class VehicleSymbol(val id: String, val point: TecPoint, val line: String, val icon: String)
 
     private fun showVehicle(vehicle: TecVehicle) {
         if (selectedCourse?.key?.let { it == vehicle.trip } == true) return
@@ -971,8 +1178,17 @@ internal class TecMap(
                 TripPanelRow(passage.direction, format.format(passage.time), "", highlighted = true, mapStop = stop)
             }
             val status = if (rows.isEmpty()) R.string.tec_stop_no_passages else R.string.tec_stop_passages
-            screen.showTecTrip(model.copy(status = activity.getString(status), rows = rows,
-                source = info?.published?.let(::attribution).orEmpty()))
+            val loaded = model.copy(status = activity.getString(status), rows = rows,
+                source = info?.published?.let(::attribution).orEmpty())
+            screen.showTecTrip(loaded)
+            while (isActive) {
+                if (foreground) {
+                    repository.pollAlerts()
+                    screen.showTecTrip(loaded.copy(alerts = alertText(repository.serviceAlerts?.messages(
+                        routeId, setOf(stop.id), mode = info?.routes?.get(routeId)?.mode).orEmpty())))
+                }
+                delay(30_000)
+            }
         }
     }
 
@@ -983,12 +1199,12 @@ internal class TecMap(
     }
 
     private fun updateTripPolling() {
-        val needsLive = selectedCourse?.let(::needsCourseLive)
-            ?: (selected?.trip != null && selected?.estimatedFromSchedule == false)
-        if (foreground && search == null && lineCourses == null && needsLive) {
+        if (foreground && search == null && lineCourses == null && (selected != null || selectedCourse != null)) {
             if (tripJob?.isActive != true) tripJob = scope.launch {
                 while (isActive) {
-                    if (selectedCourse?.let(::needsCourseLive) != false) repository.pollTrips()
+                    if (selectedCourse?.let(::needsCourseLive)
+                            ?: (selected?.trip != null && selected?.estimatedFromSchedule == false)) repository.pollTrips()
+                    repository.pollAlerts()
                     renderTrip()
                     delay(5_000)
                 }
@@ -1075,10 +1291,14 @@ internal class TecMap(
             else activity.getString(R.string.line_course_trip_direction, DATE.format(day), schedule.destination)
         screen.showTecTrip(TripPanelModel(title, direction, summary,
             attribution(schedule.published), hasTrace || (course != null && latest != null), rows,
-            returnsToCourses = course != null))
+            returnsToCourses = course != null, alerts = alertText(repository.serviceAlerts?.messages(
+                course?.routeId ?: vehicle?.routeId, schedule.stops.map { it.id }.toSet(), key,
+                from = course?.departure?.let { maxOf(now, it) } ?: now,
+                to = course?.arrival?.let { maxOf(now, it) } ?: now, mode = schedule.mode).orEmpty())))
     }
 
     private fun renderTrace() {
+        val ready = traceSource ?: return
         val schedule = tripSchedule
         val shape = schedule?.mapTrace.orEmpty()
         val traces = when {
@@ -1088,14 +1308,17 @@ internal class TecMap(
             schedule != null || selectedCourse != null -> emptyList()
             else -> lineMap?.traces.orEmpty()
         }
-        val features = traces.map { trace ->
-            Feature.fromGeometry(LineString.fromLngLats(trace.points.map { Point.fromLngLat(it.longitude, it.latitude) }))
-                .apply {
-                    addBooleanProperty("metro", trace.mode == TecMode.METRO)
-                    addBooleanProperty("approximate", trace.approximate)
-                }
+        if (traces != renderedTraces) {
+            renderedTraces = traces
+            val features = traces.map { trace ->
+                Feature.fromGeometry(LineString.fromLngLats(trace.points.map { Point.fromLngLat(it.longitude, it.latitude) }))
+                    .apply {
+                        addBooleanProperty("metro", trace.mode == TecMode.METRO)
+                        addBooleanProperty("approximate", trace.approximate)
+                    }
+            }
+            ready.setGeoJson(FeatureCollection.fromFeatures(features))
         }
-        traceSource?.setGeoJson(FeatureCollection.fromFeatures(features))
         renderStops()
     }
 
@@ -1117,12 +1340,17 @@ internal class TecMap(
         }
         val metroStops = if (tripSchedule == null) lineMap?.metroStopIds.orEmpty()
             else if (tripMode() == TecMode.METRO) tripStops.map(TecStop::id).toSet() else emptySet()
+        val selectedId = selectedStop?.id
+        if (stops == renderedStops && metroStops == renderedMetroStops && selectedId == renderedSelectedStop) return
+        renderedStops = stops
+        renderedMetroStops = metroStops
+        renderedSelectedStop = selectedId
         displayedStops = stops.associateBy(TecStop::id)
         ready.setGeoJson(FeatureCollection.fromFeatures(stops.map { stop ->
             Feature.fromGeometry(Point.fromLngLat(stop.point.longitude, stop.point.latitude)).apply {
                 addStringProperty("id", stop.id)
                 addStringProperty("name", stop.name)
-                addBooleanProperty("selected", stop.id == selectedStop?.id)
+                addBooleanProperty("selected", stop.id == selectedId)
                 addBooleanProperty("metro", stop.id in metroStops)
             }
         }))
