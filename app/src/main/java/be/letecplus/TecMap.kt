@@ -542,7 +542,10 @@ internal class TecMap(
 
     fun toggleJourneyFollow() {
         val journey = mapJourney ?: return
-        if (journeyFollowIndex == null) {
+        val index = journeyFollowIndex
+        if (index == journey.legs.size) {
+            closeJourneyMap(returnToOptions = false)
+        } else if (index == null) {
             setJourneyFollowIndex(journey, 0)
             onFollowLocation(true)
         } else {
@@ -576,12 +579,12 @@ internal class TecMap(
         val journey = mapJourney ?: return
         val index = journeyFollowIndex ?: return
         val leg = journey.legs.getOrNull(index) ?: return
-        if (elapsedMillis <= lastJourneyFixMillis) return
+        if (accuracyMetres !in 0f..80f || elapsedMillis <= lastJourneyFixMillis) return
         lastJourneyFixMillis = elapsedMillis
-        journeyFix = point.takeIf { accuracyMetres in 0f..80f }
+        journeyFix = point
         journeyAccuracy = accuracyMetres
         journeyFixExpiry?.cancel()
-        journeyFixExpiry = if (journeyFix == null) null else scope.launch {
+        journeyFixExpiry = scope.launch {
             delay(30_000)
             journeyFix = null
             showJourneyPanel(journey)
@@ -593,7 +596,7 @@ internal class TecMap(
         }
         if (leg is JourneyLeg.Ride) {
             val event = if (automatic) {
-                val vehicle = leg.trip.key?.let { repository.live.snapshot?.freshVehiclesByTrip(Instant.now())?.get(it) }
+                val vehicle = leg.trip.key?.let { repository.live.snapshot?.freshVehicleForTrip(it, Instant.now()) }
                 val progress = journeyRideProgress ?: JourneyRideProgress(leg).also { journeyRideProgress = it }
                 val routeShape = journeyGeometry.firstOrNull { it.legIndex == index && !it.approximate }?.points.orEmpty()
                 progress.update(point, accuracyMetres, elapsedMillis, speedMetresPerSecond, journeyBoarded, vehicle, routeShape)
@@ -640,8 +643,8 @@ internal class TecMap(
         journeyRideProgress = null
         journeyAlightingAlertSent = false
         onClearAlightingAlert()
-        if (index == null || index == journey.legs.size) clearJourneyLocation()
         if (index == null || index == journey.legs.size) {
+            clearJourneyLocation()
             lastJourneyFixMillis = Long.MIN_VALUE
             onJourneyFollowEnded()
         }
@@ -731,13 +734,14 @@ internal class TecMap(
 
     fun closeJourneyMap(returnToOptions: Boolean = true): Boolean {
         if (mapJourney == null) return false
-        if (journeyFollowIndex != null) {
+        if (isJourneyFollowActive) {
             toggleJourneyFollow()
             return true
         }
         journeyMapJob?.cancel()
         journeyMapJob = null
         mapJourney = null
+        journeyFollowIndex = null
         onJourneyMapChanged()
         renderTrace()
         journeyGeometry = emptyList()

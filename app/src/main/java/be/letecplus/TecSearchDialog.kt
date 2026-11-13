@@ -35,19 +35,22 @@ import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import be.letecplus.tec.JourneyPlace
 import be.letecplus.tec.SchedulePreparation
-import be.letecplus.tec.TecJourney
-import be.letecplus.tec.TecTripKey
-import be.letecplus.tec.TecVehicle
 import be.letecplus.tec.TecHttpException
+import be.letecplus.tec.TecJourney
+import be.letecplus.tec.TecLineSearchIndex
 import be.letecplus.tec.TecMode
 import be.letecplus.tec.TecPlaceResult
 import be.letecplus.tec.TecSearchCatalog
 import be.letecplus.tec.TecSearchLine
 import be.letecplus.tec.TecStop
+import be.letecplus.tec.TecStopSearchIndex
+import be.letecplus.tec.TecTripKey
+import be.letecplus.tec.TecVehicle
+import be.letecplus.tec.normalizeTecSearch
+import be.letecplus.tec.rankTecPlaceSuggestions
 import be.letecplus.tec.searchTecPlaces
 import be.letecplus.tec.tecZone
 import java.io.IOException
-import java.text.Normalizer
 import java.time.Instant
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -58,6 +61,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
@@ -88,11 +92,9 @@ internal class TecSearchDialog(
     private val rule = activity.getColor(R.color.explorer_line)
     private val paper = activity.getColor(R.color.explorer_background)
     private val white = Color.WHITE
-    private var catalog: TecSearchCatalog? = null
     private var catalogLoading = true
-    private var stops = emptyList<Pair<TecStop, String>>()
-    private var indexedLines = emptyList<IndexedLine>()
-    private val metroPrefix = normalized(activity.getString(R.string.tec_search_metro))
+    private var stopIndex: TecStopSearchIndex? = null
+    private var lineIndex: TecLineSearchIndex? = null
     private var journey = openJourney
     private var query = ""
     private var visibleLineCount = 40
@@ -166,16 +168,15 @@ internal class TecSearchDialog(
         }
         scope.launch {
             val loaded = load()
-            val (stopIndex, lineIndex) = withContext(Dispatchers.Default) {
-                val stopIndex = loaded?.stops.orEmpty().map { it to normalized(it.name) }.sortedBy { it.second }
-                val lineIndex = loaded?.lines.orEmpty().sortedWith(compareBy<TecSearchLine> { it.mode != TecMode.METRO }
-                    .thenBy { it.label.takeWhile(Char::isDigit).toIntOrNull() ?: Int.MAX_VALUE }
-                    .thenBy { it.label }).map { IndexedLine(it, normalized(it.label), it.directions.map(::normalized)) }
-                stopIndex to lineIndex
+            if (loaded != null) {
+                val busLabel = activity.getString(R.string.tec_search_bus)
+                val metroLabel = activity.getString(R.string.tec_search_metro)
+                val (stops, lines) = withContext(Dispatchers.Default) {
+                    TecStopSearchIndex(loaded.stops) to TecLineSearchIndex(loaded.lines, busLabel, metroLabel)
+                }
+                stopIndex = stops
+                lineIndex = lines
             }
-            stops = stopIndex
-            indexedLines = lineIndex
-            catalog = loaded
             catalogLoading = false
             if (journey) showSuggestions() else showLines(lineResults)
         }
@@ -187,6 +188,10 @@ internal class TecSearchDialog(
         positionRefresh?.cancel()
         scheduleProgressLabel = null
         hideKeyboard()
+        if (!next) {
+            origin.cancelStopSearch()
+            destination.cancelStopSearch()
+        }
         journey = next
         renderTab()
     }
@@ -229,34 +234,22 @@ internal class TecSearchDialog(
 
     private fun showLines(list: LinearLayout) {
         list.removeAllViews()
-        if (catalog == null) {
+        val index = lineIndex
+        if (index == null) {
             list.addView(listMessage(if (catalogLoading) scheduleProgressText() else R.string.tec_schedule_unavailable))
             return
         }
-        val text = normalized(query).removePrefix("bus ").trim()
-        val number = text.substringBefore(' ').takeIf { candidate ->
-            candidate.isNotEmpty() && indexedLines.any { it.label == candidate }
-        }
-        val directionQuery = if (number == null) text else text.substringAfter(' ', "")
-        val matches = indexedLines.asSequence().filter { entry ->
-            entry.label == number || entry.label.startsWith(text) ||
-                (entry.line.mode == TecMode.METRO && "$metroPrefix ${entry.label}".startsWith(text)) ||
-                entry.directions.any { it.contains(text) }
-        }.sortedWith(compareBy<IndexedLine> { it.label != (number ?: text) }.thenBy { !it.label.startsWith(text) }).toList()
+        val matches = index.search(query)
         list.addView(button(R.string.tec_line_all, Color.TRANSPARENT) { chooseLine(null) }.apply {
             setTextColor(primary)
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setPadding(dp(16), 0, dp(16), 0)
         })
         if (matches.isEmpty()) list.addView(listMessage(R.string.tec_line_empty))
-        matches.take(visibleLineCount).forEach { entry ->
-            val line = entry.line
+        matches.take(visibleLineCount).forEach { (line, directions) ->
             val type = activity.getString(if (line.mode == TecMode.METRO) R.string.tec_search_metro else R.string.tec_search_bus)
-            val matchedDirection = if (directionQuery.isBlank()) -1 else entry.directions.indexOfFirst { it.contains(directionQuery) }
-            val directions = line.directions.getOrNull(matchedDirection)
-                ?: line.directions.let { if (entry.label == number) it else it.take(2) }.joinToString(" · ")
             list.addView(divider())
-            list.addView(lineChoice(line.label, type, directions) { chooseLine(line) })
+            list.addView(lineChoice(line.label, type, directions.joinToString(" · ")) { chooseLine(line) })
         }
         if (matches.size > visibleLineCount) {
             list.addView(button(R.string.tec_search_more_lines) {
@@ -380,6 +373,7 @@ internal class TecSearchDialog(
             place.selection = null
             place.request?.cancel()
             place.lookup = null
+            place.clearStopMatches()
             place.updateShortcut()
             resetResults()
             showSuggestions(place)
@@ -408,12 +402,16 @@ internal class TecSearchDialog(
         val suggestions = place.suggestions
         suggestions.removeAllViews()
         if (place.selection != null) return
-        val query = place.text.trim()
-        val text = normalized(query)
+        val text = normalizeTecSearch(place.text)
         if (text.length < 2) return
         val here = position?.point
-        var places = emptyList<TecPlaceResult>()
         val lookup = place.lookup
+        val places = lookup?.result?.getOrNull().orEmpty()
+        val stopMatches = place.stopMatches
+        if (stopMatches == null) searchStops(place, text)
+        val stopResults = stopMatches.orEmpty().map { stop ->
+            TecPlaceResult(JourneyPlace(stop.name, stop.point, stop), activity.getString(R.string.tec_trip_stop))
+        }
         if (lookup != null) {
             when {
                 lookup.result == null -> suggestions.addView(message(R.string.tec_place_loading), margin(bottom = 6))
@@ -421,25 +419,13 @@ internal class TecSearchDialog(
                     suggestions.addView(message(R.string.tec_place_unavailable), margin(bottom = 6))
                     suggestions.addView(button(R.string.map_retry) { searchPlace(place) }, margin(bottom = 6))
                 }
-                else -> {
-                    places = lookup.result.getOrThrow()
-                    if (places.isEmpty()) suggestions.addView(message(R.string.tec_place_empty), margin(bottom = 6))
-                }
+                places.isEmpty() && stopResults.isEmpty() &&
+                    (stopMatches != null || !catalogLoading && stopIndex == null) ->
+                    suggestions.addView(message(R.string.tec_place_empty), margin(bottom = 6))
             }
         }
-        val stopResults = place.stopMatches?.takeIf { it.query == text && it.index === stops }?.results ?: run {
-            val words = text.split(' ')
-            val matches = stops.asSequence().filter { (_, name) -> words.all { it in name } }
-            val relevance = compareBy<Pair<TecStop, String>> { (_, name) ->
-                if (name == text) 0 else if (name.startsWith(text)) 1 else 2
-            }.thenBy { (stop, _) -> here?.distanceKm(stop.point) ?: 0.0 }
-            matches.sortedWith(relevance).distinctBy { (stop, _) -> stop.name }.take(6).map { (stop, _) ->
-                TecPlaceResult(JourneyPlace(stop.name, stop.point, stop), activity.getString(R.string.tec_trip_stop))
-            }.toList().also { place.stopMatches = StopMatches(text, stops, it) }
-        }
-        val nearbyPlaces = if (here == null) places else places.sortedBy { here.distanceKm(it.place.point) }
-        val results = nearbyPlaces.take(7) + stopResults
-        val ordered = if (here == null) results else results.sortedBy { here.distanceKm(it.place.point) }
+        val matchingPlaces = rankTecPlaceSuggestions(text, places, here).take(7)
+        val ordered = rankTecPlaceSuggestions(text, matchingPlaces + stopResults, here)
         val visible = if (place.showAllSuggestions) ordered else ordered.take(INITIAL_SUGGESTION_COUNT)
         visible.forEach { (result, address) ->
             suggestions.addView(divider())
@@ -457,6 +443,20 @@ internal class TecSearchDialog(
                 place.showAllSuggestions = true
                 showSuggestions(place)
             }.apply { setTextColor(primary) })
+        }
+    }
+
+    private fun searchStops(place: PlaceField, query: String) {
+        val index = stopIndex ?: return
+        if (place.stopRequest?.isActive == true) return
+        val here = position?.point
+        place.stopRequest = scope.launch {
+            val matches = withContext(Dispatchers.Default) {
+                val context = currentCoroutineContext()
+                index.search(query, here) { context.ensureActive() }
+            }
+            place.stopMatches = matches
+            if (journey) showSuggestions(place)
         }
     }
 
@@ -783,7 +783,8 @@ internal class TecSearchDialog(
         var text = selection?.name.orEmpty()
         var request: Job? = null
         var lookup: PlaceLookup? = null
-        var stopMatches: StopMatches? = null
+        var stopRequest: Job? = null
+        var stopMatches: List<TecStop>? = null
         var showAllSuggestions = false
         var shortcut: View? = null
         lateinit var input: EditText
@@ -793,6 +794,7 @@ internal class TecSearchDialog(
             request?.cancel()
             request = null
             lookup = null
+            clearStopMatches()
             showAllSuggestions = false
             selection = place
             text = value
@@ -803,10 +805,17 @@ internal class TecSearchDialog(
         fun updateShortcut() {
             shortcut?.isVisible = selection != quickPlace
         }
-    }
 
-    private data class StopMatches(val query: String, val index: List<Pair<TecStop, String>>, val results: List<TecPlaceResult>)
-    private data class IndexedLine(val line: TecSearchLine, val label: String, val directions: List<String>)
+        fun cancelStopSearch() {
+            stopRequest?.cancel()
+            stopRequest = null
+        }
+
+        fun clearStopMatches() {
+            cancelStopSearch()
+            stopMatches = null
+        }
+    }
 
     private data class PlaceLookup(val result: Result<List<TecPlaceResult>>? = null)
 
@@ -814,9 +823,5 @@ internal class TecSearchDialog(
         const val INITIAL_SUGGESTION_COUNT = 4
         val departureDay: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRANCE)
         val date: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM · HH:mm", Locale.FRANCE).withZone(tecZone)
-        val marks = Regex("\\p{M}+")
-        val spaces = Regex("\\s+")
-        fun normalized(text: String) = marks.replace(Normalizer.normalize(text.trim(), Normalizer.Form.NFD), "")
-            .lowercase(Locale.ROOT).replace(spaces, " ")
     }
 }

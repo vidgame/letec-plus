@@ -32,6 +32,7 @@ import androidx.annotation.StringRes
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import androidx.core.view.doOnLayout
 import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
@@ -213,6 +214,7 @@ internal class ExplorerScreen(
     private val tripRows = column()
     private val tripScroll = TripScrollView(context, tripSwipe()).apply { addView(tripRows) }
     private val previewHeight = dp(if (config.screenHeightDp < 650) 105 else 146)
+    private val tripRowEmphasis = Typeface.create("sans-serif", Typeface.BOLD)
     private val tripTable = column().apply {
         addView(tripHeader(stopPassages = false))
         addView(tripScroll, LayoutParams(MATCH_PARENT, previewHeight))
@@ -457,23 +459,32 @@ internal class ExplorerScreen(
         tripHeading.isFocusable = tripTable.isVisible
         tripSource.text = model.source
         tripSource.isVisible = model.source.isNotBlank()
-        if (model.stopPassages != (previous?.stopPassages ?: false) || previous == null) {
+        updateTripRows(model, previous)
+    }
+
+    private fun updateTripRows(model: TripPanelModel, previous: TripPanelModel?) {
+        val columnsChanged = model.stopPassages != previous?.stopPassages
+        if (columnsChanged) {
             tripTable.removeViewAt(0)
             tripTable.addView(tripHeader(model.stopPassages), 0)
-        }
-        if (model.rows != previous?.rows) {
-            val oldY = tripScroll.scrollY
             tripRows.removeAllViews()
-            model.rows.forEach { tripRows.addView(tripRow(it, showLive = !model.stopPassages)) }
-            tripScroll.post {
-                if (lastTrip?.rows != model.rows) return@post
-                val highlighted = model.rows.indexOfFirst { it.highlighted }
-                val focusChanged = highlighted >= 0 && highlighted != previous?.rows?.indexOfFirst { it.highlighted }
-                val focus = if (highlighted >= 0) highlighted else model.rows.indexOfFirst { it.current }
-                val top = if (focusChanged || previous?.rows.isNullOrEmpty()) {
-                    tripRows.getChildAt(focus)?.top ?: 0
-                } else oldY
-                tripScroll.scrollTo(0, top)
+        } else if (model.rows == previous?.rows) return
+        if (tripRows.childCount > model.rows.size) {
+            tripRows.removeViews(model.rows.size, tripRows.childCount - model.rows.size)
+        }
+        model.rows.forEachIndexed { index, row ->
+            val view = tripRows.getChildAt(index) as TripRowView?
+                ?: TripRowView(showLive = !model.stopPassages).also(tripRows::addView)
+            view.bind(row)
+        }
+        val highlighted = model.rows.indexOfFirst { it.highlighted }
+        val focusChanged = highlighted >= 0 && highlighted != previous?.rows?.indexOfFirst { it.highlighted }
+        if (model.rows.isNotEmpty() && (columnsChanged || focusChanged || previous?.rows.isNullOrEmpty())) {
+            val focus = if (highlighted >= 0) highlighted else model.rows.indexOfFirst { it.current }
+            tripScroll.doOnLayout {
+                if (lastTrip?.rows == model.rows && lastTrip?.stopPassages == model.stopPassages) {
+                    tripScroll.scrollTo(0, tripRows.getChildAt(focus)?.top ?: 0)
+                }
             }
         }
     }
@@ -623,27 +634,70 @@ internal class ExplorerScreen(
         ) { _, _ -> setTripExpanded(!tripTargetExpanded) }
     }
 
-    private fun tripHeader(stopPassages: Boolean) = tripRow(TripPanelRow(
-        context.getString(if (stopPassages) R.string.tec_stop_direction else R.string.tec_trip_stop),
-        context.getString(R.string.tec_trip_planned),
-        context.getString(R.string.tec_trip_live),
-    ), header = true, showLive = !stopPassages)
+    private fun tripHeader(stopPassages: Boolean) = TripRowView(showLive = !stopPassages, header = true).apply {
+        bind(TripPanelRow(
+            context.getString(if (stopPassages) R.string.tec_stop_direction else R.string.tec_trip_stop),
+            context.getString(R.string.tec_trip_planned),
+            context.getString(R.string.tec_trip_live),
+        ))
+    }
 
-    private fun tripRow(row: TripPanelRow, header: Boolean = false, showLive: Boolean = true) = LinearLayout(context).apply {
-        gravity = Gravity.TOP
-        val color = if (header) muted else ink
-        if (header) background = surface(paper, 6)
-        else if (row.highlighted && showLive) background = surface(lime, 6)
-        else if (row.current) background = surface(softGreen, 10)
-        setPadding(dp(6), dp(6), dp(6), dp(6))
-        addView(label(12, color, emphasis = header || row.current || (row.highlighted && showLive)).apply { text = row.stop },
-            LayoutParams(0, WRAP_CONTENT, 1.65f))
-        addView(label(12, color, emphasis = header || row.highlighted).apply { text = row.planned },
-            LayoutParams(0, WRAP_CONTENT, if (showLive) 0.65f else 0.85f).apply { marginStart = dp(5) })
-        if (showLive) addView(label(12, color, emphasis = header || row.highlighted).apply { text = tripLiveText(row) },
-            LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(5) })
-        row.mapStop?.let { stop ->
-            foreground = RippleDrawable(ColorStateList.valueOf(line), null, surface(Color.WHITE, 10))
+    private inner class TripRowView(private val showLive: Boolean, private val header: Boolean = false) :
+        LinearLayout(this@ExplorerScreen.context) {
+        private val color = if (header) muted else ink
+        private val stopLabel = label(12, color)
+        private val plannedLabel = label(12, color)
+        private val liveLabel = if (showLive) label(12, color) else null
+        private val regularTypeface = stopLabel.typeface
+        private var boundRow: TripPanelRow? = null
+
+        init {
+            gravity = Gravity.TOP
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            if (header) background = surface(paper, 6)
+            addView(stopLabel, LayoutParams(0, WRAP_CONTENT, 1.65f))
+            addView(plannedLabel, LayoutParams(0, WRAP_CONTENT, if (showLive) 0.65f else 0.85f).apply { marginStart = dp(5) })
+            liveLabel?.let { addView(it, LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(5) }) }
+        }
+
+        fun bind(row: TripPanelRow) {
+            val previous = boundRow
+            if (row == previous) return
+            boundRow = row
+            val highlighted = row.highlighted && showLive
+            if (!header && (highlighted != (previous?.highlighted == true && showLive) || row.current != previous?.current)) {
+                background = when {
+                    highlighted -> surface(lime, 6)
+                    row.current -> surface(softGreen, 10)
+                    else -> null
+                }
+            }
+            stopLabel.typeface = if (header || row.current || highlighted) tripRowEmphasis else regularTypeface
+            val timeTypeface = if (header || row.highlighted) tripRowEmphasis else regularTypeface
+            plannedLabel.typeface = timeTypeface
+            liveLabel?.typeface = timeTypeface
+            if (row.stop != previous?.stop) stopLabel.text = row.stop
+            if (row.planned != previous?.planned) plannedLabel.text = row.planned
+            if (previous == null || row.live != previous.live || row.liveDetail != previous.liveDetail ||
+                row.delaySeconds != previous.delaySeconds
+            ) {
+                liveLabel?.text = tripLiveText(row)
+            }
+            if (row.mapStop != previous?.mapStop) bindStop(row.mapStop)
+        }
+
+        private fun bindStop(stop: TecStop?) {
+            if (stop == null) {
+                foreground = null
+                setOnClickListener(null)
+                isClickable = false
+                isFocusable = false
+                ViewCompat.removeAccessibilityAction(this, AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK.id)
+                return
+            }
+            if (foreground == null) {
+                foreground = RippleDrawable(ColorStateList.valueOf(line), null, surface(Color.WHITE, 10))
+            }
             isFocusable = true
             setOnClickListener { withVisibleMap { onTripStop(stop) } }
             ViewCompat.replaceAccessibilityAction(
