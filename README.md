@@ -11,7 +11,7 @@ Première base d’une application Android de mobilité, en Kotlin. Nom provisoi
 - Bouton « Ma position », suivi de la caméra jusqu’au déplacement manuel de la carte.
 - « Rechercher » permet de filtrer les véhicules par numéro de ligne ou par destination. Les horaires des bus et du métro léger TEC de Charleroi restent disponibles hors ligne après leur téléchargement.
 - Les lignes de métro s’affichent en tête de « Rechercher ». Sélectionne une ligne puis un arrêt sur la carte pour voir ses prochains passages. Les rames dont la position est estimée à partir des horaires portent un pictogramme bleu avec une horloge.
-- « Itinéraire » recherche un lieu ou un arrêt pour le départ et l’arrivée, puis classe jusqu’à quatre options par heure d’arrivée. Les fiches détaillent la marche, les correspondances et les horaires prévus ou en direct.
+- « Itinéraire » recherche un lieu ou un arrêt pour le départ et l’arrivée. Il recommande un trajet selon l’heure d’arrivée, la marche, le nombre de correspondances et leur marge. Jusqu’à trois alternatives peuvent montrer une arrivée plus tôt, un trajet plus simple, moins de marche ou une autre combinaison de lignes. Les fiches détaillent les horaires prévus ou en direct.
 - « Bus et métro » active les positions du direct sur la carte. Un appui sur un pictogramme ouvre la fiche de la course avec le tracé officiel, les arrêts, les heures prévues et les écarts en direct lorsqu’ils sont publiés.
 - Destination choisie par appui long, conservée lors d’une rotation, effaçable.
 - « Itinéraire vers ce repère » ouvre le calculateur avec le point sélectionné en destination et, si elle est disponible, la position actuelle en départ.
@@ -35,6 +35,7 @@ Sur émulateur : choisir une image avec prise en charge OpenGL ES et injecter un
 - `MainActivity.kt` : écran natif, cycle de vie de la carte, autorisations et abonnement à la localisation Android.
 - `TecMap.kt` : affichage des véhicules et consultation des départs TEC.
 - `tec/` : accès aux deux flux Belgian Mobility, calendrier GTFS indexé en SQLite et cache du direct.
+- `server/` : relais des flux temps réel, cache partagé, quotas et tableau de bord d’administration.
 - `Destination.kt` : validation des coordonnées du repère.
 - `DestinationTest.kt` : rejet des coordonnées invalides.
 
@@ -48,11 +49,11 @@ Fond : [OpenFreeMap](https://openfreemap.org/), données © [OpenStreetMap contr
 
 ### Données TEC
 
-Pour utiliser un abonnement Belgian Mobility depuis Android Studio, suis le [guide API](api.md).
+Pour héberger le relais et configurer l’abonnement Belgian Mobility côté serveur, suis le [guide API](api.md).
 
 - **Horaires GTFS** : téléchargement automatique au premier démarrage avec Internet. L’archive officielle faisait environ 76 Mo lors de la vérification. L’application conserve un index hors ligne des horaires, des courses et de leurs tracés. La mise à niveau d’un ancien index télécharge l’archive une fois et conserve les horaires existants pendant l’import. Les vérifications suivantes ont lieu au maximum tous les 14 jours, ou tous les jours dans les sept jours précédant l’expiration. L’application utilise les validateurs HTTP disponibles et remplace l’index uniquement après un import réussi.
 - **Positions GTFS-RT** : requête au maximum toutes les 30 secondes au premier plan, quand « Bus et métro » est activé et que la carte est suffisamment zoomée dans la zone TEC ou qu’une fiche de course est agrandie. L’application garde les véhicules visibles à moins de 30 km du centre et ignore les positions de plus de 90 secondes. Une position récente et cohérente avec le tracé permet de compléter certaines arrivées manquantes, signalées par « Estim. GPS ».
-- **Prévisions GTFS-RT** : le flux des mises à jour de course est chargé au premier plan à l’ouverture d’une fiche de véhicule ou lors du calcul d’un trajet proche du départ, au plus toutes les 30 secondes. Les deux flux partagent le plafond de 80 appels anonymes par installation sur 24 heures glissantes et respectent les délais demandés par le serveur. Plusieurs installations peuvent partager le quota amont, par exemple sur un même Wi-Fi.
+- **Prévisions GTFS-RT** : le flux des mises à jour de course est chargé au premier plan à l’ouverture d’une fiche de véhicule ou lors du calcul d’un trajet proche du départ, au plus toutes les 30 secondes. Le relais applique le cache et les limites communes configurés dans `/admin`. Sans relais, les deux flux partagent un plafond de 80 appels anonymes par installation sur 24 heures glissantes.
 - Les appels TEC ne transmettent ni la position GPS ni le centre de la carte. La fiche de course distingue les heures prévues et les prévisions publiées.
 
 Source des horaires et positions : [LETEC – Open Data via Belgian Mobility](https://data.belgianmobility.io/fr/data.html?agency=tec). La date de mise à jour figure dans l’application. Voir les [conditions d’accès et d’attribution](https://data.belgianmobility.io/en/terms.html).

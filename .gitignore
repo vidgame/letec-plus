@@ -3,6 +3,8 @@
 **/build/
 local.properties
 api.local
+server/data/
+__pycache__/
 *.apk
 *.aab
 *.iml

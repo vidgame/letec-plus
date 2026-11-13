@@ -1,18 +1,18 @@
 package be.letecplus
 
 import android.app.Activity
-import android.app.DatePickerDialog
+import android.app.AlertDialog
 import android.app.Dialog
-import android.app.TimePickerDialog
-import android.content.DialogInterface
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.InputType
+import android.util.LruCache
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -27,6 +27,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.TimePicker
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -48,7 +49,6 @@ import be.letecplus.tec.tecZone
 import java.io.IOException
 import java.text.Normalizer
 import java.time.Instant
-import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -96,6 +96,7 @@ internal class TecSearchDialog(
     private var journey = openJourney
     private var query = ""
     private var visibleLineCount = 40
+    private val placeCache = LruCache<String, List<TecPlaceResult>>(32)
     private val origin = PlaceField(position?.takeIf { it.point.nearServiceArea }, R.string.my_location)
     private val destination = PlaceField(pin, R.string.tec_journey_pin, initiallySelected = openJourney)
     private var chosenTime: Instant? = null
@@ -273,8 +274,9 @@ internal class TecSearchDialog(
 
     private fun showJourneyForm() {
         results = column()
-        val time = button(R.string.tec_journey_now, Color.TRANSPARENT) { chooseTime() }.apply {
+        val time = button(R.string.tec_journey_now, Color.TRANSPARENT) {}.apply {
             text = departureLabel()
+            setOnClickListener { chooseTime(this) }
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setPadding(dp(14), 0, dp(14), 0)
             setCompoundDrawablesRelative(
@@ -317,12 +319,28 @@ internal class TecSearchDialog(
             id = View.generateViewId()
             setText(place.text)
         }
+        val clear = iconButton(
+            R.drawable.ic_explorer_close,
+            if (first) R.string.tec_journey_clear_origin else R.string.clear_destination,
+            Color.TRANSPARENT,
+            muted,
+        ) {
+            input.requestFocus()
+            input.text.clear()
+            activity.getSystemService(InputMethodManager::class.java)
+                .showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+        }.apply { isVisible = place.text.isNotEmpty() }
         place.input = input
         place.suggestions = column()
         parent.addView(FrameLayout(activity).apply {
             val fields = column().apply {
                 addView(label(activity.getString(title), 12, muted, true).apply { labelFor = input.id }, margin(top = 8))
-                addView(input)
+                addView(LinearLayout(activity).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    minimumHeight = dp(48)
+                    addView(input, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                    addView(clear, LinearLayout.LayoutParams(dp(48), dp(48)))
+                })
                 place.shortcut = place.quickPlace?.let { quick ->
                     button(place.quickLabel, accent) { selectPlace(place, quick) }.apply { setTextColor(primary) }
                         .also { addView(it, margin(bottom = 6)) }
@@ -354,9 +372,11 @@ internal class TecSearchDialog(
             true
         }
         input.doAfterTextChanged { value ->
+            clear.isVisible = !value.isNullOrEmpty()
             val text = value.toString()
             if (text == place.text) return@doAfterTextChanged
             place.text = text
+            place.showAllSuggestions = false
             place.selection = null
             place.request?.cancel()
             place.lookup = null
@@ -420,7 +440,8 @@ internal class TecSearchDialog(
         val nearbyPlaces = if (here == null) places else places.sortedBy { here.distanceKm(it.place.point) }
         val results = nearbyPlaces.take(7) + stopResults
         val ordered = if (here == null) results else results.sortedBy { here.distanceKm(it.place.point) }
-        ordered.forEach { (result, address) ->
+        val visible = if (place.showAllSuggestions) ordered else ordered.take(INITIAL_SUGGESTION_COUNT)
+        visible.forEach { (result, address) ->
             suggestions.addView(divider())
             val symbol = if (result.stop == null) R.drawable.ic_explorer_pin else R.drawable.ic_tec_bus
             suggestions.addView(placeChoice(symbol, result.name, address) {
@@ -428,22 +449,36 @@ internal class TecSearchDialog(
                 selectPlace(place, result.copy(name = name))
             })
         }
-        if (places.isNotEmpty()) suggestions.addView(message(R.string.tec_place_attribution), margin(bottom = 8))
+        if (visible.any { it.place.stop == null }) {
+            suggestions.addView(message(R.string.tec_place_attribution), margin(bottom = 8))
+        }
+        if (ordered.size > visible.size) {
+            suggestions.addView(button(R.string.tec_place_more, Color.TRANSPARENT) {
+                place.showAllSuggestions = true
+                showSuggestions(place)
+            }.apply { setTextColor(primary) })
+        }
     }
 
     private fun searchPlace(place: PlaceField, debounce: Boolean = false) {
-        val query = place.text.trim()
+        val query = place.text.trim().take(120)
         if (query.length < 3 || place.selection != null || place.request?.isActive == true) return
+        placeCache.get(query)?.let { cached ->
+            place.lookup = PlaceLookup(Result.success(cached))
+            if (journey) showSuggestions(place)
+            return
+        }
         place.request = scope.launch {
-            if (debounce) delay(450)
+            if (debounce) delay(150)
             place.lookup = PlaceLookup()
             if (journey) showSuggestions(place)
             val result = try {
-                Result.success(lookupPlace(query.take(120)))
+                Result.success(lookupPlace(query))
             } catch (error: IOException) {
                 Result.failure(error)
             }
             ensureActive()
+            result.getOrNull()?.let { placeCache.put(query, it) }
             place.lookup = PlaceLookup(result)
             if (journey) showSuggestions(place)
         }
@@ -466,24 +501,73 @@ internal class TecSearchDialog(
         showSuggestions(field)
     }
 
-    private fun chooseTime() {
+    private fun chooseTime(departureButton: Button) {
         hideKeyboard()
         val now = Instant.now().atZone(tecZone)
         val initial = (chosenTime ?: now.toInstant()).atZone(tecZone)
-        DatePickerDialog(activity, { _, year, month, day ->
-            TimePickerDialog(activity, { _, hour, minute ->
-                chosenTime = LocalDate.of(year, month + 1, day).atTime(LocalTime.of(hour, minute)).atZone(tecZone).toInstant()
-                resetResults()
-                renderTab()
-            }, initial.hour, initial.minute, true).show()
-        }, initial.year, initial.monthValue - 1, initial.dayOfMonth).apply {
-            datePicker.minDate = System.currentTimeMillis()
-            setButton(DialogInterface.BUTTON_NEUTRAL, activity.getText(R.string.tec_journey_now)) { _, _ ->
-                chosenTime = null
-                resetResults()
-                renderTab()
+        val today = now.toLocalDate()
+        val tomorrow = today.plusDays(1)
+        var day = maxOf(initial.toLocalDate(), today)
+        val dayLabel = label("", 16, ink, bold = true).apply {
+            gravity = Gravity.CENTER
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        val previous = iconButton(R.drawable.ic_tec_search_chevron, R.string.tec_journey_previous_day, accent, primary) {}.apply {
+            scaleX = -1f
+        }
+        fun updateDay() {
+            dayLabel.text = when (day) {
+                today -> activity.getString(R.string.tec_journey_today)
+                tomorrow -> activity.getString(R.string.tec_journey_tomorrow)
+                else -> departureDay.format(day)
             }
-        }.show()
+            previous.isEnabled = day > today
+            previous.alpha = if (previous.isEnabled) 1f else 0.4f
+        }
+        previous.setOnClickListener {
+            day = day.minusDays(1)
+            updateDay()
+        }
+        val next = iconButton(R.drawable.ic_tec_search_chevron, R.string.tec_journey_next_day, accent, primary) {
+            day = day.plusDays(1)
+            updateDay()
+        }
+        updateDay()
+        fun applyDeparture(value: Instant?) {
+            chosenTime = value
+            departureButton.text = departureLabel()
+            resetResults()
+        }
+        val content = column().apply {
+            isFocusableInTouchMode = true
+            setPadding(dp(16), dp(12), dp(16), 0)
+            addView(LinearLayout(activity).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(previous, LinearLayout.LayoutParams(dp(48), dp(48)))
+                addView(dayLabel, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                addView(next, LinearLayout.LayoutParams(dp(48), dp(48)))
+            })
+        }
+        val timePicker = (LayoutInflater.from(activity).inflate(R.layout.journey_departure_time, content, false) as TimePicker).apply {
+            setIs24HourView(true)
+            hour = initial.hour
+            minute = initial.minute
+        }
+        content.addView(timePicker)
+        content.requestFocus()
+        val dialog = AlertDialog.Builder(activity)
+            .setTitle(R.string.tec_journey_departure_time)
+            .setView(content)
+            .setNeutralButton(R.string.tec_journey_now_short) { _, _ -> applyDeparture(null) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                timePicker.clearFocus()
+                val time = LocalTime.of(timePicker.hour, timePicker.minute)
+                applyDeparture(day.atTime(time).atZone(tecZone).toInstant())
+            }
+            .create()
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        dialog.show()
     }
 
     private fun departureLabel() = chosenTime?.let { activity.getString(R.string.tec_journey_depart_at, date.format(it)) }
@@ -548,14 +632,17 @@ internal class TecSearchDialog(
             options.size, options.size), 18, ink, bold = true).apply {
             ViewCompat.setAccessibilityHeading(this, true)
         }, margin(bottom = 9))
-        val fastest = options.first()
+        val recommended = options.first()
+        val fastest = options.minBy { it.arrival }
         val leastWalking = options.minBy { it.walkingMetres }
-        val fewestRides = options.minBy { it.rides }
+        val fewestRides = options.filter { it.rides > 0 }.minByOrNull { it.rides }
         val cards = options.mapIndexed { index, option ->
             val distinction = when {
                 index == 0 && options.size > 1 -> R.string.tec_journey_best
-                option === fewestRides && option.rides in 1 until fastest.rides -> R.string.tec_journey_fewer_transfers
-                option === leastWalking && option.walkingMetres < fastest.walkingMetres -> R.string.tec_journey_less_walking
+                option === fastest && option.arrival < recommended.arrival -> R.string.tec_journey_earliest_arrival
+                option === fewestRides && option.rides < recommended.rides -> R.string.tec_journey_fewer_transfers
+                option === leastWalking && option.walkingMetres < recommended.walkingMetres -> R.string.tec_journey_less_walking
+                option.rides > 1 && option.transferMargin >= recommended.transferMargin + 60 -> R.string.tec_journey_more_transfer_time
                 else -> 0
             }
             JourneyOptionCard(activity, option, recommended = index == 0, distinction = distinction) {
@@ -697,6 +784,7 @@ internal class TecSearchDialog(
         var request: Job? = null
         var lookup: PlaceLookup? = null
         var stopMatches: StopMatches? = null
+        var showAllSuggestions = false
         var shortcut: View? = null
         lateinit var input: EditText
         lateinit var suggestions: LinearLayout
@@ -705,6 +793,7 @@ internal class TecSearchDialog(
             request?.cancel()
             request = null
             lookup = null
+            showAllSuggestions = false
             selection = place
             text = value
             input.setText(value)
@@ -722,6 +811,8 @@ internal class TecSearchDialog(
     private data class PlaceLookup(val result: Result<List<TecPlaceResult>>? = null)
 
     private companion object {
+        const val INITIAL_SUGGESTION_COUNT = 4
+        val departureDay: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRANCE)
         val date: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM · HH:mm", Locale.FRANCE).withZone(tecZone)
         val marks = Regex("\\p{M}+")
         val spaces = Regex("\\s+")

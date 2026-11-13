@@ -19,10 +19,47 @@ class TecJourneyTest {
         val walk = requireNotNull(directWalkingJourney(from, to, Instant.EPOCH))
         val fast = trip("1", call(start, 2), call(interchange, 7))
         val slow = trip("2", call(start, 40), call(interchange, 55))
-        val transit = planJourneys(from, to, Instant.EPOCH, stops, listOf(fast, slow))
-        assertEquals(listOf(1, 0, 1), journeyOptions(transit, walk)?.map { it.rides })
+        val options = planJourneys(from, to, Instant.EPOCH, stops, listOf(fast, slow), walking = walk)
+        assertEquals(listOf(1, 0, 1), options.map { it.rides })
         assertEquals(0L, walk.departure)
-        assertEquals(listOf(walk), journeyOptions(null, walk))
+        assertEquals(listOf(walk), planJourneys(from, to, Instant.EPOCH, JourneyStops(emptyList()), emptyList(), walking = walk))
+    }
+
+    @Test fun preservesASlowerFeederWithLessWalkingToTheSameConnection() {
+        val nearby = stop("Autre arrêt de départ", 50.401)
+        val early = trip("1", call(nearby, 4), call(interchange, 12))
+        val lessWalking = trip("2", call(start, 5), call(interchange, 13))
+        val connection = trip("3", call(interchange, 20), call(end, 30))
+        val result = planJourneys(
+            JourneyPlace(start.name, start.point, start), JourneyPlace(end.name, end.point, end),
+            Instant.EPOCH, JourneyStops(listOf(start, nearby, interchange, end)),
+            listOf(early, lessWalking, connection),
+        ).first()
+        assertEquals(listOf("2", "3"), result.services.map { it.trip.line })
+        assertEquals(0, result.walkingMetres)
+    }
+
+    @Test fun recommendsADirectBusWhenTheFasterConnectionIsTight() {
+        val feeder = trip("1", call(start, 5), call(interchange, 15))
+        val tight = trip("2", call(interchange, 17), call(end, 25))
+        val direct = trip("3", call(start, 10), call(end, 29))
+        val results = plan(listOf(feeder, tight, direct))
+        assertEquals(listOf(29 * 60L, 25 * 60L), results.map { it.arrival })
+        assertEquals(0L, results[1].transferMargin)
+    }
+
+    @Test fun keepsAFeederWithMoreTransferMarginWhenItRequiresMoreWalking() {
+        val nearby = stop("Autre arrêt de départ", 50.401)
+        val early = trip("1", call(nearby, 4), call(interchange, 12))
+        val tight = trip("2", call(start, 5), call(interchange, 15))
+        val connection = trip("3", call(interchange, 17), call(end, 30))
+        val results = planJourneys(
+            JourneyPlace(start.name, start.point, start), JourneyPlace(end.name, end.point, end),
+            Instant.EPOCH, JourneyStops(listOf(start, nearby, interchange, end)),
+            listOf(early, tight, connection),
+        )
+        assertEquals(listOf(180L, 0L), results.map { it.transferMargin })
+        assertEquals(listOf("1", "2"), results.map { it.services.first().trip.line })
     }
 
     @Test fun comparesTheFastestConnectionWithASlowerDirectBus() {

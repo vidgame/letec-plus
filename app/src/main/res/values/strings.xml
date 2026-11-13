@@ -1,4 +1,6 @@
 <resources>
+    <string name="tec_service_alert">Perturbation TEC · %1$s</string>
+    <string name="tec_line_alerts">Perturbations</string>
     <string name="app_name">letec+</string>
     <string name="zoom_in">Zoom avant</string>
     <string name="zoom_out">Zoom arrière</string>
@@ -6,6 +8,7 @@
     <string name="destination_section">Destination</string>
     <string name="destination_selected">Repère sélectionné</string>
     <string name="clear_destination">Effacer la destination</string>
+    <string name="tec_journey_clear_origin">Effacer le départ</string>
     <string name="plan_to_destination">Itinéraire vers ce repère</string>
     <string name="map_loading">Chargement de la carte…</string>
     <string name="map_unavailable">Carte indisponible</string>
@@ -37,6 +40,12 @@
     <string name="tec_journey_pin">Repère sur la carte</string>
     <string name="tec_journey_swap">Inverser le départ et la destination</string>
     <string name="tec_journey_now">Départ maintenant</string>
+    <string name="tec_journey_now_short">Maintenant</string>
+    <string name="tec_journey_departure_time">Heure de départ</string>
+    <string name="tec_journey_today">Aujourd’hui</string>
+    <string name="tec_journey_tomorrow">Demain</string>
+    <string name="tec_journey_previous_day">Jour précédent</string>
+    <string name="tec_journey_next_day">Jour suivant</string>
     <string name="tec_journey_depart_at">Départ le %1$s</string>
     <string name="tec_journey_calculate">Trouver un itinéraire</string>
     <string name="tec_journey_choose_places">Sélectionnez un départ et une destination dans les suggestions.</string>
@@ -45,13 +54,16 @@
     <string name="tec_place_empty">Aucun lieu trouvé. Précisez le nom ou ajoutez la ville.</string>
     <string name="tec_place_unavailable">La recherche de lieux est indisponible. Les arrêts TEC téléchargés restent accessibles.</string>
     <string name="tec_place_attribution">Lieux via Photon · © OpenStreetMap</string>
+    <string name="tec_place_more">Afficher plus de suggestions</string>
     <string name="tec_journey_past">Choisissez une heure de départ à venir.</string>
     <string name="tec_journey_loading">Calcul des trajets possibles…</string>
     <string name="tec_journey_timeout">Le calcul prend trop de temps. Réessayez ou choisissez un autre départ.</string>
     <string name="tec_journey_schedule_missing">Les horaires disponibles ne couvrent pas ce départ. Essayez une autre date ou réessayez après la mise à jour des horaires.</string>
     <string name="tec_journey_no_route">Aucun itinéraire TEC dans les quatre heures suivant ce départ, avec deux correspondances au maximum.</string>
-    <string name="tec_journey_best">Arrivée la plus rapide</string>
+    <string name="tec_journey_best">Recommandé</string>
     <string name="tec_journey_less_walking">Moins de marche</string>
+    <string name="tec_journey_earliest_arrival">Arrivée la plus tôt</string>
+    <string name="tec_journey_more_transfer_time">Plus de marge aux correspondances</string>
     <string name="tec_journey_fewer_transfers">Moins de correspondances</string>
     <plurals name="tec_journey_options_count">
         <item quantity="one">%d itinéraire trouvé</item>
@@ -103,7 +115,7 @@
     <string name="tec_live_unavailable">Positions en direct indisponibles.</string>
     <string name="tec_live_stale">Le dernier relevé TEC est trop ancien.</string>
     <string name="tec_live_limited">Quota du direct atteint. Réessayez plus tard.</string>
-    <string name="tec_live_public_fallback">Mode public temporaire · quota abonné atteint</string>
+    <string name="tec_live_public_fallback">Flux TEC public via le serveur</string>
     <string name="tec_live_empty">Aucun véhicule TEC visible.</string>
     <plurals name="tec_live_count">
         <item quantity="one">%d véhicule TEC en direct</item>
@@ -115,6 +127,16 @@
         <item quantity="other">%d véhicules estimés d’après les horaires (icône avec horloge)</item>
     </plurals>
     <string name="tec_data_info">Informations TEC</string>
+    <string name="tec_settings">Paramètres</string>
+    <string name="tec_settings_alighting_alerts">Notifications de descente</string>
+    <string name="tec_settings_automatic_progress">Validation automatique des étapes</string>
+    <string name="tec_settings_journey">Suivi d’itinéraire</string>
+    <string name="tec_settings_alerts_detail">Reçois une alerte à l’approche de ton arrêt de descente.</string>
+    <string name="tec_settings_automatic_detail">Passe à l’étape suivante quand le GPS permet de confirmer ta progression.</string>
+    <string name="tec_settings_android">Réglages Android</string>
+    <string name="tec_settings_android_notifications">Réglages des notifications</string>
+    <string name="tec_settings_data">Données et horaires</string>
+    <string name="tec_settings_source">Source des données TEC</string>
     <string name="tec_data_refresh">Dernière actualisation du direct : %1$s</string>
     <string name="tec_data_live_date">Date du dernier relevé : %1$s</string>
     <string name="tec_data_schedule_date">Date des horaires : %1$s</string>

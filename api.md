@@ -1,25 +1,60 @@
-# API Belgian Mobility
+# Relais API Letec+
 
-Ce guide configure l’accès abonné aux positions et aux prévisions TEC pour une exécution locale de Letec+ dans Android Studio.
+Le serveur relaie les positions et les prévisions TEC de Belgian Mobility. Il partage le cache et le quota entre tous les téléphones. L’application embarque seulement l’adresse publique du relais. Le téléchargement des horaires GTFS, la carte et la recherche d’adresses restent directs.
 
-## 1. Créer le compte et récupérer une clé
+## Démarrer en local
 
-1. Ouvre le portail développeur et choisis **Sign up**. Si tu as déjà un compte, choisis **Sign in**. [Portail Belgian Mobility](https://api-management-opendata-production.developer.azure-api.net/)
-2. Dans **Profile**, crée un abonnement **Standard** ou ouvre ton abonnement actif. Copie sa clé primaire ou secondaire. [Instructions du portail](https://api-management-opendata-production.developer.azure-api.net/apis)
-
-## 2. Coller la clé et lancer Letec+
-
-Ouvre `%LOCALAPPDATA%\LetecPlus\api.local`. Colle ta clé seule sur une ligne ou après `BMC_API_KEY=` si le fichier contient déjà cette ligne. Enregistre le fichier et clique sur **Run ▶** dans Android Studio avec la variante `debug`.
-
-Sur un nouveau PC Windows, cette commande ouvre l’emplacement de la clé. Enregistre le fichier sous le nom exact `api.local`.
+Depuis la racine du projet, avec Python 3.11 ou plus récent, lance cette commande PowerShell.
 
 ```powershell
-New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\LetecPlus" | Out-Null
-notepad "$env:LOCALAPPDATA\LetecPlus\api.local"
+$relayPassword = Read-Host "Mot de passe admin (16 caractères minimum)" -AsSecureString
+$env:LETEC_ADMIN_PASSWORD = [System.Net.NetworkCredential]::new("", $relayPassword).Password
+python -m server.main
 ```
 
-Le fichier se trouve hors du dépôt. Git ignore aussi `api.local`, les APK et les AAB. La compilation `debug` locale embarque la clé, qui peut être extraite de l’APK. Réserve cet APK à ton usage personnel. Les builds `release` et GitHub Actions utilisent l’accès anonyme. [Sécurité des clés API Android](https://developer.android.com/privacy-and-security/security-tips#api-key-management)
+Ouvre [le tableau de bord local](http://127.0.0.1:8080/admin) et connecte-toi avec l’utilisateur `admin` et le mot de passe choisi. Tu peux y saisir une clé primaire ou secondaire d’abonnement Belgian Mobility. Sans clé, le relais utilise le flux public. [Portail développeur Belgian Mobility](https://api-management-opendata-production.developer.azure-api.net/)
 
-Après compilation, **Bus et métro** utilise la clé pour les positions et les prévisions. Letec+ l’envoie dans l’en-tête `bmc-partner-key` demandé par Belgian Mobility. Consulte **Reports** dans ton portail pour vérifier le quota utilisé. Pour revenir au mode anonyme, vide le fichier et recompile. [Documentation du flux de positions TEC](https://api-management-opendata-production.developer.azure-api.net/api-details#api=_api_gtfs_feed_tec_rt_vehicle-position&operation=api-gtfs-feed-tec-rt-vehicle-position)
+Tu peux aussi fournir la première clé dans la variable d’environnement `BMC_API_KEY`. Dès qu’un réglage est enregistré, le fichier de configuration devient la source de la clé, y compris si tu la supprimes dans le tableau de bord.
 
-Lorsque Belgian Mobility signale que le quota abonné est épuisé et indique un délai de réinitialisation, Letec+ passe temporairement au flux public. Dans ce mode, chaque flux est interrogé au plus une fois par minute, avec un maximum partagé de 80 appels anonymes par installation sur 24 heures glissantes. L’accès abonné reprend automatiquement après le délai indiqué par Belgian Mobility.
+## Gérer les appels et la clé
+
+Sur `/admin`, règle l’intervalle minimal entre deux appels, le plafond par minute et la durée du cache. L’intervalle et le plafond sont communs aux deux flux. Le cache est propre à chaque flux. Tu peux couper les appels, remplacer la clé ou repasser en accès public depuis la même page. Les compteurs indiquent les appels fournisseur, les réponses du cache, les appels limités et les erreurs fournisseur.
+
+Par défaut, le cache dure 30 secondes, l’intervalle minimal est de 5 secondes et le plafond est de 4 appels par minute glissante. L’accès public est limité à 80 appels par instance sur 24 heures glissantes. Si le fournisseur signale un quota abonné épuisé, le relais utilise temporairement l’accès public. Le cache, les compteurs et les fenêtres de quota repartent à zéro au redémarrage. Les réglages et la clé sont conservés sur disque.
+
+La durée du cache agit sur les appels du serveur vers Belgian Mobility. Le téléphone garde sa cadence de consultation et respecte les délais de reprise annoncés par le relais. Un cache long économise des appels et retarde les nouvelles positions. L’application ignore les positions de plus de 90 secondes.
+
+## Déployer sur l’hébergeur de ton choix
+
+Le relais Cloudflare utilise le fichier `server/cloudflare/wrangler.toml` et un Durable Object SQLite pour conserver les réglages et les quotas. Depuis la racine du projet, lance `npx wrangler deploy --config server/cloudflare/wrangler.toml` avec un compte Cloudflare authentifié. Configure le mot de passe via `npx wrangler secret put LETEC_ADMIN_PASSWORD --config server/cloudflare/wrangler.toml`, puis ajoute la clé Belgian Mobility depuis `/admin`. Le cache des flux et les compteurs d’affichage repartent à zéro quand Cloudflare redémarre le Durable Object.
+
+Le relais se lance comme service Python ou comme conteneur. Pour utiliser Docker, prends la racine du dépôt comme contexte et indique `server/Dockerfile` comme fichier de construction.
+
+```sh
+docker build -f server/Dockerfile -t letec-relay .
+```
+
+- Configure `LETEC_ADMIN_PASSWORD` comme secret de l’hébergeur, avec un mot de passe long et unique. Sers l’API et l’administration en HTTPS via le proxy de l’hébergeur. Le serveur Python écoute en HTTP derrière ce proxy.
+- En mode Python, définis `HOST=0.0.0.0` et utilise le `PORT` de l’hébergeur, ou 8080. La commande de démarrage est `python -m server.main`. La route `/healthz` sert de contrôle de disponibilité.
+- Garde une seule instance pour partager les quotas et le cache. Monte un volume persistant accessible en écriture. En Docker, monte-le sous `/app/data` et donne l’accès à l’UID 10001. En mode Python, pointe `LETEC_CONFIG_PATH` vers un fichier sur le volume. Ce fichier privé contient la clé. Sans volume persistant, les modifications depuis `/admin` peuvent disparaître lors d’un redéploiement.
+- Vérifie que l’offre gratuite retenue fournit le stockage persistant et autorise les requêtes HTTPS sortantes. Une offre qui met le service en veille peut retarder le premier accès.
+
+## Connecter Android
+
+Ajoute l’URL HTTPS publique à `gradle.properties`, ou fournis la propriété Gradle `-PLETEC_API_BASE_URL=https://ton-relais.example`. La variable d’environnement `LETEC_API_BASE_URL` est aussi acceptée. Reconstruis puis installe le nouvel APK.
+
+```properties
+LETEC_API_BASE_URL=https://ton-relais.example
+```
+
+Pour les APK de GitHub Actions, renseigne la variable de dépôt `LETEC_API_BASE_URL` avec la même URL publique.
+
+Sans URL configurée, Android utilise directement le flux anonyme. Une rotation de clé sur le serveur prend effet sans reconstruire l’application. Si une clé a déjà été embarquée dans un ancien APK, révoque-la dans le portail Belgian Mobility et installe sa remplaçante sur le serveur.
+
+## Vérifier le relais
+
+```sh
+python -m unittest server.test_server
+```
+
+Les routes publiques sont `GET /v1/tec/vehicle-position` et `GET /v1/tec/trip-update`. Elles répondent en Protobuf et acceptent `If-None-Match`. Les limites renvoient un en-tête `Retry-After`.

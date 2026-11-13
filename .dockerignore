@@ -1,0 +1,5 @@
+**
+!server/
+!server/__init__.py
+!server/admin.py
+!server/main.py
