@@ -20,7 +20,8 @@ import kotlinx.coroutines.flow.asStateFlow
 private const val TRIP_CACHE_VERSION = 2
 private const val JOURNEY_CACHE_VERSION = 4
 private const val TRIP_TIME_BOUNDS_VERSION = 5
-private const val SCHEDULE_CACHE_VERSION = TRIP_TIME_BOUNDS_VERSION
+private const val TRIP_DIRECTION_VERSION = 6
+private const val SCHEDULE_CACHE_VERSION = TRIP_DIRECTION_VERSION
 private const val NO_PICKUP = 1
 private const val NO_DROP_OFF = 2
 
@@ -36,6 +37,7 @@ internal data class TecLineCourse(
     val destination: String,
     val departure: Instant,
     val arrival: Instant,
+    val directionId: Int? = null,
 )
 
 internal data class TecLineDay(val firstDay: LocalDate, val lastDay: LocalDate, val courses: List<TecLineCourse>)
@@ -512,7 +514,8 @@ internal class TecSchedule(context: Context) {
         var key: TecTripKey? = null
         var route = ""
         var mode = TecMode.OTHER
-        var direction = ""
+        var headsign = ""
+        var directionId: Int? = null
         var first: CourseStop? = null
         var last: CourseStop? = null
 
@@ -523,12 +526,14 @@ internal class TecSchedule(context: Context) {
             val departure = gtfsInstant(currentKey.day, start.departure.takeIf { it >= 0 } ?: start.arrival)
             val arrival = gtfsInstant(currentKey.day, end.arrival.takeIf { it >= 0 } ?: end.departure)
             if (departure >= from && departure < until && arrival >= departure) {
-                endpoints += LineCourseEndpoints(currentKey, route, mode, direction, start.number, end.number, departure, arrival)
+                endpoints += LineCourseEndpoints(currentKey, route, mode, headsign, directionId,
+                    start.number, end.number, departure, arrival)
             }
         }
 
+        val directionColumn = if (db.version >= TRIP_DIRECTION_VERSION) "t.direction_id" else "NULL"
         db.rawQuery(
-            """SELECT d.day, t.id, r.id, r.bus, t.headsign, s.data
+            """SELECT d.day, t.id, r.id, r.bus, t.headsign, s.data, $directionColumn
                 FROM routes r JOIN trips t ON t.route = r.id
                 JOIN service_days d ON d.service = t.service
                 JOIN trip_stops s ON s.trip = t.number
@@ -544,7 +549,8 @@ internal class TecSchedule(context: Context) {
                     key = next
                     route = cursor.getString(2)
                     mode = TecMode.fromCache(cursor.getLong(3))
-                    direction = cursor.getString(4)
+                    headsign = cursor.getString(4)
+                    directionId = if (cursor.isNull(6)) null else cursor.getInt(6)
                     first = null
                     last = null
                 }
@@ -564,13 +570,13 @@ internal class TecSchedule(context: Context) {
         val stopNames = readStops(db, endpoints.flatMap { listOf(it.firstStop, it.lastStop) }.toSet())
         val courses = endpoints.sortedBy { it.departure }.map {
             TecLineCourse(it.key, it.route, line, it.mode, stopNames[it.firstStop]?.name.orEmpty(),
-                it.direction.ifBlank { stopNames[it.lastStop]?.name.orEmpty() }, it.departure, it.arrival)
+                it.headsign.ifBlank { stopNames[it.lastStop]?.name.orEmpty() }, it.departure, it.arrival, it.directionId)
         }
         TecLineDay(firstDay, lastDay, courses)
     }
 
     private data class LineCourseEndpoints(
-        val key: TecTripKey, val route: String, val mode: TecMode, val direction: String,
+        val key: TecTripKey, val route: String, val mode: TecMode, val headsign: String, val directionId: Int?,
         val firstStop: Int, val lastStop: Int, val departure: Instant, val arrival: Instant,
     )
 
@@ -645,7 +651,10 @@ private fun importSchedule(archive: File, target: File, published: LocalDate) {
                 db.execSQL("CREATE TABLE feed (published INTEGER, first_day INTEGER, last_day INTEGER)")
                 db.execSQL("CREATE TABLE routes (id TEXT PRIMARY KEY, label TEXT, bus INTEGER) WITHOUT ROWID")
                 db.execSQL("CREATE TABLE stops (number INTEGER PRIMARY KEY, id TEXT UNIQUE, name TEXT, lat REAL, lon REAL)")
-                db.execSQL("CREATE TABLE trips (number INTEGER PRIMARY KEY, route TEXT, service TEXT, headsign TEXT, id TEXT UNIQUE, shape TEXT)")
+                db.execSQL(
+                    """CREATE TABLE trips (number INTEGER PRIMARY KEY, route TEXT, service TEXT,
+                        headsign TEXT, id TEXT UNIQUE, shape TEXT, direction_id INTEGER CHECK(direction_id IN (0, 1)))"""
+                )
                 db.execSQL("CREATE TABLE trip_stops (trip INTEGER, part INTEGER, data BLOB, PRIMARY KEY (trip, part)) WITHOUT ROWID")
                 db.execSQL(
                     """CREATE TABLE trip_time_bounds (
@@ -703,7 +712,7 @@ private fun importSchedule(archive: File, target: File, published: LocalDate) {
                 }
                 val trips = mutableMapOf<String, Long>()
                 val shapes = mutableSetOf<String>()
-                db.compileStatement("INSERT INTO trips VALUES (?, ?, ?, ?, ?, ?)").use { insert ->
+                db.compileStatement("INSERT INTO trips VALUES (?, ?, ?, ?, ?, ?, ?)").use { insert ->
                     zip.rows("trips.txt") { row ->
                         val route = row["route_id"]
                         val service = row["service_id"]
@@ -720,6 +729,11 @@ private fun importSchedule(archive: File, target: File, published: LocalDate) {
                         insert.bindString(4, row["trip_headsign"].ifBlank { longName })
                         insert.bindString(5, id)
                         insert.bindString(6, shape)
+                        when (row["direction_id"].trim()) {
+                            "0" -> insert.bindLong(7, 0)
+                            "1" -> insert.bindLong(7, 1)
+                            else -> insert.bindNull(7)
+                        }
                         insert.execute()
                     }
                 }

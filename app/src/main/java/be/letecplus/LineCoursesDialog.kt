@@ -1,6 +1,7 @@
 package be.letecplus
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.Dialog
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -8,6 +9,7 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -26,6 +28,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import be.letecplus.tec.TecLineCourse
 import be.letecplus.tec.TecLineDay
+import be.letecplus.tec.normalizeTecSearch
 import be.letecplus.tec.tecZone
 import java.time.Instant
 import java.time.LocalDate
@@ -48,6 +51,10 @@ internal class LineCoursesDialog(
     private val select: (TecLineCourse) -> Unit,
     showLine: () -> Unit,
     closed: () -> Unit,
+    initialDirectionKey: String? = null,
+    private val directionChanged: (String?) -> Unit = {},
+    initialFavorite: Boolean = false,
+    toggleFavorite: (() -> Boolean)? = null,
 ) : Dialog(activity, R.style.AppTheme) {
     private val scope = MainScope()
     private var loading: Job? = null
@@ -60,6 +67,13 @@ internal class LineCoursesDialog(
     private val muted = activity.getColor(R.color.explorer_muted)
     private val rule = activity.getColor(R.color.explorer_line)
     private val white = Color.WHITE
+    private val paleBlue = activity.getColor(R.color.explorer_lime)
+    private val surface = activity.getColor(R.color.explorer_background)
+    private var directionKey = initialDirectionKey
+    private var availableDirections = emptyList<Direction>()
+    private val directionLabels = mutableMapOf<String, String>()
+    private var dayCourses = emptyList<DirectedCourse>()
+    private var directionsLoading = true
     private val date = text(17, ink, true).apply {
         gravity = Gravity.CENTER
         ViewCompat.setAccessibilityHeading(this, true)
@@ -67,6 +81,43 @@ internal class LineCoursesDialog(
     }
     private val previous = arrow(R.string.line_courses_previous) { showDay(day.minusDays(1)) }
     private val next = arrow(R.string.line_courses_next, reverse = true) { showDay(day.plusDays(1)) }
+    private val allDirections = directionButton { chooseDirection(null) }.apply {
+        setText(R.string.line_courses_direction_all)
+        maxLines = 2
+    }
+    private val firstDirection = directionButton { directionChoices().getOrNull(0)?.let { chooseDirection(it.key) } }
+    private val secondDirection = directionButton { directionChoices().getOrNull(1)?.let { chooseDirection(it.key) } }
+    private val directionPicker = directionButton(::showDirectionPicker).apply {
+        setText(R.string.line_courses_direction_change)
+        setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_journey_swap, 0, 0, 0)
+        compoundDrawablePadding = dp(8)
+    }
+    private val pickedDirection = text(15, ink, true).apply {
+        gravity = Gravity.CENTER
+        setPadding(dp(10), dp(4), dp(10), dp(6))
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    }
+    private val directionOptions = LinearLayout(activity).apply {
+        addView(firstDirection, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+        addView(secondDirection, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = dp(8) })
+    }
+    private val directionsCard = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(12), dp(4), dp(12), dp(10))
+        background = rounded(surface, 14)
+        isVisible = false
+        addView(LinearLayout(activity).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(text(14, ink, true).apply {
+                setText(R.string.line_courses_direction_heading)
+                ViewCompat.setAccessibilityHeading(this, true)
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(allDirections, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        })
+        addView(directionOptions, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        addView(pickedDirection, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        addView(directionPicker, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+    }
     private val status = text(14, muted).apply {
         setPadding(dp(16), dp(12), dp(16), dp(12))
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -123,6 +174,14 @@ internal class LineCoursesDialog(
                     setText(activity.getString(R.string.tec_line_filter, line))
                     ViewCompat.setAccessibilityHeading(this, true)
                 }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
+                toggleFavorite?.let { toggle ->
+                    addView(ImageButton(activity).apply {
+                        background = ripple()
+                        scaleType = android.widget.ImageView.ScaleType.CENTER
+                        showFavorite(initialFavorite)
+                        setOnClickListener { showFavorite(toggle()) }
+                    }, LinearLayout.LayoutParams(dp(48), dp(48)))
+                }
                 addView(Button(activity).apply {
                     setText(R.string.line_courses_map)
                     setTextColor(primary)
@@ -145,6 +204,9 @@ internal class LineCoursesDialog(
                 addView(previous, LinearLayout.LayoutParams(dp(48), dp(48)))
                 addView(date, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                 addView(next, LinearLayout.LayoutParams(dp(48), dp(48)))
+            })
+            addView(directionsCard, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                setMargins(dp(16), dp(4), dp(16), dp(8))
             })
             addView(alertsButton, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
                 setMargins(dp(16), dp(8), dp(16), dp(12))
@@ -170,6 +232,14 @@ internal class LineCoursesDialog(
             closed()
         }
         showDay(initialDay)
+    }
+
+    private fun ImageButton.showFavorite(favorite: Boolean) {
+        setImageResource(if (favorite) R.drawable.ic_tec_favorite_filled else R.drawable.ic_tec_favorite)
+        setColorFilter(if (favorite) primary else ink)
+        contentDescription = activity.getString(if (favorite) R.string.tec_favorite_line_remove else R.string.tec_favorite_line_add)
+        tooltipText = contentDescription
+        isSelected = favorite
     }
 
     private fun showAlerts() {
@@ -281,6 +351,8 @@ internal class LineCoursesDialog(
         updateArrows()
         status.setText(R.string.line_courses_loading)
         list.isVisible = false
+        directionsLoading = true
+        bindDirections()
         loading = scope.launch {
             launch {
                 alertMessages = loadAlerts(target).orEmpty()
@@ -288,6 +360,9 @@ internal class LineCoursesDialog(
             }
             val data = load(target)
             if (data == null) {
+                availableDirections = emptyList()
+                dayCourses = emptyList()
+                directionsCard.isVisible = false
                 status.setText(R.string.tec_schedule_unavailable)
                 return@launch
             }
@@ -299,17 +374,155 @@ internal class LineCoursesDialog(
                 return@launch
             }
             updateArrows()
-            courses = data.courses
-            adapter.notifyDataSetChanged()
-            list.isVisible = courses.isNotEmpty()
-            status.text = if (courses.isEmpty()) activity.getString(R.string.line_courses_empty)
-                else activity.resources.getQuantityString(R.plurals.line_courses_count, courses.size, courses.size)
-            val now = Instant.now()
-            val scrollTo = if (target == now.atZone(tecZone).toLocalDate()) {
-                courses.indexOfFirst { it.departure >= now }.let { if (it < 0) courses.lastIndex else it }
-            } else 0
-            if (courses.isNotEmpty()) list.setSelection(scrollTo.coerceAtLeast(0))
+            indexDirections(data.courses)
+            directionsLoading = false
+            bindDirections()
+            showCourses()
         }
+    }
+
+    private fun indexDirections(courses: List<TecLineCourse>) {
+        val terminals = courses.map { normalizeTecSearch(it.destination) }
+        val known = mutableMapOf<String, MutableSet<Int>>()
+        courses.forEachIndexed { index, course ->
+            val terminal = terminals[index]
+            val id = course.directionId
+            if (terminal.isNotEmpty() && id != null) known.getOrPut(terminal) { mutableSetOf() }.add(id)
+        }
+        dayCourses = courses.mapIndexed { index, course ->
+            val terminal = terminals[index]
+            val id = course.directionId ?: known[terminal]?.singleOrNull()
+            val key = when {
+                id != null -> "gtfs:$id"
+                terminal.isNotEmpty() -> "terminal:$terminal"
+                else -> UNKNOWN_DIRECTION
+            }
+            DirectedCourse(course, key)
+        }
+
+        val selectedTerminal = directionKey?.takeIf { it.startsWith("terminal:") }?.removePrefix("terminal:")
+        val importedId = selectedTerminal?.let { known[it]?.singleOrNull() }
+        if (importedId != null) {
+            directionKey = "gtfs:$importedId"
+            directionChanged(directionKey)
+        }
+
+        val groups = dayCourses.groupBy(DirectedCourse::direction)
+        val destinationCounts = groups.mapValues { (_, entries) ->
+            entries.map { it.course.destination.trim() }.filter(String::isNotEmpty).groupBy(::normalizeTecSearch)
+                .values.sortedByDescending { it.size }
+        }
+        val shared = destinationCounts.values.flatMap { groupsByName -> groupsByName.map { normalizeTecSearch(it.first()) } }
+            .groupingBy { it }.eachCount()
+        availableDirections = destinationCounts.map { (key, names) ->
+            val unique = names.firstOrNull { shared[normalizeTecSearch(it.first())] == 1 }?.firstOrNull()
+            val name = unique ?: names.firstOrNull()?.firstOrNull()
+            val id = key.removePrefix("gtfs:").toIntOrNull()
+            val label = when {
+                name != null && (unique != null || id == null) -> activity.getString(R.string.line_courses_direction_to, name)
+                name != null && id != null -> activity.getString(R.string.line_courses_direction_to_number, name, id + 1)
+                id != null -> activity.getString(R.string.line_courses_direction_number, id + 1)
+                else -> activity.getString(R.string.line_courses_direction_unknown)
+            }
+            Direction(key, label)
+        }.sortedWith(compareBy<Direction> { it.key == UNKNOWN_DIRECTION }.thenBy { it.key })
+        availableDirections.forEach { directionLabels[it.key] = it.label }
+    }
+
+    private fun directionChoices(): List<Direction> {
+        val key = directionKey ?: return availableDirections
+        if (availableDirections.any { it.key == key }) return availableDirections
+        val label = directionLabels[key] ?: when {
+            key.startsWith("terminal:") -> activity.getString(R.string.line_courses_direction_to,
+                key.removePrefix("terminal:").replaceFirstChar { it.titlecase(Locale.FRANCE) })
+            key == UNKNOWN_DIRECTION -> activity.getString(R.string.line_courses_direction_unknown)
+            else -> activity.getString(R.string.line_courses_direction_selected)
+        }
+        return availableDirections + Direction(key, label)
+    }
+
+    private fun bindDirections() {
+        val choices = directionChoices()
+        directionsCard.isVisible = choices.isNotEmpty()
+        if (choices.isEmpty()) return
+        allDirections.updateDirectionButton(directionKey == null)
+        allDirections.isEnabled = !directionsLoading
+        val showPicker = choices.size > 2
+        directionOptions.isVisible = !showPicker
+        directionPicker.isVisible = showPicker
+        pickedDirection.isVisible = showPicker && directionKey != null
+        if (showPicker) {
+            directionPicker.isEnabled = !directionsLoading
+            pickedDirection.text = choices.firstOrNull { it.key == directionKey }?.label
+        } else {
+            firstDirection.bindDirection(choices.first())
+            secondDirection.isVisible = choices.size == 2
+            choices.getOrNull(1)?.let { secondDirection.bindDirection(it) }
+        }
+    }
+
+    private fun showDirectionPicker() {
+        val choices = directionChoices()
+        AlertDialog.Builder(activity)
+            .setTitle(R.string.line_courses_direction_heading)
+            .setSingleChoiceItems(choices.map { it.label }.toTypedArray(), choices.indexOfFirst { it.key == directionKey }) { dialog, index ->
+                chooseDirection(choices[index].key)
+                dialog.dismiss()
+            }
+            .setNegativeButton(R.string.tec_close, null)
+            .show()
+    }
+
+    private fun chooseDirection(key: String?) {
+        if (directionKey == key || directionsLoading) return
+        directionKey = key
+        directionChanged(key)
+        bindDirections()
+        showCourses()
+    }
+
+    private fun showCourses() {
+        val selected = directionKey
+        courses = dayCourses.filter { selected == null || it.direction == selected }.map(DirectedCourse::course)
+        adapter.notifyDataSetChanged()
+        list.isVisible = courses.isNotEmpty()
+        status.text = if (courses.isEmpty()) activity.getString(
+            if (selected == null) R.string.line_courses_empty else R.string.line_courses_direction_empty,
+        ) else activity.resources.getQuantityString(R.plurals.line_courses_count, courses.size, courses.size)
+        if (courses.isEmpty()) return
+        val now = Instant.now()
+        val scrollTo = if (day == now.atZone(tecZone).toLocalDate()) {
+            courses.indexOfFirst { it.departure >= now }.let { if (it < 0) courses.lastIndex else it }
+        } else 0
+        list.setSelection(scrollTo)
+    }
+
+    private fun Button.bindDirection(direction: Direction) {
+        text = direction.label
+        tooltipText = direction.label
+        isEnabled = !directionsLoading
+        updateDirectionButton(direction.key == directionKey)
+    }
+
+    private fun Button.updateDirectionButton(selected: Boolean) {
+        isSelected = selected
+        setTextColor(if (selected) primary else ink)
+        background = RippleDrawable(ColorStateList.valueOf(0x20214FE2), rounded(if (selected) paleBlue else white, 10), null)
+    }
+
+    private fun directionButton(action: () -> Unit) = Button(activity).apply {
+        isAllCaps = false
+        minWidth = 0
+        minHeight = dp(48)
+        maxLines = 3
+        ellipsize = TextUtils.TruncateAt.END
+        textSize = 14f
+        setTypeface(typeface, Typeface.BOLD)
+        setPaddingRelative(dp(10), dp(6), dp(10), dp(6))
+        backgroundTintList = null
+        stateListAnimator = null
+        updateDirectionButton(selected = false)
+        setOnClickListener { action() }
     }
 
     private fun updateArrows() {
@@ -363,14 +576,18 @@ internal class LineCoursesDialog(
         fun bind(course: TecLineCourse) {
             hours.text = activity.getString(R.string.tec_journey_time_range,
                 lineCourseTime(activity, course.departure, day), lineCourseTime(activity, course.arrival, day))
-            destination.text = course.destination
+            destination.text = activity.getString(R.string.line_courses_direction_to, course.destination)
             destination.isVisible = course.destination.isNotBlank()
             origin.text = activity.getString(R.string.line_courses_origin, course.origin)
             origin.isVisible = course.origin.isNotBlank()
         }
     }
 
+    private data class DirectedCourse(val course: TecLineCourse, val direction: String)
+    private data class Direction(val key: String, val label: String)
+
     private companion object {
+        const val UNKNOWN_DIRECTION = "unknown"
         val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.FRANCE)
     }
 }

@@ -109,6 +109,7 @@ class MainActivity : ComponentActivity() {
             onTecToggle = { tec.toggle() },
             onTecLineSearch = { openTecSearch(journey = false) },
             onTecSource = { tec.openSource() },
+            onFavorites = { tec.showFavorites() },
             onSettings = ::showSettings,
             onTripClose = { tec.closeTripOrShowCourses() },
             onTripFit = {
@@ -116,6 +117,7 @@ class MainActivity : ComponentActivity() {
                 tec.fitTrip()
             },
             onTripStop = { tec.focusStop(it) },
+            onTripFavorite = { tec.toggleBusFavorite() },
             onJourneyOptions = { tec.closeJourneyMap() },
             onJourneyClose = { tec.closeJourneyMap(returnToOptions = false) },
             onJourneyFollow = { tec.toggleJourneyFollow() },
@@ -125,6 +127,7 @@ class MainActivity : ComponentActivity() {
         tec = TecMap(
             this, screen, savedInstanceState?.getBoolean("tec_live") == true, savedInstanceState?.getString("tec_line"),
             savedInstanceState?.getString("tec_route_id"),
+            savedInstanceState?.getString("tec_line_direction"),
             reloadMap = ::loadStyle,
             onJourneyMapChanged = ::renderDestination,
             onFollowLocation = { requestPermission ->
@@ -359,6 +362,7 @@ class MainActivity : ComponentActivity() {
         outState.putBoolean("tec_live", tec.enabled)
         outState.putString("tec_line", tec.lineFilter)
         outState.putString("tec_route_id", tec.routeFilter)
+        outState.putString("tec_line_direction", tec.lineCourseDirection)
         destination?.let { outState.putDouble("destination_lat", it.latitude); outState.putDouble("destination_lon", it.longitude) }
     }
 }

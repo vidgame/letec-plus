@@ -77,6 +77,8 @@ internal class TecSearchDialog(
     private val load: suspend () -> TecSearchCatalog?,
     private val plan: suspend (JourneyPlace, JourneyPlace, Instant, (Boolean) -> Unit) -> List<TecJourney>?,
     private val selectLine: (TecSearchLine?) -> Unit,
+    private val isLineFavorite: (String) -> Boolean,
+    private val toggleLineFavorite: (TecSearchLine) -> Boolean,
     private val showJourneyMap: (TecJourney) -> Unit,
     private val positions: () -> Map<TecTripKey, TecVehicle>,
     onClosed: () -> Unit,
@@ -249,7 +251,12 @@ internal class TecSearchDialog(
         matches.take(visibleLineCount).forEach { (line, directions) ->
             val type = activity.getString(if (line.mode == TecMode.METRO) R.string.tec_search_metro else R.string.tec_search_bus)
             list.addView(divider())
-            list.addView(lineChoice(line.label, type, directions.joinToString(" · ")) { chooseLine(line) })
+            list.addView(LinearLayout(activity).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(lineChoice(line.label, type, directions.joinToString(" · ")) { chooseLine(line) },
+                    LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                addView(lineFavoriteButton(line), LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(6) })
+            })
         }
         if (matches.size > visibleLineCount) {
             list.addView(button(R.string.tec_search_more_lines) {
@@ -263,6 +270,23 @@ internal class TecSearchDialog(
         hideKeyboard()
         selectLine(line)
         dismiss()
+    }
+
+    private fun lineFavoriteButton(line: TecSearchLine): ImageButton {
+        val favorite = iconButton(R.drawable.ic_tec_favorite, R.string.tec_favorite_line_add, Color.TRANSPARENT) {}
+        fun update(saved: Boolean) {
+            val description = if (saved) R.string.tec_favorite_line_remove else R.string.tec_favorite_line_add
+            favorite.contentDescription = activity.getString(R.string.tec_favorite_line_action,
+                activity.getString(description), line.label)
+            favorite.isSelected = saved
+            favorite.setImageDrawable(tintedIcon(
+                if (saved) R.drawable.ic_tec_favorite_filled else R.drawable.ic_tec_favorite,
+                if (saved) primary else muted, 22,
+            ))
+        }
+        update(isLineFavorite(line.routeId))
+        favorite.setOnClickListener { update(toggleLineFavorite(line)) }
+        return favorite
     }
 
     private fun showJourneyForm() {

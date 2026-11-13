@@ -6,6 +6,15 @@
     <string name="line_courses_next">Jour suivant</string>
     <string name="line_courses_loading">Chargement des courses…</string>
     <string name="line_courses_empty">Aucune course pour cette ligne ce jour-là.</string>
+    <string name="line_courses_direction_heading">Sens de circulation</string>
+    <string name="line_courses_direction_all">Tous les sens</string>
+    <string name="line_courses_direction_to">Vers %1$s</string>
+    <string name="line_courses_direction_to_number">Vers %1$s (sens %2$d)</string>
+    <string name="line_courses_direction_number">Sens %1$d</string>
+    <string name="line_courses_direction_unknown">Sens non précisé</string>
+    <string name="line_courses_direction_selected">Sens sélectionné</string>
+    <string name="line_courses_direction_change">Changer de sens</string>
+    <string name="line_courses_direction_empty">Aucune course dans ce sens ce jour-là.</string>
     <string name="line_courses_origin">Départ de %1$s</string>
     <string name="line_courses_day_offset">%1$s (%2$+d j)</string>
     <string name="line_course_scheduled">Horaires prévus</string>
