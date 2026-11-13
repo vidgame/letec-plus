@@ -67,6 +67,17 @@ internal data class TecTripKey(val id: String, val day: LocalDate)
 internal data class TecSnapshot(val published: Instant, val vehicles: List<TecVehicle>) {
     fun isFresh(now: Instant) = tecFresh(published, now)
 
+    fun freshVehicleForTrip(key: TecTripKey, now: Instant): TecVehicle? {
+        if (!isFresh(now)) return null
+        var latest: TecVehicle? = null
+        for (vehicle in vehicles) {
+            if (vehicle.trip == key && !vehicle.estimatedFromSchedule && tecFresh(vehicle.observed, now) &&
+                latest?.observed?.isAfter(vehicle.observed) != true
+            ) latest = vehicle
+        }
+        return latest
+    }
+
     fun freshVehiclesByTrip(now: Instant): Map<TecTripKey, TecVehicle> {
         if (!isFresh(now)) return emptyMap()
         return buildMap {

@@ -54,6 +54,25 @@ class TecDataTest {
         assertFalse(snapshot.isFresh(now.plusSeconds(91)))
     }
 
+    @Test fun tripLookupKeepsTheLatestFreshLivePositionForTheRequestedServiceDay() {
+        val now = Instant.parse("2026-11-08T13:00:00Z")
+        val key = TecTripKey("trip", LocalDate.of(2026, 11, 8))
+        val base = TecVehicle("old", "route", TecPoint(50.46, 4.86), now.minusSeconds(20), key, null)
+        val winner = base.copy(id = "winner", observed = now.minusSeconds(5))
+        val snapshot = TecSnapshot(now, listOf(
+            base,
+            winner.copy(id = "same-time"),
+            winner,
+            base.copy(id = "tomorrow", trip = key.copy(day = key.day.plusDays(1)), observed = now),
+            base.copy(id = "estimated", observed = now, estimatedFromSchedule = true),
+            base.copy(id = "future", observed = now.plusSeconds(31)),
+        ))
+        assertEquals(winner, snapshot.freshVehicleForTrip(key, now))
+        assertEquals(snapshot.freshVehiclesByTrip(now)[key], snapshot.freshVehicleForTrip(key, now))
+        assertEquals("future", snapshot.freshVehicleForTrip(key, now.plusSeconds(1))?.id)
+        assertNull(snapshot.freshVehicleForTrip(key, now.plusSeconds(91)))
+    }
+
     private fun vehicle(id: String, latitude: Float, longitude: Float, observed: Instant): FeedEntity =
         FeedEntity.newBuilder().setId(id).setVehicle(
             VehiclePosition.newBuilder().setTimestamp(observed.epochSecond)

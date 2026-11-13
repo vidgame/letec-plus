@@ -5,9 +5,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-val apiBaseUrl = providers.gradleProperty("LETEC_API_BASE_URL")
-    .orElse(providers.environmentVariable("LETEC_API_BASE_URL"))
-    .getOrElse("").trim()
+val apiBaseUrlProperty = "LETEC_API_BASE_URL"
+val apiBaseUrl = (gradle.startParameter.projectProperties[apiBaseUrlProperty]
+    ?: providers.environmentVariable(apiBaseUrlProperty).orNull?.takeIf { it.isNotBlank() }
+    ?: providers.gradleProperty(apiBaseUrlProperty).getOrElse("")).trim()
 val normalizedApiBaseUrl = if (apiBaseUrl.isEmpty()) "" else {
     val uri = runCatching { URI(apiBaseUrl) }.getOrNull()
     require(uri != null && uri.scheme.equals("https", ignoreCase = true) && uri.host != null &&
