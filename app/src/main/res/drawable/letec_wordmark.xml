@@ -2,26 +2,26 @@
     android:width="114dp" android:height="20dp"
     android:viewportWidth="1452" android:viewportHeight="253">
     <group android:translateX="-24" android:translateY="247">
-        <path android:fillColor="@color/explorer_background"
+        <path android:fillColor="@color/explorer_text"
             android:pathData="M25.9375,-241.171875 H103.40625 V-61.6875 H227.140625 V0 H25.9375 Z" />
         <group android:translateX="233.799398">
-            <path android:fillColor="@color/explorer_background"
+            <path android:fillColor="@color/explorer_text"
                 android:pathData="M25.9375,-241.171875 H234.5 V-183.328125 H103.40625 V-150.03125 H215.578125 V-94.640625 H103.40625 V-57.84375 H236.953125 V0 H25.9375 Z" />
         </group>
         <group android:translateX="486.87755">
-            <path android:fillColor="@color/explorer_background"
+            <path android:fillColor="@color/explorer_text"
                 android:pathData="M164.75,-179.46875 V0 H87.28125 V-179.46875 H8.0625 V-241.171875 H243.625 V-179.46875 Z" />
         </group>
         <group android:translateX="739.955679">
-            <path android:fillColor="@color/explorer_background"
+            <path android:fillColor="@color/explorer_text"
                 android:pathData="M25.9375,-241.171875 H234.5 V-183.328125 H103.40625 V-150.03125 H215.578125 V-94.640625 H103.40625 V-57.84375 H236.953125 V0 H25.9375 Z" />
         </group>
         <group android:translateX="993.033807">
-            <path android:fillColor="@color/explorer_background"
+            <path android:fillColor="@color/explorer_text"
                 android:pathData="M140.90625,-245.375 C176.664062,-245.375 204.941406,-236.429688 225.734375,-218.546875 C246.535156,-200.671875 256.9375,-175.144531 256.9375,-141.96875 H182.984375 C182.984375,-155.988281 179.300781,-167.085938 171.9375,-175.265625 C164.570312,-183.441406 154.113281,-187.53125 140.5625,-187.53125 C124.90625,-187.53125 113.394531,-182.625 106.03125,-172.8125 C98.675781,-163 95,-149.328125 95,-131.796875 V-109.359375 C95,-92.066406 98.675781,-78.453125 106.03125,-68.515625 C113.394531,-58.585938 124.671875,-53.625 139.859375,-53.625 C154.816406,-53.625 166.148438,-57.476562 173.859375,-65.1875 C181.578125,-72.90625 185.4375,-83.773438 185.4375,-97.796875 H256.9375 C256.9375,-64.847656 246.828125,-39.609375 226.609375,-22.078125 C206.398438,-4.554688 177.832031,4.203125 140.90625,4.203125 C99.78125,4.203125 68.644531,-6.3125 47.5,-27.34375 C26.351562,-48.375 15.78125,-79.453125 15.78125,-120.578125 C15.78125,-161.710938 26.351562,-192.796875 47.5,-213.828125 C68.644531,-234.859375 99.78125,-245.375 140.90625,-245.375 Z" />
         </group>
         <group android:translateX="1265.758264">
-            <path android:fillColor="@color/explorer_lime"
+            <path android:fillColor="@color/transit_primary"
                 android:pathData="M208.21875,-115.671875 V-69.40625 H138.8125 V0 H92.546875 V-69.40625 H23.140625 V-115.671875 H92.546875 V-185.078125 H138.8125 V-115.671875 Z" />
         </group>
     </group>

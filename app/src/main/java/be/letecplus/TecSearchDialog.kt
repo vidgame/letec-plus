@@ -33,6 +33,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
+import be.letecplus.tec.FavoriteJourney
 import be.letecplus.tec.JourneyPlace
 import be.letecplus.tec.SchedulePreparation
 import be.letecplus.tec.TecHttpException
@@ -79,6 +80,9 @@ internal class TecSearchDialog(
     private val selectLine: (TecSearchLine?) -> Unit,
     private val isLineFavorite: (String) -> Boolean,
     private val toggleLineFavorite: (TecSearchLine) -> Boolean,
+    savedJourney: FavoriteJourney?,
+    private val isJourneyFavorite: (FavoriteJourney) -> Boolean,
+    private val toggleJourneyFavorite: (FavoriteJourney) -> Boolean,
     private val showJourneyMap: (TecJourney) -> Unit,
     private val positions: () -> Map<TecTripKey, TecVehicle>,
     onClosed: () -> Unit,
@@ -101,8 +105,9 @@ internal class TecSearchDialog(
     private var query = ""
     private var visibleLineCount = 40
     private val placeCache = LruCache<String, List<TecPlaceResult>>(32)
-    private val origin = PlaceField(position?.takeIf { it.point.nearServiceArea }, R.string.my_location)
-    private val destination = PlaceField(pin, R.string.tec_journey_pin, initiallySelected = openJourney)
+    private val nearbyPosition = position?.takeIf { it.point.nearServiceArea }
+    private val origin = PlaceField(nearbyPosition, R.string.my_location, savedJourney?.from ?: nearbyPosition)
+    private val destination = PlaceField(pin, R.string.tec_journey_pin, savedJourney?.to ?: pin.takeIf { openJourney })
     private var chosenTime: Instant? = null
     private lateinit var lineResults: LinearLayout
     private lateinit var results: LinearLayout
@@ -160,6 +165,7 @@ internal class TecSearchDialog(
         }
         renderTab()
         root.requestFocus()
+        if (savedJourney != null) root.post { if (isShowing) calculate() }
         scope.launch {
             schedulePreparation.collect {
                 scheduleProgressLabel?.setText(scheduleProgressText())
@@ -238,7 +244,11 @@ internal class TecSearchDialog(
         list.removeAllViews()
         val index = lineIndex
         if (index == null) {
-            list.addView(listMessage(if (catalogLoading) scheduleProgressText() else R.string.tec_schedule_unavailable))
+            list.addView(listMessage(
+                if (catalogLoading || schedulePreparation.value == SchedulePreparation.WAITING_FOR_WIFI) {
+                    scheduleProgressText()
+                } else R.string.tec_schedule_unavailable,
+            ))
             return
         }
         val matches = index.search(query)
@@ -606,6 +616,7 @@ internal class TecSearchDialog(
 
     private fun scheduleProgressText() = when (schedulePreparation.value) {
         SchedulePreparation.IDLE -> R.string.tec_schedule_loading
+        SchedulePreparation.WAITING_FOR_WIFI -> R.string.tec_schedule_waiting_wifi
         SchedulePreparation.DOWNLOADING -> R.string.tec_schedule_downloading
         SchedulePreparation.IMPORTING -> R.string.tec_schedule_importing
     }
@@ -643,13 +654,36 @@ internal class TecSearchDialog(
             }
             results.removeAllViews()
             when {
-                options == null -> results.addView(message(R.string.tec_journey_schedule_missing))
+                options == null -> results.addView(message(
+                    if (schedulePreparation.value == SchedulePreparation.WAITING_FOR_WIFI) {
+                        R.string.tec_schedule_waiting_wifi
+                    } else R.string.tec_journey_schedule_missing,
+                ))
                 options.isEmpty() -> results.addView(message(R.string.tec_journey_no_route))
-                else -> showOptions(options)
+                else -> {
+                    results.addView(journeyFavoriteButton(FavoriteJourney(savedPlace(start), savedPlace(end))), margin(bottom = 12))
+                    showOptions(options)
+                }
             }
             scroll.post { scroll.smoothScrollTo(0, results.top) }
         }
     }
+
+    private fun savedPlace(place: JourneyPlace): JourneyPlace =
+        if (place == nearbyPosition) place.copy(name = activity.getString(R.string.tec_favorite_saved_position)) else place
+
+    private fun journeyFavoriteButton(journey: FavoriteJourney) =
+        button(R.string.tec_favorite_journey_add) {}.apply {
+            fun update(saved: Boolean) {
+                isSelected = saved
+                setText(if (saved) R.string.tec_favorite_journey_remove else R.string.tec_favorite_journey_add)
+                val icon = if (saved) R.drawable.ic_tec_favorite_filled else R.drawable.ic_tec_favorite
+                setCompoundDrawablesRelative(tintedIcon(icon, primary, 20), null, null, null)
+                compoundDrawablePadding = dp(8)
+            }
+            update(isJourneyFavorite(journey))
+            setOnClickListener { update(toggleJourneyFavorite(journey)) }
+        }
 
     private fun showOptions(options: List<TecJourney>) {
         results.addView(label(activity.resources.getQuantityString(R.plurals.tec_journey_options_count,
@@ -802,8 +836,8 @@ internal class TecSearchDialog(
     }
     private fun dp(value: Int) = (value * activity.resources.displayMetrics.density).roundToInt()
 
-    private class PlaceField(val quickPlace: JourneyPlace?, val quickLabel: Int, initiallySelected: Boolean = true) {
-        var selection = quickPlace.takeIf { initiallySelected }
+    private class PlaceField(val quickPlace: JourneyPlace?, val quickLabel: Int, initialPlace: JourneyPlace?) {
+        var selection = initialPlace
         var text = selection?.name.orEmpty()
         var request: Job? = null
         var lookup: PlaceLookup? = null

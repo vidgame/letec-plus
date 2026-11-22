@@ -1,0 +1,5 @@
+<resources>
+    <string name="explorer_tagline">Vos trajets, simplement.</string>
+    <string name="explorer_search">Itinéraires, lignes et horaires</string>
+    <string name="explorer_search_filtered">Itinéraires · Ligne %1$s</string>
+</resources>

@@ -1,6 +1,14 @@
 # Relais API Letec+
 
-Le serveur relaie les positions et les prévisions TEC de Belgian Mobility. Il partage le cache et le quota entre tous les téléphones. L’application embarque seulement l’adresse publique du relais. Le téléchargement des horaires GTFS, la carte et la recherche d’adresses restent directs.
+Le serveur relaie les positions et les prévisions TEC de Belgian Mobility. Il partage le cache et le quota entre tous les téléphones. La carte et la recherche d’adresses restent directes. Les horaires fixes sont publiés par blocs sur GitHub Pages.
+
+## Activer les mises à jour partielles des horaires
+
+Le dépôt public [vidgame/letec-horaires](https://github.com/vidgame/letec-horaires) publie le catalogue, les blocs et un instantané complet sur [GitHub Pages](https://vidgame.github.io/letec-horaires/). L’instantané XZ contient les mêmes données que les blocs et permet à l’app de préparer le prochain téléchargement différentiel. Les adresses des blocs restent compatibles avec les anciennes versions de l’app. Le workflow **Horaires TEC** télécharge l’archive publique chaque jour à 05 h 23 UTC et publie la nouvelle version du site. Il peut aussi être lancé manuellement. Il utilise les permissions GitHub Actions de Pages et ne requiert aucune clé Belgian Mobility.
+
+Les fichiers de publication sont dans `server/github-pages/`. Le dépôt public utilise aussi `server/publish_schedule.py` et ses tests. Pour générer les fichiers du site localement, utilise `python -m server.publish_schedule --output publication`, puis `python server/github-pages/attribution.py`.
+
+Source des horaires traités par Letec+ : LETEC – Open Data – date indiquée dans le catalogue, sous [CC BY 4.0](https://data.belgianmobility.io/en/terms.html).
 
 ## Démarrer en local
 

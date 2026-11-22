@@ -1,17 +1,13 @@
 <resources>
     <string name="tec_favorites">Favoris</string>
     <string name="tec_favorite_lines">Lignes favorites</string>
-    <string name="tec_favorite_buses">Bus favoris</string>
+    <string name="tec_favorite_journeys">Trajets favoris</string>
     <string name="tec_favorite_lines_empty">Touchez l’étoile à côté d’une ligne pour retrouver ses horaires ici.</string>
-    <string name="tec_favorite_buses_empty">Touchez l’étoile dans la fiche d’un bus en direct pour le retrouver ici.</string>
+    <string name="tec_favorite_journeys_empty">Calculez un trajet puis ajoutez-le aux favoris pour le retrouver ici.</string>
     <string name="tec_favorite_line_add">Ajouter la ligne aux favoris</string>
     <string name="tec_favorite_line_remove">Retirer la ligne des favoris</string>
-    <string name="tec_favorite_bus_add">Ajouter le bus aux favoris</string>
-    <string name="tec_favorite_bus_remove">Retirer le bus des favoris</string>
+    <string name="tec_favorite_journey_add">Ajouter le trajet aux favoris</string>
+    <string name="tec_favorite_journey_remove">Retirer le trajet des favoris</string>
+    <string name="tec_favorite_saved_position">Position enregistrée</string>
     <string name="tec_favorite_line_action">%1$s · %2$s</string>
-    <string name="tec_favorite_bus_id">Bus %1$s</string>
-    <string name="tec_favorite_bus_last_route">Dernier trajet connu · %1$s</string>
-    <string name="tec_favorite_bus_live">Position en direct disponible</string>
-    <string name="tec_favorite_bus_refreshing">Recherche des positions en direct…</string>
-    <string name="tec_favorite_bus_unavailable">Position en direct indisponible</string>
 </resources>

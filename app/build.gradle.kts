@@ -45,5 +45,6 @@ dependencies {
     implementation("org.maplibre.gl:android-sdk:11.8.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.mobilitydata:gtfs-realtime-bindings:0.0.8")
+    implementation("org.tukaani:xz:1.12")
     testImplementation("junit:junit:4.13.2")
 }

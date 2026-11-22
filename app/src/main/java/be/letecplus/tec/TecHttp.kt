@@ -1,5 +1,6 @@
 package be.letecplus.tec
 
+import android.net.Network
 import be.letecplus.BuildConfig
 import java.io.IOException
 import java.io.InputStream
@@ -17,6 +18,7 @@ internal const val TEC_STATIC_URL =
 private const val PUBLIC_HOST = "api-management-discovery-production.azure-api.net"
 private val apiBaseUrl = BuildConfig.LETEC_API_BASE_URL
 internal val usesTecRelay = apiBaseUrl.isNotEmpty()
+internal const val tecScheduleUpdateUrl = "https://vidgame.github.io/letec-horaires/schedule/v1"
 
 internal fun tecLiveUrl(endpoint: String): String = if (usesTecRelay) {
     "$apiBaseUrl/v1/tec/$endpoint"
@@ -33,14 +35,18 @@ internal fun <T> tecGet(
     lastModified: String? = null,
     revalidate: Boolean = false,
     timeoutMillis: Int? = null,
+    network: Network? = null,
+    identityEncoding: Boolean = false,
     read: (HttpURLConnection, Boolean) -> T,
 ): T {
-    val connection = URL(url).openConnection() as HttpURLConnection
+    val address = URL(url)
+    val connection = (network?.openConnection(address) ?: address.openConnection()) as HttpURLConnection
     try {
         connection.connectTimeout = timeoutMillis ?: 10_000
         connection.readTimeout = timeoutMillis ?: 20_000
         connection.instanceFollowRedirects = false
         connection.setRequestProperty("Accept", accept)
+        if (identityEncoding) connection.setRequestProperty("Accept-Encoding", "identity")
         if (revalidate) {
             connection.useCaches = false
             connection.setRequestProperty("Cache-Control", "no-cache")

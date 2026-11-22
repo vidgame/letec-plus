@@ -24,7 +24,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
-import be.letecplus.tec.FavoriteBus
+import be.letecplus.tec.FavoriteJourney
 import be.letecplus.tec.FavoriteLine
 import be.letecplus.tec.TecMode
 import kotlin.math.roundToInt
@@ -32,9 +32,9 @@ import kotlin.math.roundToInt
 internal class TecFavoritesDialog(
     private val activity: Activity,
     private val onLine: (FavoriteLine) -> Unit,
-    private val onBus: (FavoriteBus) -> Unit,
+    private val onJourney: (FavoriteJourney) -> Unit,
     private val removeLine: (FavoriteLine) -> Unit,
-    private val removeBus: (FavoriteBus) -> Unit,
+    private val removeJourney: (FavoriteJourney) -> Unit,
     closed: () -> Unit,
 ) : Dialog(activity, R.style.AppTheme) {
     private val ink = activity.getColor(R.color.explorer_text)
@@ -42,12 +42,10 @@ internal class TecFavoritesDialog(
     private val primary = activity.getColor(R.color.transit_primary)
     private val paper = activity.getColor(R.color.explorer_background)
     private val border = activity.getColor(R.color.explorer_line)
-    private val liveColor = activity.getColor(R.color.trip_on_time)
     private val lineList = card()
-    private val busList = card()
+    private val journeyList = card()
     private var shownLines: List<FavoriteLine>? = null
-    private var shownBuses: List<FavoriteBus>? = null
-    private var busRows = emptyMap<String, FavoriteRow>()
+    private var shownJourneys: List<FavoriteJourney>? = null
 
     init {
         setTitle(R.string.tec_favorites)
@@ -73,7 +71,7 @@ internal class TecFavoritesDialog(
                 addView(column().apply {
                     setPadding(dp(16), dp(12), dp(16), dp(24))
                     addView(section(R.string.tec_favorite_lines, lineList))
-                    addView(section(R.string.tec_favorite_buses, busList), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+                    addView(section(R.string.tec_favorite_journeys, journeyList), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
                         .apply { topMargin = dp(16) })
                 })
             }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
@@ -94,7 +92,7 @@ internal class TecFavoritesDialog(
         }
     }
 
-    fun render(lines: List<FavoriteLine>, buses: List<FavoriteBus>, liveBuses: Set<String>, refreshing: Boolean) {
+    fun render(lines: List<FavoriteLine>, journeys: List<FavoriteJourney>) {
         if (shownLines != lines) {
             shownLines = lines
             lineList.removeAllViews()
@@ -107,29 +105,14 @@ internal class TecFavoritesDialog(
                     open = { onLine(line) }, remove = { removeLine(line) }))
             }
         }
-        if (shownBuses != buses) {
-            shownBuses = buses
-            busList.removeAllViews()
-            if (buses.isEmpty()) busList.addView(emptyText(R.string.tec_favorite_buses_empty))
-            busRows = buses.associate { bus ->
-                val title = activity.getString(R.string.tec_favorite_bus_id, bus.displayId)
-                val line = bus.line.takeIf(String::isNotBlank)?.let { activity.getString(R.string.tec_line_filter, it) }.orEmpty()
-                val route = listOf(line, bus.headsign).filter(String::isNotBlank).joinToString(" · ")
-                val detail = if (route.isBlank()) "" else activity.getString(R.string.tec_favorite_bus_last_route, route)
-                val row = FavoriteRow(title, detail, R.string.tec_favorite_bus_remove,
-                    open = { onBus(bus) }, remove = { removeBus(bus) })
-                appendRow(busList, row)
-                bus.vehicleId to row
+        if (shownJourneys != journeys) {
+            shownJourneys = journeys
+            journeyList.removeAllViews()
+            if (journeys.isEmpty()) journeyList.addView(emptyText(R.string.tec_favorite_journeys_empty))
+            journeys.forEach { journey ->
+                appendRow(journeyList, FavoriteRow(journey.title, "", R.string.tec_favorite_journey_remove,
+                    open = { onJourney(journey) }, remove = { removeJourney(journey) }))
             }
-        }
-        busRows.forEach { (id, row) ->
-            val live = id in liveBuses
-            val status = when {
-                live -> R.string.tec_favorite_bus_live
-                refreshing -> R.string.tec_favorite_bus_refreshing
-                else -> R.string.tec_favorite_bus_unavailable
-            }
-            row.showStatus(status, live)
         }
     }
 
@@ -193,8 +176,6 @@ internal class TecFavoritesDialog(
         open: () -> Unit,
         remove: () -> Unit,
     ) : LinearLayout(activity) {
-        private val status = text(13, muted).apply { visibility = View.GONE }
-        private var currentStatus: Int? = null
         private val openArea = LinearLayout(activity).apply {
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(52)
@@ -212,7 +193,6 @@ internal class TecFavoritesDialog(
                 setPaddingRelative(dp(16), dp(10), dp(8), dp(10))
                 addView(text(17, ink, bold = true).apply { text = title })
                 if (detail.isNotBlank()) addView(text(13, muted).apply { text = detail })
-                addView(status)
             }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             addView(ImageView(activity).apply {
                 setImageResource(R.drawable.ic_tec_search_chevron)
@@ -224,24 +204,11 @@ internal class TecFavoritesDialog(
 
         init {
             gravity = Gravity.CENTER_VERTICAL
-            updateDescription()
+            openArea.contentDescription = listOf(title, detail).filter(String::isNotBlank).joinToString(". ")
             addView(openArea, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             val removalDescription = listOf(activity.getString(removeAction), title, detail)
                 .filter(String::isNotBlank).joinToString(". ")
             addView(iconButton(R.drawable.ic_tec_favorite_filled, removalDescription, primary, remove), dp(48), dp(48))
-        }
-
-        fun showStatus(@StringRes resource: Int, live: Boolean) {
-            if (currentStatus == resource) return
-            currentStatus = resource
-            status.setText(resource)
-            status.setTextColor(if (live) liveColor else muted)
-            status.visibility = View.VISIBLE
-            updateDescription()
-        }
-
-        private fun updateDescription() {
-            openArea.contentDescription = listOf(title, detail, status.text).filter(CharSequence::isNotBlank).joinToString(". ")
         }
     }
 }

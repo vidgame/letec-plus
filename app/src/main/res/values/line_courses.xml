@@ -1,10 +1,20 @@
 <resources>
     <string name="line_course_back_to_list">Retour à la liste des courses</string>
-    <string name="line_courses_map">Carte</string>
-    <string name="line_courses_show_map">Voir la ligne sur la carte</string>
+    <string name="line_courses_title">Fiche horaire</string>
+    <string name="line_courses_reopen">Afficher les horaires</string>
+    <string name="line_courses_reopen_line">Ligne %1$s · Afficher les horaires</string>
+    <string name="line_courses_departures">Départs</string>
+    <string name="line_courses_pick_date">Choisir une date, %1$s</string>
     <string name="line_courses_previous">Jour précédent</string>
     <string name="line_courses_next">Jour suivant</string>
     <string name="line_courses_loading">Chargement des courses…</string>
+    <string name="line_courses_loading_stops">Chargement des arrêts…</string>
+    <string name="line_courses_time">Horaire</string>
+    <string name="line_courses_stop">Arrêt</string>
+    <plurals name="line_courses_alert_count">
+        <item quantity="one">%1$d perturbation sur la ligne</item>
+        <item quantity="other">%1$d perturbations sur la ligne</item>
+    </plurals>
     <string name="line_courses_empty">Aucune course pour cette ligne ce jour-là.</string>
     <string name="line_courses_direction_heading">Sens de circulation</string>
     <string name="line_courses_direction_all">Tous les sens</string>
@@ -14,14 +24,11 @@
     <string name="line_courses_direction_unknown">Sens non précisé</string>
     <string name="line_courses_direction_selected">Sens sélectionné</string>
     <string name="line_courses_direction_change">Changer de sens</string>
+    <string name="line_courses_direction_switch_to">Inverser le sens. %1$s</string>
     <string name="line_courses_direction_empty">Aucune course dans ce sens ce jour-là.</string>
     <string name="line_courses_origin">Départ de %1$s</string>
     <string name="line_courses_day_offset">%1$s (%2$+d j)</string>
     <string name="line_course_scheduled">Horaires prévus</string>
     <string name="line_course_position_live">Position GPS en direct sur la carte</string>
     <string name="line_course_trip_direction">%1$s · %2$s</string>
-    <plurals name="line_courses_count">
-        <item quantity="one">%d course prévue</item>
-        <item quantity="other">%d courses prévues</item>
-    </plurals>
 </resources>

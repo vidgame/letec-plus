@@ -25,8 +25,10 @@ internal class SettingsPage(
     activity: Activity,
     alerts: Boolean,
     automatic: Boolean,
+    allowSmallMobileUpdates: Boolean,
     onAlertsChanged: (Boolean) -> Unit,
     onAutomaticChanged: (Boolean) -> Unit,
+    onSmallMobileUpdatesChanged: (Boolean) -> Unit,
     onGps: () -> Unit,
     onPermissions: () -> Unit,
     onNotificationSettings: () -> Unit,
@@ -51,6 +53,12 @@ internal class SettingsPage(
             link(R.string.tec_settings_android_notifications, onNotificationSettings),
         ))
         addView(section(R.string.tec_settings_data,
+            toggle(
+                R.string.tec_settings_small_mobile_updates,
+                R.string.tec_settings_small_mobile_updates_detail,
+                allowSmallMobileUpdates,
+                onSmallMobileUpdatesChanged,
+            ),
             link(R.string.tec_data_info, onDataInfo),
             link(R.string.tec_settings_source, onDataSource),
         ))

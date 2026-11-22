@@ -22,7 +22,6 @@
     <string name="location_settings">Réglages GPS</string>
     <string name="permission_settings">Autorisations</string>
     <string name="tec_live">Véhicules</string>
-    <string name="tec_line_search">Lignes et horaires</string>
     <string name="tec_line_filter">Ligne %1$s</string>
     <string name="tec_search_title">Rechercher</string>
     <string name="tec_search_lines">Lignes</string>
@@ -32,7 +31,6 @@
     <string name="tec_search_more_lines">Afficher plus de lignes</string>
     <string name="tec_search_bus">Bus</string>
     <string name="tec_search_metro">Métro</string>
-    <string name="tec_journey_open">Itinéraire</string>
     <string name="tec_journey_origin">Départ</string>
     <string name="tec_journey_origin_hint">Ville, adresse, commerce ou arrêt</string>
     <string name="tec_journey_destination">Destination</string>
@@ -147,6 +145,7 @@
     <string name="tec_schedule_loading">Préparation des horaires hors ligne…</string>
     <string name="tec_schedule_local_unavailable">Horaires hors ligne indisponibles.</string>
     <string name="tec_schedule_downloading">Téléchargement des horaires TEC…</string>
+    <string name="tec_schedule_waiting_wifi">Connectez-vous à un réseau Wi-Fi non facturé ou à Ethernet pour télécharger les horaires TEC.</string>
     <string name="tec_schedule_importing">Import des horaires TEC sur cet appareil… Le premier import peut prendre quelques minutes.</string>
     <string name="tec_schedule_unavailable">Horaires indisponibles. Ils seront téléchargés quand la connexion le permettra.</string>
     <string name="tec_schedule_outdated">Le calendrier local ne couvre pas cette date. Une nouvelle vérification sera effectuée automatiquement.</string>

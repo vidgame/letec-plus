@@ -12,13 +12,13 @@ internal data class FavoriteLine(
     val directions: List<String> = emptyList(),
 )
 
-internal data class FavoriteBus(
-    val vehicleId: String,
-    val routeId: String,
-    val line: String,
-    val headsign: String = "",
-    val displayId: String = vehicleId,
-)
+internal data class FavoriteJourney(val from: JourneyPlace, val to: JourneyPlace) {
+    val title get() = "${from.name} → ${to.name}"
+    val key get() = JSONArray(listOf(from.identity(), to.identity())).toString()
+
+    private fun JourneyPlace.identity() = stop?.id?.let { "stop:$it" }
+        ?: "point:${point.latitude},${point.longitude}"
+}
 
 internal class TecFavorites(context: Context) {
     private val preferences = context.getSharedPreferences("tec_favorites", Context.MODE_PRIVATE)
@@ -31,15 +31,14 @@ internal class TecFavorites(context: Context) {
             FavoriteLine(routeId, data.getString("label"), TecMode.fromCache(data.getLong("mode")), directions)
         }.sortedWith(compareBy<FavoriteLine> { it.label }.thenBy { it.routeId })
 
-    val buses: List<FavoriteBus>
-        get() = read(BUS) { vehicleId, data ->
-            FavoriteBus(vehicleId, data.getString("routeId"), data.getString("line"),
-                data.optString("headsign"), data.optString("displayId", vehicleId))
-        }.sortedWith(compareBy<FavoriteBus> { it.line }.thenBy { it.displayId }.thenBy { it.vehicleId })
+    val journeys: List<FavoriteJourney>
+        get() = read(JOURNEY) { _, data ->
+            FavoriteJourney(data.getJSONObject("from").journeyPlace(), data.getJSONObject("to").journeyPlace())
+        }.sortedBy(FavoriteJourney::title)
 
     fun hasLine(routeId: String) = preferences.contains(LINE + routeId)
 
-    fun hasBus(vehicleId: String) = preferences.contains(BUS + vehicleId)
+    fun hasJourney(journey: FavoriteJourney) = preferences.contains(JOURNEY + journey.key)
 
     fun toggleLine(line: FavoriteLine): Boolean = toggle(LINE + line.routeId) {
         put("label", line.label)
@@ -47,16 +46,31 @@ internal class TecFavorites(context: Context) {
         put("directions", JSONArray(line.directions))
     }
 
-    fun toggleBus(bus: FavoriteBus): Boolean = toggle(BUS + bus.vehicleId) {
-        put("routeId", bus.routeId)
-        put("line", bus.line)
-        put("headsign", bus.headsign)
-        put("displayId", bus.displayId)
+    fun toggleJourney(journey: FavoriteJourney): Boolean = toggle(JOURNEY + journey.key) {
+        put("from", journey.from.toJson())
+        put("to", journey.to.toJson())
     }
 
     fun removeLine(routeId: String) = remove(LINE + routeId)
 
-    fun removeBus(vehicleId: String) = remove(BUS + vehicleId)
+    fun removeJourney(journey: FavoriteJourney) = remove(JOURNEY + journey.key)
+
+    private fun JourneyPlace.toJson() = JSONObject().apply {
+        put("name", name)
+        put("lat", point.latitude)
+        put("lon", point.longitude)
+        stop?.let { put("stop", it.id) }
+    }
+
+    private fun JSONObject.journeyPlace(): JourneyPlace {
+        val point = TecPoint(getDouble("lat"), getDouble("lon"))
+        if (point.latitude !in -90.0..90.0 || point.longitude !in -180.0..180.0) {
+            throw JSONException("Coordonnées du favori invalides")
+        }
+        val name = getString("name")
+        val stop = optString("stop").takeIf(String::isNotBlank)?.let { TecStop(it, name, point) }
+        return JourneyPlace(name, point, stop)
+    }
 
     private fun remove(key: String) = synchronized(lock) {
         preferences.edit().remove(key).apply()
@@ -83,6 +97,6 @@ internal class TecFavorites(context: Context) {
     private companion object {
         val lock = Any()
         const val LINE = "line:"
-        const val BUS = "bus:"
+        const val JOURNEY = "journey:"
     }
 }

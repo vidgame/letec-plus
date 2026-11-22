@@ -2,6 +2,7 @@ package be.letecplus.tec
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.util.Log
 import java.io.ByteArrayOutputStream
@@ -36,15 +37,33 @@ internal class TecRepository private constructor(context: Context) {
     }
     val usingPublicFallback get() = vehicles.live.fromPublicFallback
 
-    fun refreshSchedule(): TecScheduleInfo? = schedule.refreshIfDue(::online)
+    fun refreshSchedule(): TecScheduleInfo? = schedule.refreshIfDue(::scheduleDownloadNetwork, ::validatedNetwork)
+
+    private fun validatedNetwork(): Network? = connection.activeNetwork?.takeIf { network ->
+        val caps = connection.getNetworkCapabilities(network) ?: return@takeIf false
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
+    private fun scheduleDownloadNetwork(): Network? {
+        val network = validatedNetwork() ?: return null
+        val caps = connection.getNetworkCapabilities(network) ?: return null
+        return network.takeIf {
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) &&
+                !caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) &&
+                (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+        }
+    }
 
     suspend fun pollVehicles(resumed: Boolean) = poll(vehicles, resumed)
     suspend fun pollTrips() = poll(trips)
     suspend fun pollAlerts() = poll(alerts)
 
-    private suspend fun <T> poll(feed: Feed<T>, resumed: Boolean = false) = liveLock.withLock {
-        withContext(Dispatchers.IO) { fetchIfDue(feed, resumed) }
-    }
+    private suspend fun <T> poll(feed: Feed<T>, resumed: Boolean = false) =
+        (if (usesTecRelay) feed.lock else liveLock).withLock {
+            withContext(Dispatchers.IO) { fetchIfDue(feed, resumed) }
+        }
 
     private fun <T> fetchIfDue(feed: Feed<T>, resumed: Boolean) {
         val now = Instant.now()
@@ -65,9 +84,13 @@ internal class TecRepository private constructor(context: Context) {
             return
         }
         val lastKey = "last_${feed.name}"
+        val waitingForPositions = usesTecRelay && feed === vehicles &&
+            feed.live.snapshot?.let { tecFresh(feed.published(it), now) } != true
+        val interval = if (waitingForPositions) 5 else feed.interval
         if (now < request.serverRetryAt || (!resumed && now < request.retryAt) ||
             ((feed !== alerts || feed.live.snapshot != null) &&
-                now.epochSecond - livePrefs.getLong(lastKey, 0) in 0 until feed.interval)
+                !(waitingForPositions && !request.attempted) &&
+                now.epochSecond - livePrefs.getLong(lastKey, 0) in 0 until interval)
         ) return
         val edit = livePrefs.edit().putLong(lastKey, now.epochSecond)
         if (!usesTecRelay) edit.putString("requests", (recent + now.epochSecond).joinToString(","))
@@ -77,11 +100,13 @@ internal class TecRepository private constructor(context: Context) {
             return
         }
         try {
+            request.attempted = true
             val url = tecLiveUrl(feed.endpoint)
             val etag = request.etag.takeIf {
                 feed.live.snapshot?.let(feed.published)?.let { tecFresh(it, now) } == true
             }
-            tecGet(url, "application/protobuf", etag = etag, revalidate = true) { response, unchanged ->
+            val timeout = 10_000.takeIf { usesTecRelay && feed === vehicles }
+            tecGet(url, "application/protobuf", etag = etag, revalidate = true, timeoutMillis = timeout) { response, unchanged ->
                 val relaySource = response.getHeaderField("X-Letec-Source").takeIf { usesTecRelay }
                 if (!unchanged) {
                     val bytes = ByteArrayOutputStream()
@@ -112,7 +137,11 @@ internal class TecRepository private constructor(context: Context) {
                 return
             }
             request.failures = (request.failures + 1).coerceAtMost(4)
-            request.retryAt = Instant.now().plusSeconds(30L shl request.failures)
+            val retryDelay = if (usesTecRelay && feed === vehicles) {
+                livePrefs.edit().remove(lastKey).apply()
+                5L shl (request.failures - 1)
+            } else 30L shl request.failures
+            request.retryAt = Instant.now().plusSeconds(retryDelay)
             request.serverRetryAt = httpError?.retryAt ?: Instant.EPOCH
             val status = if (httpError?.status == 429 || (!usesTecRelay && httpError?.status == 403)) {
                 val limit = maxOf(request.retryAt, httpError.retryAt ?: now.plusSeconds(900))
@@ -138,10 +167,12 @@ internal class TecRepository private constructor(context: Context) {
         val interval: Int = 30,
     ) {
         @Volatile var live = Live<T>()
+        val lock = Mutex()
         val request = RequestState()
     }
 
     private class RequestState {
+        var attempted = false
         var etag: String? = null
         var retryAt: Instant = Instant.EPOCH
         var serverRetryAt: Instant = Instant.EPOCH

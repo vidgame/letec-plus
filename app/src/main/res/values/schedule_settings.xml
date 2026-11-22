@@ -1,0 +1,4 @@
+<resources>
+    <string name="tec_settings_small_mobile_updates">Horaires sur données mobiles</string>
+    <string name="tec_settings_small_mobile_updates_detail">Autorise les mises à jour de moins de 10 Mo. Les autres téléchargements attendent une connexion Wi-Fi ou Ethernet non facturée.</string>
+</resources>
