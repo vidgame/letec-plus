@@ -103,11 +103,10 @@ class MainActivity : ComponentActivity() {
             onZoomOut = { map?.animateCamera(CameraUpdateFactory.zoomOut()) },
             onLocate = ::locate,
             onClear = ::clearDestination,
-            onPlan = { openTecSearch(journey = true) },
+            onPlan = ::openTecSearch,
             onRetry = ::loadStyle,
             onLocationSettings = ::openLocationSettings,
             onTecToggle = { tec.toggle() },
-            onTecLineSearch = { openTecSearch(journey = false) },
             onTecSource = { tec.openSource() },
             onFavorites = { tec.showFavorites() },
             onSettings = ::showSettings,
@@ -117,7 +116,6 @@ class MainActivity : ComponentActivity() {
                 tec.fitTrip()
             },
             onTripStop = { tec.focusStop(it) },
-            onTripFavorite = { tec.toggleBusFavorite() },
             onJourneyOptions = { tec.closeJourneyMap() },
             onJourneyClose = { tec.closeJourneyMap(returnToOptions = false) },
             onJourneyFollow = { tec.toggleJourneyFollow() },
@@ -150,7 +148,9 @@ class MainActivity : ComponentActivity() {
             JourneyLocationService.locations.collect(::updateJourneyLocation)
         }
         onBackPressedDispatcher.addCallback(this) {
-            if (!tec.closeJourneyMap() && !screen.collapseTecTrip() && !tec.closeTripOrShowCourses()) {
+            if (!tec.closeLineTimetable() && !tec.closeJourneyMap() &&
+                !screen.collapseTecTrip() && !tec.closeTripOrShowCourses()
+            ) {
                 isEnabled = false
                 onBackPressedDispatcher.onBackPressed()
                 isEnabled = true
@@ -210,8 +210,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showSettings() {
+        val scheduleSettings = getSharedPreferences("tec_schedule", MODE_PRIVATE)
         SettingsPage(
             this, alightingAlertsEnabled, settings.getBoolean("automatic_progress", true),
+            allowSmallMobileUpdates = scheduleSettings.getBoolean("allow_small_mobile_updates", true),
             onAlertsChanged = { enabled ->
                 settings.edit().putBoolean("alighting_alerts", enabled).apply()
                 if (enabled) journeyNotifications.requestPermission() else journeyNotifications.clearAlighting()
@@ -219,6 +221,9 @@ class MainActivity : ComponentActivity() {
             onAutomaticChanged = { enabled ->
                 settings.edit().putBoolean("automatic_progress", enabled).apply()
                 tec.resetAutomaticJourneyProgress()
+            },
+            onSmallMobileUpdatesChanged = { enabled ->
+                scheduleSettings.edit().putBoolean("allow_small_mobile_updates", enabled).apply()
             },
             onGps = { startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
             onPermissions = { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) },
@@ -326,14 +331,14 @@ class MainActivity : ComponentActivity() {
         destination = null
         screen.showDestination(null)
     }
-    private fun openTecSearch(journey: Boolean) {
+    private fun openTecSearch() {
         val origin = position?.takeIf {
             hasLocationPermission() && SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos <= 120_000_000_000L
         }?.let { JourneyPlace(getString(R.string.my_location), TecPoint(it.latitude, it.longitude)) }
         val pin = destination?.let {
             JourneyPlace(getString(R.string.tec_journey_pin), TecPoint(it.latitude, it.longitude))
         }
-        tec.showSearch(journey, origin, pin)
+        tec.showSearch(journey = true, position = origin, pin = pin)
     }
     override fun onStart() { super.onStart(); started = true; mapView.onStart(); if (hasLocationPermission()) startLocation() }
     override fun onResume() {

@@ -60,27 +60,12 @@ internal data class TecVehicle(
     val trip: TecTripKey?,
     val stopSequence: Int?,
     val estimatedFromSchedule: Boolean = false,
-    val fleetId: String? = null,
-) {
-    val favoriteId: String get() = fleetId?.let { "fleet:$it" } ?: "entity:$id"
-    val displayId: String get() = fleetId ?: id
-}
+)
 
 internal data class TecTripKey(val id: String, val day: LocalDate)
 
 internal data class TecSnapshot(val published: Instant, val vehicles: List<TecVehicle>) {
     fun isFresh(now: Instant) = tecFresh(published, now)
-
-    fun freshFavoriteVehicles(ids: Set<String>, now: Instant): Map<String, TecVehicle> {
-        if (ids.isEmpty() || !isFresh(now)) return emptyMap()
-        return buildMap {
-            for (vehicle in vehicles) {
-                if (vehicle.estimatedFromSchedule || !tecFresh(vehicle.observed, now)) continue
-                val id = vehicle.favoriteId
-                if (id in ids && get(id)?.observed?.isAfter(vehicle.observed) != true) put(id, vehicle)
-            }
-        }
-    }
 
     fun freshVehicleForTrip(key: TecTripKey, now: Instant): TecVehicle? {
         if (!isFresh(now)) return null
@@ -140,8 +125,7 @@ internal data class TecSnapshot(val published: Instant, val vehicles: List<TecVe
                     trip.tripId.takeIf(String::isNotBlank)?.let { TecTripKey(it, day) }
                 }
                 TecVehicle(entity.id, trip.routeId, TecPoint(latitude, longitude), timestamp, key,
-                    vehicle.currentStopSequence.takeIf { vehicle.hasCurrentStopSequence() && it >= 0 },
-                    fleetId = vehicle.vehicle.id.takeIf(String::isNotBlank))
+                    vehicle.currentStopSequence.takeIf { vehicle.hasCurrentStopSequence() && it >= 0 })
             }
             return TecSnapshot(published, vehicles.distinctBy { it.id })
         }
