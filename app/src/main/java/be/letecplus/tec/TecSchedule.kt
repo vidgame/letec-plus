@@ -93,6 +93,91 @@ internal class TecSchedule(context: Context) {
         )
     }
 
+    fun nearbyStops(center: TecPoint): List<NearbyStop>? = read { db ->
+        // Leave room for another platform just outside the two-kilometre circle.
+        val latSpan = (NEARBY_RADIUS_KM + 0.23) / 111.2
+        val lonSpan = latSpan / kotlin.math.cos(Math.toRadians(center.latitude)).coerceAtLeast(0.01)
+        val stops = mutableListOf<TecStop>()
+        val bounds = arrayOf(center.latitude - latSpan, center.latitude + latSpan,
+            center.longitude - lonSpan, center.longitude + lonSpan).map(Double::toString).toTypedArray()
+        db.rawQuery("SELECT id, name, lat, lon FROM stops WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?", bounds)
+            .use { cursor ->
+                while (cursor.moveToNext()) stops += TecStop(cursor.getString(0), cursor.getString(1),
+                    TecPoint(cursor.getDouble(2), cursor.getDouble(3)))
+            }
+        nearestStopAreas(center, stops)
+    }
+
+    fun stopBoard(platforms: List<TecStop>, now: Instant, checkCancelled: () -> Unit): StopBoard? = read { db ->
+        if (db.version < TRIP_CACHE_VERSION || platforms.isEmpty()) return@read null
+        val today = now.atZone(tecZone).toLocalDate()
+        val covered = db.rawQuery("SELECT first_day, last_day FROM feed", null).use {
+            it.moveToFirst() && today.toEpochDay() in it.getLong(0)..it.getLong(1)
+        }
+        if (!covered) return@read StopBoard(false, emptyList())
+        val numbers = mutableSetOf<Int>()
+        for (batch in platforms.map(TecStop::id).distinct().chunked(300)) {
+            val ids = batch.joinToString(",") { "?" }
+            db.rawQuery("SELECT number FROM stops WHERE id IN ($ids)", batch.toTypedArray()).use {
+                while (it.moveToNext()) numbers += it.getInt(0)
+            }
+        }
+        if (numbers.isEmpty()) return@read null
+        val end = now.plusSeconds(3 * 3600)
+        val departures = mutableSetOf<StopDeparture>()
+        val width = if (db.version >= JOURNEY_CACHE_VERSION) 5 else 4
+        val hasBounds = db.version >= TRIP_TIME_BOUNDS_VERSION
+        val join = if (hasBounds) "JOIN trip_time_bounds b ON b.trip = t.number" else ""
+        val timeFilter = if (hasBounds) "AND b.first_departure <= ? AND b.last_arrival >= ?" else ""
+        var day = today.minusDays(1)
+        while (day <= end.atZone(tecZone).toLocalDate()) {
+            checkCancelled()
+            val midnight = gtfsInstant(day, 0)
+            val first = now.epochSecond - midnight.epochSecond
+            val last = end.epochSecond - midnight.epochSecond
+            val args = mutableListOf(day.toEpochDay().toString())
+            if (hasBounds) args.addAll(listOf(last.toString(), first.toString()))
+            db.rawQuery(
+                """SELECT t.number, t.id, r.id, r.label, r.bus, t.headsign, s.data
+                   FROM trips t $join JOIN routes r ON r.id = t.route CROSS JOIN trip_stops s ON s.trip = t.number
+                   WHERE r.bus <> 0 AND EXISTS (SELECT 1 FROM service_days d WHERE d.day = ? AND d.service = t.service)
+                   $timeFilter ORDER BY t.number, s.part""", args.toTypedArray(),
+            ).use { cursor ->
+                var tripNumber = -1L
+                var lastSequence = -1
+                val matches = mutableListOf<Pair<Int, StopDeparture>>()
+                fun finishTrip() {
+                    for ((sequence, entry) in matches) if (sequence < lastSequence) departures += entry
+                    matches.clear()
+                    lastSequence = -1
+                }
+                while (cursor.moveToNext()) {
+                    checkCancelled()
+                    val number = cursor.getLong(0)
+                    if (number != tripNumber) {
+                        finishTrip()
+                        tripNumber = number
+                    }
+                    readGtfsChunk(cursor.getBlob(6), width) { row ->
+                        lastSequence = maxOf(lastSequence, row[0])
+                        val seconds = row[3].toLong()
+                        if (seconds >= 0 && seconds in first..last && row[1] in numbers &&
+                            (width == 4 || row[4] and NO_PICKUP == 0)
+                        ) {
+                            matches += row[0] to StopDeparture(TecTripKey(cursor.getString(1), day),
+                                cursor.getString(2), cursor.getString(3), TecMode.fromCache(cursor.getLong(4)),
+                                cursor.getString(5), midnight.plusSeconds(seconds))
+                        }
+                    }
+                }
+                finishTrip()
+            }
+            day = day.plusDays(1)
+        }
+        StopBoard(true, departures.sortedWith(compareBy<StopDeparture> { it.time }.thenBy { it.line }
+            .thenBy { it.direction }.thenBy { it.key.id }).take(12))
+    }
+
     fun lineMap(line: String, checkCancelled: () -> Unit): TecLineMap? = read { db ->
         if (db.version < TRIP_CACHE_VERSION) return@read null
         val width = if (db.version >= JOURNEY_CACHE_VERSION) 5 else 4
@@ -402,6 +487,8 @@ internal class TecSchedule(context: Context) {
                     gpsArrival = arrival?.estimatedFromGps == true,
                     gpsDeparture = gpsDeparture != null,
                     sequence = row.sequence,
+                    scheduledArrival = row.arrival.takeIf { it >= 0 }?.let { midnight + it },
+                    scheduledDeparture = row.departure.takeIf { it >= 0 }?.let { midnight + it },
                 )
             }
             if (calls.any { it.board && it.departure != null && it.departure in start.epochSecond..end.epochSecond }) {

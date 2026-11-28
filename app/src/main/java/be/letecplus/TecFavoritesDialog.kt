@@ -21,20 +21,22 @@ import android.widget.TextView
 import androidx.annotation.StringRes
 import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import be.letecplus.tec.FavoriteJourney
 import be.letecplus.tec.FavoriteLine
 import be.letecplus.tec.TecMode
+import be.letecplus.tec.TecStop
 import kotlin.math.roundToInt
 
 internal class TecFavoritesDialog(
     private val activity: Activity,
     private val onLine: (FavoriteLine) -> Unit,
     private val onJourney: (FavoriteJourney) -> Unit,
+    private val onStop: (TecStop) -> Unit,
     private val removeLine: (FavoriteLine) -> Unit,
     private val removeJourney: (FavoriteJourney) -> Unit,
+    private val removeStop: (TecStop) -> Unit,
+    private val editAlert: (FavoriteJourney) -> Unit,
     closed: () -> Unit,
 ) : Dialog(activity, R.style.AppTheme) {
     private val ink = activity.getColor(R.color.explorer_text)
@@ -44,8 +46,11 @@ internal class TecFavoritesDialog(
     private val border = activity.getColor(R.color.explorer_line)
     private val lineList = card()
     private val journeyList = card()
+    private val stopList = card()
     private var shownLines: List<FavoriteLine>? = null
     private var shownJourneys: List<FavoriteJourney>? = null
+    private var shownAlerts: Map<String, String>? = null
+    private var shownStops: List<TecStop>? = null
 
     init {
         setTitle(R.string.tec_favorites)
@@ -56,43 +61,34 @@ internal class TecFavoritesDialog(
         super.onCreate(savedInstanceState)
         val page = column().apply {
             setBackgroundColor(paper)
-            addView(LinearLayout(activity).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                setBackgroundColor(Color.WHITE)
-                addView(iconButton(R.drawable.ic_tec_search_back, activity.getString(R.string.tec_close), ink) {
-                    dismiss()
-                }, LinearLayout.LayoutParams(dp(56), dp(56)))
-                addView(text(22, ink, bold = true).apply {
-                    setText(R.string.tec_favorites)
-                    ViewCompat.setAccessibilityHeading(this, true)
-                })
-            })
+            addView(TransitUi(activity).pageHeader(text(25, ink, bold = true).apply { setText(R.string.tec_favorites) }, ::dismiss))
             addView(ScrollView(activity).apply {
                 addView(column().apply {
                     setPadding(dp(16), dp(12), dp(16), dp(24))
-                    addView(section(R.string.tec_favorite_lines, lineList))
+                    addView(section(R.string.tec_favorite_stops, stopList))
+                    addView(section(R.string.tec_favorite_lines, lineList), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+                        .apply { topMargin = dp(16) })
                     addView(section(R.string.tec_favorite_journeys, journeyList), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
                         .apply { topMargin = dp(16) })
                 })
             }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         }
-        setContentView(page)
-        window?.let {
-            it.setLayout(MATCH_PARENT, MATCH_PARENT)
-            WindowCompat.setDecorFitsSystemWindows(it, false)
-            WindowCompat.getInsetsController(it, page).apply {
-                isAppearanceLightStatusBars = true
-                isAppearanceLightNavigationBars = true
-            }
-        }
-        ViewCompat.setOnApplyWindowInsetsListener(page) { view, insets ->
-            val area = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            view.setPadding(area.left, area.top, area.right, area.bottom)
-            insets
-        }
+        fitTransitPage(page)
     }
 
-    fun render(lines: List<FavoriteLine>, journeys: List<FavoriteJourney>) {
+    fun render(
+        lines: List<FavoriteLine>, journeys: List<FavoriteJourney>, stops: List<TecStop>,
+        alerts: Map<String, String> = emptyMap(),
+    ) {
+        if (shownStops != stops) {
+            shownStops = stops
+            stopList.removeAllViews()
+            if (stops.isEmpty()) stopList.addView(emptyText(R.string.tec_favorite_stops_empty))
+            stops.forEach { stop ->
+                appendRow(stopList, FavoriteRow(stop.name, activity.getString(R.string.nearby_departures),
+                    R.string.tec_favorite_stop_remove, open = { onStop(stop) }, remove = { removeStop(stop) }))
+            }
+        }
         if (shownLines != lines) {
             shownLines = lines
             lineList.removeAllViews()
@@ -105,13 +101,21 @@ internal class TecFavoritesDialog(
                     open = { onLine(line) }, remove = { removeLine(line) }))
             }
         }
-        if (shownJourneys != journeys) {
+        if (shownJourneys != journeys || shownAlerts != alerts) {
             shownJourneys = journeys
+            shownAlerts = alerts
             journeyList.removeAllViews()
             if (journeys.isEmpty()) journeyList.addView(emptyText(R.string.tec_favorite_journeys_empty))
             journeys.forEach { journey ->
-                appendRow(journeyList, FavoriteRow(journey.title, "", R.string.tec_favorite_journey_remove,
-                    open = { onJourney(journey) }, remove = { removeJourney(journey) }))
+                val alert = alerts[journey.key].orEmpty()
+                val bell = iconButton(
+                    if (alert.isEmpty()) R.drawable.ic_journey_alert else R.drawable.ic_journey_alert_on,
+                    listOf(activity.getString(R.string.journey_alert_edit), journey.title, alert)
+                        .filter(String::isNotBlank).joinToString(". "),
+                    primary,
+                ) { editAlert(journey) }
+                appendRow(journeyList, FavoriteRow(journey.title, alert, R.string.tec_favorite_journey_remove,
+                    open = { onJourney(journey) }, remove = { removeJourney(journey) }, extra = bell))
             }
         }
     }
@@ -175,6 +179,7 @@ internal class TecFavoritesDialog(
         @StringRes removeAction: Int,
         open: () -> Unit,
         remove: () -> Unit,
+        extra: View? = null,
     ) : LinearLayout(activity) {
         private val openArea = LinearLayout(activity).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -206,6 +211,7 @@ internal class TecFavoritesDialog(
             gravity = Gravity.CENTER_VERTICAL
             openArea.contentDescription = listOf(title, detail).filter(String::isNotBlank).joinToString(". ")
             addView(openArea, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            extra?.let { addView(it, dp(48), dp(48)) }
             val removalDescription = listOf(activity.getString(removeAction), title, detail)
                 .filter(String::isNotBlank).joinToString(". ")
             addView(iconButton(R.drawable.ic_tec_favorite_filled, removalDescription, primary, remove), dp(48), dp(48))

@@ -1,10 +1,13 @@
 <resources>
     <string name="tec_service_alert">Perturbation TEC · %1$s</string>
     <string name="tec_line_alerts">Perturbations</string>
-    <string name="app_name">letec+</string>
+    <string name="app_name">LETEC+</string>
+    <string name="tec_map_description">Carte du réseau TEC. Déplacez la carte avec deux doigts. Les arrêts sont aussi accessibles dans Arrêts proches.</string>
     <string name="zoom_in">Zoom avant</string>
     <string name="zoom_out">Zoom arrière</string>
     <string name="my_location">Ma position</string>
+    <string name="tec_journey_use_position">Utiliser ma position</string>
+    <string name="tec_journey_position_outside">Votre position est hors de la zone de recherche TEC.</string>
     <string name="destination_section">Destination</string>
     <string name="destination_selected">Repère sélectionné</string>
     <string name="clear_destination">Effacer la destination</string>

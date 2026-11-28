@@ -20,8 +20,8 @@ internal data class JourneyFollowSnapshot(
 )
 
 /** Stores the active route with its rendered geometry so resuming does not depend on the schedule cache. */
-internal class JourneyFollowCache(context: Context) {
-    private val file = AtomicFile(File(context.noBackupFilesDir, "journey-follow.bin"))
+internal class JourneyFollowCache(context: Context, name: String = "journey-follow.bin") {
+    private val file = AtomicFile(File(context.noBackupFilesDir, name))
 
     fun load(now: Instant = Instant.now()): JourneyFollowSnapshot? = synchronized(lock) {
         val snapshot = try {
