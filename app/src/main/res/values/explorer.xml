@@ -1,5 +1,30 @@
 <resources>
-    <string name="explorer_tagline">Vos trajets, simplement.</string>
-    <string name="explorer_search">Itinéraires, lignes et horaires</string>
-    <string name="explorer_search_filtered">Itinéraires · Ligne %1$s</string>
+    <string name="explorer_tagline">Bus et métro en Wallonie</string>
+    <string name="explorer_search">Rechercher un itinéraire</string>
+    <string name="explorer_vehicles_line">Véhicules · %1$s</string>
+    <string name="explorer_map_expand">Agrandir la carte</string>
+    <string name="explorer_map_reduce">Réduire la carte</string>
+    <string name="map_appearance">Carte</string>
+    <string name="map_detailed">Fond de carte détaillé</string>
+    <string name="map_detailed_hint">Affiche les routes en couleur et davantage de points d’intérêt.</string>
+    <string name="explorer_timetables">Horaires</string>
+    <string name="explorer_nearby">Arrêts proches</string>
+    <string name="nearby_radius">Dans un rayon de 2 km autour du centre de la carte.</string>
+    <string name="nearby_empty">Aucun arrêt dans cette zone. Déplacez la carte pour explorer un autre quartier.</string>
+    <string name="nearby_distance_m">%1$d m</string>
+    <string name="nearby_distance_km">%1$s km</string>
+    <string name="nearby_arrive">Y aller</string>
+    <string name="nearby_from">Partir d’ici</string>
+    <string name="nearby_departures">Prochains départs</string>
+    <string name="nearby_period">Horaires prévus pour les 3 prochaines heures, en heure belge.</string>
+    <string name="nearby_departures_empty">Aucun départ prévu à cet arrêt dans les 3 prochaines heures.</string>
+    <string name="nearby_direction_missing">Direction non renseignée</string>
+    <string name="nearby_tomorrow">Demain %1$s</string>
+    <string name="nearby_refresh">Actualiser les départs</string>
+    <string name="nearby_back">Retour</string>
+    <string name="nearby_retry">Réessayer</string>
+    <plurals name="nearby_platforms">
+        <item quantity="one">1 point d’arrêt</item>
+        <item quantity="other">%d points d’arrêt</item>
+    </plurals>
 </resources>

@@ -3,7 +3,7 @@
     android:viewportWidth="108" android:viewportHeight="108">
     <group android:scaleX="0.55" android:scaleY="0.55"
         android:translateX="26.5" android:translateY="27.2">
-        <path android:fillColor="@color/explorer_lime"
+        <path android:fillColor="#FFFFFF"
             android:pathData="M20,19 H71 V15.4 C71,14.3 72.2,13.8 73.1,14.4
                 L89.2,24.7 C90.2,25.3 90.2,26.7 89.2,27.3
                 L73.1,37.6 C72.2,38.2 71,37.7 71,36.6 V33 H58

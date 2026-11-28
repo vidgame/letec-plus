@@ -16,12 +16,26 @@
 
 Ces vérifications matérielles ne sont pas déclarées comme exécutées par la seule compilation.
 
-## Résultat de la vérification automatisée
+## Vérification de la version 0.2.0
 
-Le 8 novembre 2026, avec Java 21, Gradle 8.9 et SDK Android 35 :
+Le 22 novembre 2026, les compilations Android de développement et de distribution ont abouti avec Gradle 8.9 et le SDK 35.
 
-- `testDebugUnitTest lintDebug assembleDebug` : **BUILD SUCCESSFUL**.
-- 2 tests unitaires réussis, aucune erreur Lint bloquante.
-- Avertissements restants : textes français à extraire en ressources pour la traduction, configuration de transfert des données Android et mise à jour d’une dépendance. Les marqueurs MapLibre utilisent encore l’API d’annotations dépréciée.
-- Fond OpenFreeMap : style JSON reçu et valide.
-- Aucun test sur téléphone ni émulateur exécuté ; la liste ci-dessus reste à réaliser.
+- Les 45 tests unitaires Android et les 11 tests Python du relais et de la publication des horaires ont réussi. Lint signale 26 avertissements et aucune erreur bloquante.
+- Sur le Pixel 9 virtuel sous Android 16, la liste des arrêts de Namur a présenté les distances par rapport au centre de la carte. La fiche de NAMUR Rue Rogier a regroupé deux points d’arrêt et affiché un départ prévu de la ligne 2 vers Saint-Servais.
+- Un arrêt ajouté aux favoris a été rouvert depuis **Favoris**. **Partir d’ici** a prérempli le départ du calculateur. Une recherche de la rue de la Gare Fleurie à Jambes a abouti à une proposition avec ses étapes et son tracé sur la carte.
+- Depuis NAMUR Pont de France, toucher le départ de la ligne 4 vers MONT CHU a ouvert la fiche de la course correspondante, avec le passage à Pont de France à la même heure.
+- Une installation de test vierge a téléchargé les horaires sur le Wi-Fi et terminé leur import. Depuis **Arrêts proches**, **Y aller** a renseigné NAMUR Rue Rogier comme destination. La sélection a été conservée en paysage avec la taille du texte à 130 %, puis au retour en portrait.
+- La carte claire a été ouverte en plein écran. Le bouton Retour a rétabli l’accueil et sa barre de recherche. Le réglage **Fond de carte détaillé** a été activé puis désactivé depuis les paramètres.
+- L’APK de distribution est signé en v2 et v3 avec le même certificat que l’ancien APK du projet. Son manifeste cible Android 15 et accepte Android 8 ou ultérieur.
+
+## Vérification de la version 0.2.1
+
+- Sur le Pixel 9 virtuel, les dimensions de la carte et les positions des commandes de zoom, de localisation et de navigation sont restées identiques après six changements de zoom autour de Namur.
+- **Arrêts proches** a ouvert la fiche et les départs de NAMUR Rue Rogier après ces changements de zoom.
+- Les 45 tests unitaires Android ont réussi. Lint a signalé 26 avertissements et aucune erreur. L’APK signé a été installé en mise à jour avec le lanceur Windows.
+
+## Vérification de la version 0.2.2
+
+- Sur le Pixel 9 virtuel, **Utiliser ma position** a renseigné le départ à partir d’une position simulée à Namur et conservé le repère cartographique en destination.
+- Sur une copie sans autorisation préalable, toucher le bouton a ouvert la demande Android. Le refus a affiché le lien **Autorisations**. Une deuxième tentative accordée a rempli le départ sans quitter le formulaire.
+- Les 45 tests unitaires Android et le contrôle Lint ont abouti.

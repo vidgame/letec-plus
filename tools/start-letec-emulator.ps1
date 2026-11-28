@@ -12,6 +12,68 @@ if ($Avd -notmatch '^[\w.-]+$' -or !((& $emulator -list-avds) -contains $Avd)) {
     throw "Appareil virtuel introuvable : $Avd"
 }
 
+$projectDir = Split-Path -Parent $PSScriptRoot
+$apkPath = Join-Path $projectDir 'LETEC-plus-0.2.3.apk'
+if (!(Test-Path -LiteralPath $apkPath -PathType Leaf)) {
+    $apkPath = Join-Path $projectDir 'app\build\outputs\apk\debug\app-debug.apk'
+}
+if (!(Test-Path -LiteralPath $apkPath -PathType Leaf)) {
+    throw "APK introuvable. Placez LETEC-plus-0.2.3.apk dans le dossier du projet ou compilez avec gradlew.bat assembleDebug."
+}
+
+function Open-Letec([string]$Serial) {
+    for ($attempt = 0; $attempt -lt 90; $attempt++) {
+        if ((& $adb -s $Serial shell getprop sys.boot_completed) -eq '1') { break }
+        Start-Sleep -Seconds 2
+    }
+    if ($attempt -eq 90) { throw "Android ne termine pas son démarrage." }
+    $installedHash = ''
+    $installed = & $adb -s $Serial shell pm path be.letecplus
+    foreach ($entry in $installed) {
+        if ($entry -match '^package:([/A-Za-z0-9._+=~-]+/base\.apk)$') {
+            $remoteApk = $Matches[1]
+            $hashLine = & $adb -s $Serial shell sha256sum $remoteApk
+            if ($hashLine -match '^([a-fA-F0-9]{64})') { $installedHash = $Matches[1] }
+            break
+        }
+    }
+    $hashAlgorithm = [Security.Cryptography.SHA256]::Create()
+    $stream = [IO.File]::OpenRead($apkPath)
+    try {
+        $localHash = [BitConverter]::ToString($hashAlgorithm.ComputeHash($stream)).Replace('-', '')
+    } finally {
+        $stream.Dispose()
+        $hashAlgorithm.Dispose()
+    }
+    if ($installedHash -ne $localHash) {
+        & $adb -s $Serial install -r $apkPath
+        if ($LASTEXITCODE) { throw "Android a refusé la mise à jour de LETEC+." }
+    }
+    & $adb -s $Serial shell am start -W -n be.letecplus/.MainActivity
+    if ($LASTEXITCODE) { throw "Impossible de lancer LETEC+ sur $Serial." }
+    Write-Host "LETEC+ est ouvert sur $Avd ($Serial)."
+}
+
+function Get-AvdName([string]$Serial) {
+    $start = New-Object System.Diagnostics.ProcessStartInfo
+    $start.FileName = $adb
+    $start.Arguments = "-s $Serial shell getprop ro.boot.qemu.avd_name"
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $probe = [Diagnostics.Process]::Start($start)
+    try {
+        if (!$probe.WaitForExit(3000)) {
+            $probe.Kill()
+            return ''
+        }
+        return $probe.StandardOutput.ReadToEnd().Trim()
+    } finally {
+        $probe.Dispose()
+    }
+}
+
 function Test-PortPair([int]$Port) {
     $listeners = @()
     try {
@@ -40,8 +102,8 @@ try {
     foreach ($row in (& $adb devices)) {
         if ($row -match '^(emulator-\d+)\s+device\s*$') {
             $serial = $Matches[1]
-            if ((& $adb -s $serial emu avd name | Select-Object -First 1) -eq $Avd) {
-                Write-Host "$Avd est déjà disponible dans Android Studio ($serial)."
+            if ((Get-AvdName $serial) -eq $Avd) {
+                Open-Letec $serial
                 return
             }
         }
@@ -55,10 +117,8 @@ try {
         if ($process.HasExited -and $process.ExitCode -ne 0) { throw "Arrêt de l’émulateur (code $($process.ExitCode))." }
         $devices = & $adb devices
         if ($devices -match "^emulator-$port\s+device\s*$") {
-            if ((& $adb -s "emulator-$port" shell getprop sys.boot_completed) -eq '1') {
-                Write-Host "$Avd est prêt dans Android Studio (emulator-$port)."
-                return
-            }
+            Open-Letec "emulator-$port"
+            return
         }
         Start-Sleep -Seconds 2
     }

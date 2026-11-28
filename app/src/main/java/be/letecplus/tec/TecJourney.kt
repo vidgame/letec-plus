@@ -22,6 +22,8 @@ internal data class JourneyCall(
     val gpsArrival: Boolean = false,
     val gpsDeparture: Boolean = false,
     val sequence: Int? = null,
+    val scheduledArrival: Long? = null,
+    val scheduledDeparture: Long? = null,
 )
 internal data class JourneyTrip(
     val line: String, val mode: TecMode, val headsign: String, val calls: List<JourneyCall>,

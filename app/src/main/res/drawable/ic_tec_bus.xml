@@ -1,7 +1,11 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="30dp" android:height="30dp" android:viewportWidth="30" android:viewportHeight="30">
-    <path android:fillColor="@color/explorer_forest" android:strokeColor="#FFFFFF" android:strokeWidth="1.5"
-        android:pathData="M15,1 A14,14 0,1 0,15 29 A14,14 0,1 0,15 1" />
-    <path android:fillColor="@color/explorer_lime" android:fillType="evenOdd"
-        android:pathData="M10,8 Q15,6 20,8 Q22,9 22,12 V19 Q22,21 20,21 V22 H18 V21 H12 V22 H10 V21 Q8,21 8,19 V12 Q8,9 10,8 Z M10,11 V15 H20 V11 Z M10,17 V19 H12 V17 Z M18,17 V19 H20 V17 Z" />
+    android:width="32dp" android:height="32dp" android:viewportWidth="32" android:viewportHeight="32">
+    <!-- Live GPS position -->
+    <path android:fillColor="#29000000" android:pathData="M16,2.8 A13.6,13.6 0,1 0,16 30 A13.6,13.6 0,1 0,16 2.8 Z" />
+    <path android:fillColor="@color/explorer_forest" android:strokeColor="#FFFFFF" android:strokeWidth="2"
+        android:pathData="M16,2.5 A13.5,13.5 0,1 0,16 29.5 A13.5,13.5 0,1 0,16 2.5 Z" />
+    <group android:pivotX="12" android:pivotY="12" android:scaleX="0.68" android:scaleY="0.68"
+        android:translateX="4" android:translateY="4">
+        <path android:fillColor="#FFFFFF" android:pathData="M4,16c0,0.88 0.39,1.67 1,2.22V20c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1h8v1c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1.78c0.61,-0.55 1,-1.34 1,-2.22V6c0,-3.5 -3.58,-4 -8,-4s-8,0.5 -8,4v10zM7.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5S6.67,14 7.5,14s1.5,0.67 1.5,1.5S8.33,17 7.5,17zM16.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5zM18,11H6V6h12v5z" />
+    </group>
 </vector>

@@ -36,6 +36,27 @@ internal class TecFavorites(context: Context) {
             FavoriteJourney(data.getJSONObject("from").journeyPlace(), data.getJSONObject("to").journeyPlace())
         }.sortedBy(FavoriteJourney::title)
 
+    val stops: List<TecStop>
+        get() = read(STOP) { id, data ->
+            val place = data.journeyPlace()
+            TecStop(id, place.name, place.point)
+        }.sortedWith(compareBy<TecStop> { it.name }.thenBy { it.id })
+
+    fun hasStop(area: NearbyStop) = area.platforms.any { preferences.contains(STOP + it.id) }
+
+    fun toggleStop(area: NearbyStop): Boolean = synchronized(lock) {
+        if (hasStop(area)) {
+            preferences.edit().apply { area.platforms.forEach { remove(STOP + it.id) } }.apply()
+            false
+        } else {
+            val stop = area.main
+            preferences.edit().putString(STOP + stop.id, JourneyPlace(stop.name, stop.point, stop).toJson().toString()).apply()
+            true
+        }
+    }
+
+    fun removeStop(stop: TecStop) = remove(STOP + stop.id)
+
     fun hasLine(routeId: String) = preferences.contains(LINE + routeId)
 
     fun hasJourney(journey: FavoriteJourney) = preferences.contains(JOURNEY + journey.key)
@@ -54,23 +75,6 @@ internal class TecFavorites(context: Context) {
     fun removeLine(routeId: String) = remove(LINE + routeId)
 
     fun removeJourney(journey: FavoriteJourney) = remove(JOURNEY + journey.key)
-
-    private fun JourneyPlace.toJson() = JSONObject().apply {
-        put("name", name)
-        put("lat", point.latitude)
-        put("lon", point.longitude)
-        stop?.let { put("stop", it.id) }
-    }
-
-    private fun JSONObject.journeyPlace(): JourneyPlace {
-        val point = TecPoint(getDouble("lat"), getDouble("lon"))
-        if (point.latitude !in -90.0..90.0 || point.longitude !in -180.0..180.0) {
-            throw JSONException("Coordonnées du favori invalides")
-        }
-        val name = getString("name")
-        val stop = optString("stop").takeIf(String::isNotBlank)?.let { TecStop(it, name, point) }
-        return JourneyPlace(name, point, stop)
-    }
 
     private fun remove(key: String) = synchronized(lock) {
         preferences.edit().remove(key).apply()
@@ -98,5 +102,23 @@ internal class TecFavorites(context: Context) {
         val lock = Any()
         const val LINE = "line:"
         const val JOURNEY = "journey:"
+        const val STOP = "stop:"
     }
+}
+
+internal fun JourneyPlace.toJson() = JSONObject().apply {
+    put("name", name)
+    put("lat", point.latitude)
+    put("lon", point.longitude)
+    stop?.let { put("stop", it.id) }
+}
+
+internal fun JSONObject.journeyPlace(): JourneyPlace {
+    val point = TecPoint(getDouble("lat"), getDouble("lon"))
+    if (point.latitude !in -90.0..90.0 || point.longitude !in -180.0..180.0) {
+        throw JSONException("Coordonnées du favori invalides")
+    }
+    val name = getString("name")
+    val stop = optString("stop").takeIf(String::isNotBlank)?.let { TecStop(it, name, point) }
+    return JourneyPlace(name, point, stop)
 }
