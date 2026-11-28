@@ -1,5 +1,9 @@
 <resources>
     <string name="tec_favorites">Favoris</string>
+    <string name="tec_favorite_stops">Arrêts favoris</string>
+    <string name="tec_favorite_stops_empty">Ouvrez un arrêt proche et touchez son étoile pour retrouver ses départs ici.</string>
+    <string name="tec_favorite_stop_add">Ajouter l’arrêt aux favoris</string>
+    <string name="tec_favorite_stop_remove">Retirer l’arrêt des favoris</string>
     <string name="tec_favorite_lines">Lignes favorites</string>
     <string name="tec_favorite_journeys">Trajets favoris</string>
     <string name="tec_favorite_lines_empty">Touchez l’étoile à côté d’une ligne pour retrouver ses horaires ici.</string>

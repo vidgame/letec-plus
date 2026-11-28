@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.Gravity
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.addCallback
@@ -20,9 +21,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.location.LocationManagerCompat
 import androidx.lifecycle.lifecycleScope
+import be.letecplus.tec.JourneyAlerts
 import be.letecplus.tec.JourneyPlace
 import be.letecplus.tec.TecPoint
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.maplibre.android.MapLibre
 import org.maplibre.android.annotations.Icon
 import org.maplibre.android.annotations.IconFactory
@@ -43,7 +51,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var destinationIcon: Icon
     private lateinit var positionIcon: Icon
     private var map: MapLibreMap? = null
-    private var position: Location? = null
+    private val locationFix = MutableStateFlow<Location?>(null)
+    private val position get() = locationFix.value
+    private var departurePermission: CompletableDeferred<Boolean>? = null
     private var destination: Destination? = null
     private var destinationMarker: Marker? = null
     private var positionMarker: Marker? = null
@@ -51,10 +61,17 @@ class MainActivity : ComponentActivity() {
     private var started = false
     private var follow = false
     private var followNeedsRecenter = false
+    private var settingsPage: SettingsPage? = null
     private val journeyNotifications = JourneyNotifications(this)
     private val settings by lazy { getSharedPreferences("journey_settings", MODE_PRIVATE) }
     private val alightingAlertsEnabled get() = settings.getBoolean("alighting_alerts", true)
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val departureRequest = departurePermission
+        if (departureRequest != null) {
+            departurePermission = null
+            departureRequest.complete(hasLocationPermission())
+            return@registerForActivityResult
+        }
         if (hasLocationPermission()) {
             if (tec.isJourneyFollowActive) {
                 JourneyLocationService.start(this)
@@ -68,7 +85,7 @@ class MainActivity : ComponentActivity() {
     }
     private val listener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
-            position = location
+            locationFix.value = location
             screen.clearLocationStatus()
             renderPosition()
             updateJourneyLocation(location)
@@ -103,7 +120,9 @@ class MainActivity : ComponentActivity() {
             onZoomOut = { map?.animateCamera(CameraUpdateFactory.zoomOut()) },
             onLocate = ::locate,
             onClear = ::clearDestination,
-            onPlan = ::openTecSearch,
+            onPlan = { openTecSearch(journey = true) },
+            onLines = { openTecSearch(journey = false) },
+            onNearby = { tec.showNearby() },
             onRetry = ::loadStyle,
             onLocationSettings = ::openLocationSettings,
             onTecToggle = { tec.toggle() },
@@ -143,13 +162,20 @@ class MainActivity : ComponentActivity() {
             onAlightingApproach = { alightingAlertsEnabled && journeyNotifications.showAlighting(it) },
             onClearAlightingAlert = journeyNotifications::clearAlighting,
             automaticJourneyProgress = { settings.getBoolean("automatic_progress", true) },
-        ) { follow = false }
+            currentPosition = ::currentOrigin,
+            locateDeparture = ::locateDeparture,
+            openLocationSettings = ::openLocationSettings,
+            stopFollowingLocation = { follow = false },
+            requestNotificationPermission = journeyNotifications::requestPermission,
+        )
+        JourneyAlertScheduler.scheduleAll(this)
+        if (savedInstanceState == null) openJourneyAlert(intent)
         lifecycleScope.launch {
             JourneyLocationService.locations.collect(::updateJourneyLocation)
         }
         onBackPressedDispatcher.addCallback(this) {
             if (!tec.closeLineTimetable() && !tec.closeJourneyMap() &&
-                !screen.collapseTecTrip() && !tec.closeTripOrShowCourses()
+                !screen.collapseTecTrip() && !tec.closeTripOrShowCourses() && !screen.leaveMapFocus()
             ) {
                 isEnabled = false
                 onBackPressedDispatcher.onBackPressed()
@@ -157,12 +183,19 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContentView(screen.root)
+        screen.setMapFocus(savedInstanceState?.getBoolean("focused_map") == true)
         screen.showDestination(destination)
+        savedInstanceState?.let(tec::restoreBrowsingState)
+        if (savedInstanceState?.getBoolean("settings_open") == true) showSettings()
         mapView.addOnDidFailLoadingMapListener { screen.showMapState(ExplorerScreen.MapState.UNAVAILABLE) }
         mapView.getMapAsync { ready ->
             map = ready
             ready.uiSettings.isCompassEnabled = true
-            if (savedInstanceState == null) ready.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(50.4669, 4.8675), 12.0))
+            ready.uiSettings.compassGravity = Gravity.BOTTOM or Gravity.START
+            val density = resources.displayMetrics.density
+            ready.uiSettings.setCompassMargins((12 * density).toInt(), 0, 0, (42 * density).toInt())
+            if (savedInstanceState == null) ready.moveCamera(CameraUpdateFactory.newLatLngZoom(
+                LatLng(TecMap.NAMUR.latitude, TecMap.NAMUR.longitude), 13.4))
             ready.addOnMapLongClickListener { point ->
                 if (tec.isJourneyMapOpen) return@addOnMapLongClickListener true
                 destination = Destination(point.latitude, point.longitude)
@@ -182,7 +215,8 @@ class MainActivity : ComponentActivity() {
         val ready = map ?: return
         screen.showMapState(ExplorerScreen.MapState.LOADING)
         tec.beforeStyleChange()
-        ready.setStyle("https://tiles.openfreemap.org/styles/liberty") { style ->
+        val styleName = if (getPreferences(MODE_PRIVATE).getBoolean("detailed_map", false)) "liberty" else "positron"
+        ready.setStyle("https://tiles.openfreemap.org/styles/$styleName") { style ->
             screen.showMapState(ExplorerScreen.MapState.READY)
             tec.styleLoaded(style)
             renderDestination()
@@ -195,13 +229,10 @@ class MainActivity : ComponentActivity() {
         follow = true
         followNeedsRecenter = true
         if (!hasLocationPermission()) {
-            if (getPreferences(MODE_PRIVATE).getBoolean("asked_location", false) &&
-                !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION) &&
-                !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)) {
+            if (locationPermissionNeedsSettings()) {
                 openLocationSettings()
             } else {
-                getPreferences(MODE_PRIVATE).edit().putBoolean("asked_location", true).apply()
-                permissions.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                requestLocationPermission()
             }
         } else {
             startLocation()
@@ -209,10 +240,46 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun locationPermissionNeedsSettings() =
+        getPreferences(MODE_PRIVATE).getBoolean("asked_location", false) &&
+            !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION) &&
+            !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)
+
+    private fun requestLocationPermission() {
+        getPreferences(MODE_PRIVATE).edit().putBoolean("asked_location", true).apply()
+        permissions.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+    }
+
+    private suspend fun locateDeparture(): DepartureLocation {
+        if (!hasLocationPermission()) {
+            if (locationPermissionNeedsSettings()) {
+                return DepartureLocation.Unavailable(R.string.location_denied, R.string.permission_settings)
+            }
+            val granted = departurePermission?.await() ?: CompletableDeferred<Boolean>().let { pending ->
+                departurePermission = pending
+                requestLocationPermission()
+                pending.await()
+            }
+            if (!granted) return DepartureLocation.Unavailable(R.string.location_denied, R.string.permission_settings)
+        }
+        if (!LocationManagerCompat.isLocationEnabled(manager)) {
+            return DepartureLocation.Unavailable(R.string.location_disabled, R.string.location_settings)
+        }
+        startLocation()
+        val place = currentOrigin() ?: withTimeoutOrNull(15_000) {
+            locationFix.first { currentOrigin() != null }
+            currentOrigin()
+        } ?: return DepartureLocation.Unavailable(R.string.location_unavailable)
+        return if (place.point.nearServiceArea) DepartureLocation.Found(place)
+            else DepartureLocation.Unavailable(R.string.tec_journey_position_outside)
+    }
+
     private fun showSettings() {
+        if (settingsPage?.isShowing == true) return
         val scheduleSettings = getSharedPreferences("tec_schedule", MODE_PRIVATE)
-        SettingsPage(
+        settingsPage = SettingsPage(
             this, alightingAlertsEnabled, settings.getBoolean("automatic_progress", true),
+            detailedMap = getPreferences(MODE_PRIVATE).getBoolean("detailed_map", false),
             allowSmallMobileUpdates = scheduleSettings.getBoolean("allow_small_mobile_updates", true),
             onAlertsChanged = { enabled ->
                 settings.edit().putBoolean("alighting_alerts", enabled).apply()
@@ -225,6 +292,10 @@ class MainActivity : ComponentActivity() {
             onSmallMobileUpdatesChanged = { enabled ->
                 scheduleSettings.edit().putBoolean("allow_small_mobile_updates", enabled).apply()
             },
+            onDetailedMapChanged = { enabled ->
+                getPreferences(MODE_PRIVATE).edit().putBoolean("detailed_map", enabled).apply()
+                loadStyle()
+            },
             onGps = { startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
             onPermissions = { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) },
             onNotificationSettings = {
@@ -232,7 +303,10 @@ class MainActivity : ComponentActivity() {
             },
             onDataInfo = tec::showDataInfo,
             onDataSource = tec::openSource,
-        ).show()
+        ).also { page ->
+            page.setOnDismissListener { settingsPage = null }
+            page.show()
+        }
     }
 
     private fun updateJourneyLocation(location: Location) {
@@ -331,14 +405,35 @@ class MainActivity : ComponentActivity() {
         destination = null
         screen.showDestination(null)
     }
-    private fun openTecSearch() {
-        val origin = position?.takeIf {
-            hasLocationPermission() && SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos <= 120_000_000_000L
-        }?.let { JourneyPlace(getString(R.string.my_location), TecPoint(it.latitude, it.longitude)) }
+    private fun currentOrigin() = position?.takeIf {
+        hasLocationPermission() && LocationManagerCompat.isLocationEnabled(manager) &&
+            SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos in 0L..120_000_000_000L
+    }?.let { JourneyPlace(getString(R.string.my_location), TecPoint(it.latitude, it.longitude)) }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openJourneyAlert(intent)
+    }
+
+    /** A departure reminder was tapped: show its journey, calculated with live data, ready to be followed. */
+    private fun openJourneyAlert(intent: Intent?) {
+        val key = intent?.getStringExtra(EXTRA_JOURNEY_ALERT) ?: return
+        intent.removeExtra(EXTRA_JOURNEY_ALERT)
+        val alert = JourneyAlerts(this)[key] ?: return
+        lifecycleScope.launch {
+            val shown = withContext(Dispatchers.IO) { JourneyAlertScheduler.alertJourneyCache(this@MainActivity, key).load() }
+            if (shown != null) return@launch tec.openJourney(shown.journey)
+            val here = currentOrigin().takeIf { alert.fromCurrentLocation }
+            tec.openSavedJourney(here?.let { alert.journey.copy(from = it) } ?: alert.journey)
+        }
+    }
+
+    private fun openTecSearch(journey: Boolean) {
         val pin = destination?.let {
             JourneyPlace(getString(R.string.tec_journey_pin), TecPoint(it.latitude, it.longitude))
         }
-        tec.showSearch(journey = true, position = origin, pin = pin)
+        tec.showSearch(journey = journey, position = currentOrigin(), pin = pin)
     }
     override fun onStart() { super.onStart(); started = true; mapView.onStart(); if (hasLocationPermission()) startLocation() }
     override fun onResume() {
@@ -355,6 +450,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onStop() { started = false; stopLocation(); mapView.onStop(); super.onStop() }
     override fun onDestroy() {
+        settingsPage?.dismiss()
         JourneyLocationService.stop(this)
         tec.close()
         mapView.onDestroy()
@@ -364,6 +460,9 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         mapView.onSaveInstanceState(outState)
+        tec.saveBrowsingState(outState)
+        outState.putBoolean("settings_open", settingsPage?.isShowing == true)
+        outState.putBoolean("focused_map", screen.isMapFocused)
         outState.putBoolean("tec_live", tec.enabled)
         outState.putString("tec_line", tec.lineFilter)
         outState.putString("tec_route_id", tec.routeFilter)

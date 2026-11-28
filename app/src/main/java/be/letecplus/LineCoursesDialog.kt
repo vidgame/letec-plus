@@ -90,6 +90,7 @@ internal class LineCoursesDialog(
     private var directionsLoading = true
     private var departureToRestore = initialDepartureKey
     private var selectedCourse: TecLineCourse? = null
+    val displayedDeparture get() = selectedCourse?.key ?: departureToRestore
     private var stops = emptyList<TecTripStop>()
     private val date = actionButton(ink, ::showCalendar).apply {
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE

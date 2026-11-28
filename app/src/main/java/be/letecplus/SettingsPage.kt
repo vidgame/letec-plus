@@ -11,14 +11,12 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import kotlin.math.roundToInt
 
 internal class SettingsPage(
@@ -26,9 +24,11 @@ internal class SettingsPage(
     alerts: Boolean,
     automatic: Boolean,
     allowSmallMobileUpdates: Boolean,
+    detailedMap: Boolean,
     onAlertsChanged: (Boolean) -> Unit,
     onAutomaticChanged: (Boolean) -> Unit,
     onSmallMobileUpdatesChanged: (Boolean) -> Unit,
+    onDetailedMapChanged: (Boolean) -> Unit,
     onGps: () -> Unit,
     onPermissions: () -> Unit,
     onNotificationSettings: () -> Unit,
@@ -43,6 +43,9 @@ internal class SettingsPage(
 
     private val content = column().apply {
         setPadding(dp(16), dp(16), dp(16), dp(24))
+        addView(section(R.string.map_appearance,
+            toggle(R.string.map_detailed, R.string.map_detailed_hint, detailedMap, onDetailedMapChanged),
+        ))
         addView(section(R.string.tec_settings_journey,
             toggle(R.string.tec_settings_alighting_alerts, R.string.tec_settings_alerts_detail, alerts, onAlertsChanged),
             toggle(R.string.tec_settings_automatic_progress, R.string.tec_settings_automatic_detail, automatic, onAutomaticChanged),
@@ -68,28 +71,10 @@ internal class SettingsPage(
         super.onCreate(savedInstanceState)
         val page = column().apply {
             setBackgroundColor(this@SettingsPage.background)
-            addView(row().apply {
-                setBackgroundColor(Color.WHITE)
-                addView(ImageButton(context).apply {
-                    setImageResource(R.drawable.ic_tec_search_back)
-                    setColorFilter(ink)
-                    contentDescription = context.getString(R.string.tec_close)
-                    setBackgroundResource(selectableBackground())
-                    setOnClickListener { dismiss() }
-                }, LinearLayout.LayoutParams(dp(56), dp(56)))
-                addView(text(R.string.tec_settings, 22, ink, true).apply {
-                    ViewCompat.setAccessibilityHeading(this, true)
-                })
-            })
+            addView(TransitUi(context).pageHeader(text(R.string.tec_settings, 25, ink, true), ::dismiss))
             addView(ScrollView(context).apply { addView(content) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         }
-        ViewCompat.setOnApplyWindowInsetsListener(page) { view, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            WindowInsetsCompat.CONSUMED
-        }
-        setContentView(page)
-        window?.setLayout(MATCH_PARENT, MATCH_PARENT)
+        fitTransitPage(page)
     }
 
     private fun section(title: Int, vararg rows: LinearLayout) = column().apply {

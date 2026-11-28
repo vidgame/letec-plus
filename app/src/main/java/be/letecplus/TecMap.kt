@@ -7,12 +7,15 @@ import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.PointF
 import android.graphics.RectF
 import android.net.Uri
+import android.os.Bundle
 import androidx.core.graphics.drawable.toBitmap
 import be.letecplus.tec.AlightingProximity
 import be.letecplus.tec.FavoriteJourney
 import be.letecplus.tec.FavoriteLine
+import be.letecplus.tec.JourneyAlerts
 import be.letecplus.tec.JourneyFollowCache
 import be.letecplus.tec.JourneyFollowSnapshot
 import be.letecplus.tec.JourneyLeg
@@ -20,6 +23,7 @@ import be.letecplus.tec.JourneyPlace
 import be.letecplus.tec.JourneyRideProgress
 import be.letecplus.tec.RideProgressEvent
 import be.letecplus.tec.JourneySegment
+import be.letecplus.tec.NearbyStop
 import be.letecplus.tec.SchedulePreparation
 import be.letecplus.tec.TecLineCourse
 import be.letecplus.tec.TecLineMap
@@ -34,6 +38,7 @@ import be.letecplus.tec.TecRepository
 import be.letecplus.tec.TecRepository.LiveStatus
 import be.letecplus.tec.TecRoute
 import be.letecplus.tec.TecScheduleInfo
+import be.letecplus.tec.TecSchedule
 import be.letecplus.tec.TecScheduledVehicle
 import be.letecplus.tec.TecStop
 import be.letecplus.tec.TecTripKey
@@ -122,7 +127,11 @@ internal class TecMap(
     private val onAlightingApproach: (stop: String) -> Boolean,
     private val onClearAlightingAlert: () -> Unit,
     private val automaticJourneyProgress: () -> Boolean,
+    private val currentPosition: () -> JourneyPlace?,
+    private val locateDeparture: suspend () -> DepartureLocation,
+    private val openLocationSettings: () -> Unit,
     private val stopFollowingLocation: () -> Unit,
+    private val requestNotificationPermission: () -> Unit = {},
 ) {
     private val repository = TecRepository.get(activity)
     private val favorites = TecFavorites(activity.applicationContext)
@@ -171,6 +180,11 @@ internal class TecMap(
         private set
     private var openCoursesAfterSearch = false
     private var favoritesDialog: TecFavoritesDialog? = null
+    private var nearbyDialog: NearbyStopsDialog? = null
+    private val browsingStopsOrFavorites get() = nearbyDialog != null || favoritesDialog != null
+    private var nearbyJob: Job? = null
+    private var nearbyCenter: TecPoint? = null
+    private var nearbyAreas = emptyList<NearbyStop>()
     private val journeyLayer = JourneyMapLayer(activity)
     private var mapJourney: TecJourney? = null
     val isJourneyMapOpen get() = mapJourney != null
@@ -221,9 +235,11 @@ internal class TecMap(
         map.addOnCameraMoveStartedListener {
             cameraMoving = true
             viewportJob?.cancel()
+            nearbyJob?.cancel()
         }
         map.addOnCameraIdleListener {
             cameraMoving = false
+            updateNearbyViewport()
             updateLive()
         }
         map.addOnMapClickListener { point ->
@@ -245,7 +261,11 @@ internal class TecMap(
                 .mapNotNull { displayedStops[it.getStringProperty("id")] }.minByOrNull { distance(it.point) }
             when {
                 icon != null -> showVehicle(icon)
-                stop != null && (vehicle == null || distance(stop.point) < distance(vehicle.point)) -> showStop(stop)
+                stop != null && (vehicle == null || distance(stop.point) < distance(vehicle.point)) -> {
+                    val area = if (routeFilter == null && selected == null && selectedCourse == null)
+                        nearbyAreas.firstOrNull { it.main.id == stop.id } else null
+                    if (area != null) showNearby(area) else showStop(stop)
+                }
                 vehicle != null -> showVehicle(vehicle)
                 else -> return@addOnMapClickListener false
             }
@@ -297,9 +317,10 @@ internal class TecMap(
         val selectedColor = Expression.switchCase(metro,
             Expression.color(activity.getColor(R.color.tec_metro_selected)), lime)
         style.addLayer(CircleLayer(STOP_LAYER_ID, STOP_SOURCE).withProperties(
-            circleRadius(Expression.switchCase(stopSelected, Expression.literal(6f), Expression.literal(4f))),
+            circleRadius(Expression.switchCase(stopSelected, Expression.literal(6f), Expression.literal(3.6f))),
             circleColor(Expression.switchCase(stopSelected, selectedColor, white)),
-            circleStrokeColor(routeColor), circleStrokeWidth(2f),
+            circleStrokeColor(Expression.switchCase(metro, metroColor, Expression.color(activity.getColor(R.color.transit_primary)))),
+            circleStrokeWidth(1.8f),
         ).apply { minZoom = 8f })
         style.addLayer(SymbolLayer(STOP_LABEL_LAYER_ID, STOP_SOURCE).withProperties(
             textField(Expression.get("name")), textFont(arrayOf("Noto Sans Regular")),
@@ -329,6 +350,7 @@ internal class TecMap(
         renderJourneyLayer()
         if (journeyFollowIndex == null && journeyGeometry.isNotEmpty()) fitJourney()
         renderTrace()
+        updateNearbyViewport()
         updateLive()
     }
 
@@ -336,6 +358,8 @@ internal class TecMap(
         foreground = true
         refreshOnResume = true
         prepareSchedule()
+        updateNearbyViewport()
+        nearbyDialog?.setForeground(true)
         updateLive()
         updateTripPolling()
         if (!restoredJourney) {
@@ -343,7 +367,7 @@ internal class TecMap(
             scope.launch {
                 val cached = withContext(Dispatchers.IO) { journeyFollowCache.load() }
                 if (!foreground) restoredJourney = false
-                else if (cached != null && mapJourney == null && search == null && favoritesDialog == null && lineCourses == null) {
+                else if (cached != null && mapJourney == null && search == null && !browsingStopsOrFavorites && lineCourses == null) {
                     showJourneyMap(cached.journey, cached)
                 }
             }
@@ -352,6 +376,8 @@ internal class TecMap(
 
     fun stop() {
         foreground = false
+        nearbyJob?.cancel()
+        nearbyDialog?.setForeground(false)
         viewportJob?.cancel()
         if (!isJourneyFollowActive) {
             clearJourneyLocation()
@@ -368,6 +394,7 @@ internal class TecMap(
         openCoursesAfterSearch = false
         search?.dismiss()
         lineCourses?.dismiss()
+        nearbyDialog?.dismiss()
         favoritesDialog?.dismiss()
         scope.cancel()
     }
@@ -463,18 +490,16 @@ internal class TecMap(
         dialog(R.string.tec_data_info).setMessage(details.joinToString("\n\n")).show()
     }
 
-    fun showSearch(journey: Boolean, position: JourneyPlace?, pin: JourneyPlace?, savedJourney: FavoriteJourney? = null) {
+    fun showSearch(journey: Boolean, position: JourneyPlace?, pin: JourneyPlace?, savedJourney: FavoriteJourney? = null,
+                   prefilledFrom: JourneyPlace? = null, prefilledTo: JourneyPlace? = null, restored: Bundle? = null) {
         if (search != null) {
             closeJourneyMap()
             return
         }
         val dialog = TecSearchDialog(activity, journey, position, pin, repository.schedule.preparation,
-            load = {
-                withContext(Dispatchers.IO) { repository.schedule.searchCatalog() } ?: run {
-                    prepareSchedule().join()
-                    withContext(Dispatchers.IO) { repository.schedule.searchCatalog() }
-                }
-            },
+            prefilledFrom = prefilledFrom, prefilledTo = prefilledTo, restored = restored,
+            locateDeparture = locateDeparture, openLocationSettings = openLocationSettings,
+            load = { readSchedule { schedule, _ -> schedule.searchCatalog() } },
             plan = plan@{ from, to, departure, showSchedulePreparation ->
                 fun walking() = directWalkingJourney(from, to, maxOf(departure, Instant.now()))
                 if (!withContext(Dispatchers.IO) { repository.schedule.hasJourneyCache() }) {
@@ -518,7 +543,9 @@ internal class TecMap(
             toggleLineFavorite = { favorites.toggleLine(FavoriteLine(it.routeId, it.label, it.mode, it.directions)) },
             savedJourney = savedJourney,
             isJourneyFavorite = favorites::hasJourney,
-            toggleJourneyFavorite = favorites::toggleJourney,
+            toggleJourneyFavorite = { journey ->
+                favorites.toggleJourney(journey).also { added -> if (!added) forgetJourneyAlert(activity, journey) }
+            },
             showJourneyMap = ::showJourneyMap,
             positions = { repository.live.snapshot?.freshVehiclesByTrip(Instant.now()).orEmpty() },
             onClosed = {
@@ -911,6 +938,28 @@ internal class TecMap(
         loadTrip(course.key, fit = true, focus = focus)
     }
 
+    /** Shows a journey computed elsewhere (a departure reminder) on the map, ready to be followed. */
+    fun openJourney(journey: TecJourney) {
+        favoritesDialog?.dismiss()
+        nearbyDialog?.dismiss()
+        if (isJourneyFollowActive) return
+        if (mapJourney != null) closeJourneyMap(returnToOptions = false)
+        search?.dismiss()
+        activity.window.decorView.post { showJourneyMap(journey) }
+    }
+
+    fun openSavedJourney(journey: FavoriteJourney) {
+        favoritesDialog?.dismiss()
+        nearbyDialog?.dismiss()
+        if (mapJourney != null && !isJourneyFollowActive) closeJourneyMap(returnToOptions = false)
+        if (isJourneyFollowActive) return
+        search?.dismiss()
+        // Dismiss listeners run on the next loop: open the search once they have cleared the previous one.
+        activity.window.decorView.post {
+            if (search == null) showSearch(journey = true, position = null, pin = null, savedJourney = journey)
+        }
+    }
+
     fun showFavorites() {
         if (favoritesDialog != null || mapJourney != null) return
         val panel = TecFavoritesDialog(activity,
@@ -924,8 +973,15 @@ internal class TecMap(
                 favoritesDialog?.dismiss()
                 showSearch(journey = true, position = null, pin = null, savedJourney = journey)
             },
+            onStop = { showNearby(saved = it) },
             removeLine = { favorites.removeLine(it.routeId); renderFavorites() },
-            removeJourney = { favorites.removeJourney(it); renderFavorites() },
+            removeJourney = {
+                favorites.removeJourney(it)
+                forgetJourneyAlert(activity, it)
+                renderFavorites()
+            },
+            removeStop = { favorites.removeStop(it); renderFavorites() },
+            editAlert = { showJourneyAlertDialog(activity, it, requestNotificationPermission, ::renderFavorites) },
             closed = {
                 favoritesDialog = null
                 updateLive()
@@ -940,7 +996,104 @@ internal class TecMap(
     }
 
     private fun renderFavorites() {
-        favoritesDialog?.render(favorites.lines, favorites.journeys)
+        val alerts = JourneyAlerts(activity).all.associate { it.key to activity.journeyAlertLabel(it) }
+        favoritesDialog?.render(favorites.lines, favorites.journeys, favorites.stops, alerts)
+    }
+
+    fun showNearby(initial: NearbyStop? = null, saved: TecStop? = null, restored: Bundle? = null) {
+        if (nearbyDialog != null || mapJourney != null) return
+        val center = restored?.let { TecPoint(it.getDouble("lat"), it.getDouble("lon")) }
+            ?: saved?.point ?: map?.cameraPosition?.target?.tecPoint() ?: NAMUR
+        val panel = NearbyStopsDialog(activity, initial, saved, center, restored, repository.schedule.preparation,
+            loadStops = { readSchedule { schedule, _ -> schedule.nearbyStops(center) } },
+            loadBoard = { area ->
+                readSchedule { schedule, check -> schedule.stopBoard(area.platforms, Instant.now(), check) }
+            },
+            isFavorite = favorites::hasStop,
+            toggleFavorite = { area -> favorites.toggleStop(area).also { renderFavorites() } },
+            plan = { stop, asOrigin ->
+                nearbyDialog?.dismiss()
+                favoritesDialog?.dismiss()
+                val place = JourneyPlace(stop.name, stop.point, stop)
+                showSearch(true, currentPosition(), pin = null,
+                    prefilledFrom = place.takeIf { asOrigin }, prefilledTo = place.takeUnless { asOrigin })
+            },
+            openDeparture = { entry ->
+                nearbyDialog?.dismiss()
+                favoritesDialog?.dismiss()
+                lineCourses?.dismiss()
+                closeTrip()
+                setLineFilter(TecSearchLine(entry.routeId, entry.line, entry.mode, listOf(entry.direction)))
+                lineCourseDay = entry.key.day
+                lineCourseDirection = null
+                showLineCourses(entry.line, entry.routeId, entry.mode, entry.key)
+            },
+            closed = { nearbyDialog = null; updateLive(); updateTripPolling() },
+        )
+        nearbyDialog = panel
+        panel.show()
+        updateLive()
+        updateTripPolling()
+    }
+
+    fun saveBrowsingState(out: Bundle) {
+        out.putBoolean("favorites_open", favoritesDialog?.isShowing == true)
+        nearbyDialog?.takeIf { it.isShowing }?.let { out.putBundle("nearby_panel", it.browsingState()) }
+        search?.takeIf { it.isShowing }?.let { out.putBundle("search_panel", it.browsingState()) }
+        if (screen.isLineTimetableActive) {
+            out.putString("timetable_layout", screen.lineTimetableLayout.name)
+            lineCourseDay?.let { out.putLong("timetable_day", it.toEpochDay()) }
+            lineCourses?.displayedDeparture?.let {
+                out.putString("timetable_trip", it.id)
+                out.putLong("timetable_day", it.day.toEpochDay())
+            }
+        }
+    }
+
+    fun restoreBrowsingState(state: Bundle) {
+        val layout = state.getString("timetable_layout")
+        val line = lineFilter
+        val routeId = routeFilter
+        if (layout != null && line != null && routeId != null) {
+            if (state.containsKey("timetable_day")) lineCourseDay = LocalDate.ofEpochDay(state.getLong("timetable_day"))
+            val departure = lineCourseDay?.let { day -> state.getString("timetable_trip")?.let { TecTripKey(it, day) } }
+            showLineCourses(line, routeId, departureKey = departure)
+            ExplorerScreen.LineTimetableLayout.entries.firstOrNull { it.name == layout }?.let(screen::setLineTimetableLayout)
+        }
+        if (state.getBoolean("favorites_open")) showFavorites()
+        state.getBundle("nearby_panel")?.let { showNearby(saved = it.readPlace("stop")?.stop, restored = it) }
+        state.getBundle("search_panel")?.let { showSearch(it.getBoolean("journey"), currentPosition(), it.readPlace("pin"), restored = it) }
+    }
+
+    private suspend fun <T : Any> readSchedule(query: (TecSchedule, () -> Unit) -> T?): T? {
+        suspend fun read() = withContext(Dispatchers.IO) {
+            val job = currentCoroutineContext()
+            query(repository.schedule) { job.ensureActive() }
+        }
+        return read() ?: run { prepareSchedule().join(); read() }
+    }
+
+    private fun updateNearbyViewport() {
+        if (!foreground || cameraMoving) return
+        val camera = map?.cameraPosition
+        val center = camera?.target?.tecPoint()?.takeIf { camera.zoom >= 12.5 && it.nearServiceArea && info != null }
+        nearbyJob?.cancel()
+        if (center == null) {
+            nearbyCenter = null
+            nearbyAreas = emptyList()
+            renderStops()
+            return
+        }
+        if (center == nearbyCenter) {
+            renderStops()
+            return
+        }
+        nearbyJob = scope.launch {
+            val areas = withContext(Dispatchers.IO) { repository.schedule.nearbyStops(center) }
+            nearbyCenter = center.takeIf { areas != null }
+            nearbyAreas = areas.orEmpty()
+            renderStops()
+        }
     }
 
     private fun courseVehicle(now: Instant): TecVehicle? {
@@ -979,6 +1132,8 @@ internal class TecMap(
     private fun updateScheduleInfo(next: TecScheduleInfo?) {
         if (info == next) return
         info = next
+        nearbyCenter = null
+        updateNearbyViewport()
         estimatedUntil = Instant.EPOCH
         estimateJob?.cancel()
         estimateJob = null
@@ -1002,7 +1157,7 @@ internal class TecMap(
     }
 
     private fun updateEstimates() {
-        if (!foreground || !enabled || search != null || lineCourses != null || favoritesDialog != null ||
+        if (!foreground || !enabled || search != null || lineCourses != null || browsingStopsOrFavorites ||
             mapJourney != null || selectedCourse != null ||
             info == null || !canShowLive()
         ) {
@@ -1040,7 +1195,7 @@ internal class TecMap(
     private fun updateLive() {
         val needsPositions = selectedCourse?.let(::needsCourseLive)
             ?: (selected != null || canRequestPositions())
-        if (favoritesDialog == null && (foreground || isJourneyFollowActive) && (mapJourney?.services?.any { it.trip.key != null } == true ||
+        if (!browsingStopsOrFavorites && (foreground || isJourneyFollowActive) && (mapJourney?.services?.any { it.trip.key != null } == true ||
                 (mapJourney == null && search == null && enabled && needsPositions))) {
             if (liveJob?.isActive != true) {
                 liveJob = scope.launch {
@@ -1084,7 +1239,7 @@ internal class TecMap(
 
     private fun renderLive() {
         viewportJob?.cancel()
-        if (!foreground || favoritesDialog != null) return
+        if (!foreground || browsingStopsOrFavorites) return
         val journey = mapJourney
         if (journey != null) {
             screen.showTecLive(false)
@@ -1304,7 +1459,7 @@ internal class TecMap(
     }
 
     private fun updateTripPolling() {
-        if (foreground && search == null && !screen.isLineTimetableActive && favoritesDialog == null &&
+        if (foreground && search == null && !screen.isLineTimetableActive && !browsingStopsOrFavorites &&
             (selected != null || selectedCourse != null)
         ) {
             if (tripJob?.isActive != true) tripJob = scope.launch {
@@ -1444,6 +1599,7 @@ internal class TecMap(
             stop.point?.let { TecStop(stop.id, stop.name, it) }
         }
         val stops = when {
+            mapJourney == null && routeFilter == null && selected == null && selectedCourse == null -> spacedNearbyStops()
             !enabled || mapJourney != null -> emptyList()
             tripSchedule != null || selectedCourse != null -> tripStops.distinctBy(TecStop::id)
             else -> lineMap?.stops.orEmpty()
@@ -1464,6 +1620,22 @@ internal class TecMap(
                 addBooleanProperty("metro", stop.id in metroStops)
             }
         }))
+    }
+
+    private fun spacedNearbyStops(): List<TecStop> {
+        val projection = map?.projection ?: return emptyList()
+        val spacing = 16f * activity.resources.displayMetrics.density
+        val placed = mutableListOf<PointF>()
+        return nearbyAreas.map { it.main }.filter { stop ->
+            val point = projection.toScreenLocation(LatLng(stop.point.latitude, stop.point.longitude))
+            val overlaps = placed.any {
+                val dx = it.x - point.x
+                val dy = it.y - point.y
+                dx * dx + dy * dy < spacing * spacing
+            }
+            if (!overlaps) placed += point
+            !overlaps
+        }
     }
 
     private fun tripMode() = tripSchedule?.mode?.takeUnless { it == TecMode.OTHER }
@@ -1490,6 +1662,7 @@ internal class TecMap(
     private fun LatLng.tecPoint() = TecPoint(latitude, longitude)
 
     companion object {
+        val NAMUR = TecPoint(50.4669, 4.8675)
         private const val SOURCE_ID = "tec-live-vehicles"
         private const val LAYER_ID = "tec-live-vehicles"
         private const val LABEL_LAYER_ID = "tec-live-lines"
