@@ -13,13 +13,22 @@ param(
     [switch]$Build,
     [string]$Notes = '',
     [switch]$Publish,
-    [switch]$KeepOld
+    [switch]$KeepOld,
+    # Dépôt GitHub de destination (propriétaire/nom) et fichier release.properties de la clé ; mémorisés pour la suite.
+    [string]$Repo,
+    [string]$SigningProperties
 )
 
 $ErrorActionPreference = 'Stop'
 if (!$env:JAVA_HOME -and (Test-Path 'C:\Program Files\Android\Android Studio\jbr')) { $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr' }
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-$Repo = 'vidgame/letec-plus'
+# Réglages mémorisés (dépôt de destination, emplacement de la clé), modifiables dans la fenêtre.
+$SettingsFile = Join-Path $env:USERPROFILE '.letec\publisher.json'
+$DefaultRepo = 'vidgame/letec-plus'
+$DefaultSigning = if ($env:LETEC_RELEASE_PROPERTIES) { $env:LETEC_RELEASE_PROPERTIES } else { Join-Path $env:USERPROFILE '.letec\release.properties' }
+$saved = if (Test-Path -LiteralPath $SettingsFile) { try { Get-Content -LiteralPath $SettingsFile -Raw | ConvertFrom-Json } catch { $null } }
+if (!$Repo) { $Repo = if ($saved -and $saved.repo) { [string]$saved.repo } else { $DefaultRepo } }
+if (!$SigningProperties) { $SigningProperties = if ($saved -and $saved.signing) { [string]$saved.signing } else { $DefaultSigning } }
 $Package = 'be.letecplus'
 $Root = Split-Path -Parent $PSScriptRoot
 $Dist = Join-Path $Root 'dist'
@@ -64,12 +73,42 @@ function Set-Progress([string]$Step, [double]$Percent = -1, [string]$Detail = ''
     }
 }
 
+# ---------- Réglages ----------
+function Save-Settings {
+    New-Item -ItemType Directory -Force (Split-Path $SettingsFile) | Out-Null
+    $json = [ordered]@{ repo = $script:Repo; signing = $script:SigningProperties } | ConvertTo-Json
+    [IO.File]::WriteAllText($SettingsFile, $json, (New-Object Text.UTF8Encoding $false))
+}
+
+function Assert-RepoName([string]$Name) {
+    if ($Name -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') {
+        Stop-Publish "« $Name » n'est pas un dépôt GitHub valide." 'Écris-le sous la forme propriétaire/nom, par exemple vidgame/letec-plus.'
+    }
+}
+
+# Dépôt où l'app installée cherche ses mises à jour (UPDATE_URL dans app\build.gradle.kts).
+function Get-AppUpdateRepo {
+    $gradle = Get-Content (Join-Path $Root 'app\build.gradle.kts') -Raw -ErrorAction SilentlyContinue
+    [regex]::Match([string]$gradle, 'github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/releases/latest/download/update\.json').Groups[1].Value
+}
+
+function Assert-Repo {
+    Assert-RepoName $Repo
+    $check = Invoke-Tool 'gh' @('api', "repos/$Repo", '--jq', '.permissions.push')
+    if ($check.Code -ne 0) {
+        Stop-Publish "Le dépôt GitHub $Repo est introuvable ou inaccessible." 'Vérifie son nom dans « Destination » et que ton compte gh y a accès.'
+    }
+    if (($check.Output -join '').Trim() -ne 'true') {
+        Stop-Publish "Ton compte GitHub n'a pas le droit de publier dans $Repo." 'Choisis un dépôt dont tu es propriétaire ou collaborateur.'
+    }
+}
+
 # ---------- Outils ----------
 function Get-SigningConfig {
-    $path = if ($env:LETEC_RELEASE_PROPERTIES) { $env:LETEC_RELEASE_PROPERTIES } else { Join-Path $env:USERPROFILE '.letec\release.properties' }
+    $path = $SigningProperties
     if (!(Test-Path -LiteralPath $path)) {
         Stop-Publish "La clé de signature de LETEC+ est introuvable ($path)." `
-            'Restaure le dossier %USERPROFILE%\.letec depuis ta sauvegarde. Sans cette clé, les apps installées refuseront la mise à jour.'
+            'Choisis le bon fichier release.properties dans « Clé de signature », ou restaure le dossier .letec depuis ta sauvegarde. Sans cette clé, les apps installées refuseront la mise à jour.'
     }
     $config = @{}
     foreach ($line in Get-Content -LiteralPath $path) {
@@ -424,6 +463,12 @@ function Invoke-Pipeline([string]$ApkPath, [bool]$FromSource, [string]$ReleaseNo
     $tools = Get-BuildTools
     Get-SigningConfig | Out-Null
     Assert-GitHub
+    Assert-Repo
+    Write-Log "Destination : $Repo"
+    $appRepo = Get-AppUpdateRepo
+    if ($appRepo -and $appRepo -ne $Repo) {
+        Write-Log "Attention : l'app cherche ses mises à jour dans $appRepo, pas dans $Repo."
+    }
     $published = Get-PublishedVersion
     Write-Log $(if ($published -and $published.Code) { "Sur GitHub : $($published.Name) (versionCode $($published.Code))" } else { 'Aucune version publiée sur GitHub pour le moment.' })
     if ($FromSource) {
@@ -508,6 +553,21 @@ $header.Controls.Add((New-Object System.Windows.Forms.Label -Property @{ Text = 
 $header.Controls.Add((New-Object System.Windows.Forms.Label -Property @{ Text = 'Signe une version et l''envoie sur GitHub : les apps installées se mettent à jour toutes seules.'; AutoSize = $true; Location = '18,40'; ForeColor = [System.Drawing.Color]::FromArgb(220, 228, 255) }))
 $form.Controls.Add($header)
 
+$settings = New-Card 'Destination et clé de signature'
+$repoRow = New-Object System.Windows.Forms.FlowLayoutPanel -Property @{ AutoSize = $true; AutoSizeMode = 'GrowAndShrink'; WrapContents = $false; Margin = '0,0,0,0' }
+$repoRow.Controls.Add((New-Text 'Dépôt GitHub :'))
+$repoBox = New-Object System.Windows.Forms.TextBox -Property @{ Text = $Repo; Width = 260; Margin = '6,0,6,0' }
+$repoSave = New-Button 'Appliquer'
+$repoRow.Controls.AddRange(@($repoBox, $repoSave))
+$repoWarning = New-Text '' 9 $red
+$keyRow = New-Object System.Windows.Forms.FlowLayoutPanel -Property @{ AutoSize = $true; AutoSizeMode = 'GrowAndShrink'; WrapContents = $false; Margin = '0,4,0,0' }
+$keyRow.Controls.Add((New-Text 'Clé (release.properties) :'))
+$keyBox = New-Object System.Windows.Forms.TextBox -Property @{ Text = $SigningProperties; Width = 330; ReadOnly = $true; Margin = '6,0,6,0' }
+$keyBrowse = New-Button 'Choisir…'
+$keyRow.Controls.AddRange(@($keyBox, $keyBrowse))
+$keyStatus = New-Text '' 9 $muted
+$settings.Controls.AddRange(@($repoRow, $repoWarning, $keyRow, $keyStatus))
+
 $versions = New-Card 'Versions'
 $githubLabel = New-Text 'Sur GitHub : lecture…'
 $projectLabel = New-Text 'Projet : lecture…'
@@ -556,7 +616,7 @@ $script:Project = $null
 function Show-Status([string]$Text, [System.Drawing.Color]$Color) { $status.Text = $Text; $status.ForeColor = $Color }
 
 function Set-Busy([bool]$Busy) {
-    foreach ($control in $choose, $buildButton, $go, $notesBox, $testOnly, $deleteOld, $refresh) { $control.Enabled = -not $Busy }
+    foreach ($control in $choose, $buildButton, $go, $notesBox, $testOnly, $deleteOld, $refresh, $repoBox, $repoSave, $keyBrowse) { $control.Enabled = -not $Busy }
     if (-not $Busy) {
         $go.Enabled = [bool]($script:ChosenApk -or $script:FromSource)
         if ($bar.Style -eq 'Marquee') { $bar.Style = 'Continuous'; $bar.Value = 0 }
@@ -589,11 +649,23 @@ function Update-Versions {
         $script:Project = Get-ProjectVersion
         $projectLabel.Text = "Projet (app\build.gradle.kts) : $($script:Project.Name) (versionCode $($script:Project.Code))"
         Assert-GitHub
+        $appRepo = Get-AppUpdateRepo
+        $repoWarning.Text = if ($appRepo -and $appRepo -ne $Repo) {
+            "Attention : l'app installée cherche ses mises à jour dans $appRepo. Les versions publiées dans $Repo ne lui seront pas proposées."
+        } else { '' }
+        try {
+            $config = Get-SigningConfig
+            $keyStatus.Text = "Clé : $(Split-Path $config.storeFile -Leaf), alias « $($config.keyAlias) »."
+            $keyStatus.ForeColor = $muted
+        } catch {
+            $keyStatus.Text = "Clé inutilisable : $($_.Exception.Message)"
+            $keyStatus.ForeColor = $red
+        }
+        Assert-Repo
         $script:Published = Get-PublishedVersion
         $githubLabel.Text = if ($script:Published -and $script:Published.Code) {
             "Sur GitHub : $($script:Published.Name) (versionCode $($script:Published.Code)), publiée le $($script:Published.Date.ToLocalTime().ToString('d MMMM yyyy à HH:mm'))"
         } else { 'Sur GitHub : aucune version publiée pour le moment.' }
-        Get-SigningConfig | Out-Null
         Update-Target
         Set-Progress 'En attente.' 0
     } catch {
@@ -629,6 +701,34 @@ function Select-Apk([string]$Path) {
 }
 
 $refresh.Add_Click({ Update-Versions })
+$repoSave.Add_Click({
+    $name = $repoBox.Text.Trim()
+    try { Assert-RepoName $name } catch { Show-Error $_ 'Dépôt invalide'; return }
+    $script:Repo = $name
+    Save-Settings
+    Update-Versions
+})
+$keyBrowse.Add_Click({
+    $dialog = New-Object System.Windows.Forms.OpenFileDialog -Property @{
+        Filter = 'Réglages de signature (release.properties)|*.properties|Tous les fichiers|*.*'
+        Title = 'Choisir le fichier release.properties de la clé de LETEC+'
+    }
+    $folder = Split-Path $SigningProperties
+    if (Test-Path $folder) { $dialog.InitialDirectory = $folder }
+    if ($dialog.ShowDialog($form) -ne 'OK') { return }
+    $previous = $script:SigningProperties
+    $script:SigningProperties = $dialog.FileName
+    try {
+        $config = Get-SigningConfig
+        $keyBox.Text = $dialog.FileName
+        $keyStatus.Text = "Clé : $(Split-Path $config.storeFile -Leaf), alias « $($config.keyAlias) »."
+        $keyStatus.ForeColor = $muted
+        Save-Settings
+    } catch {
+        $script:SigningProperties = $previous
+        Show-Error $_ 'Clé de signature inutilisable'
+    }
+})
 $choose.Add_Click({
     $dialog = New-Object System.Windows.Forms.OpenFileDialog -Property @{ Filter = 'APK Android (*.apk)|*.apk'; Title = 'Choisir une APK de release de LETEC+' }
     $release = Join-Path $Root 'app\build\outputs\apk\release'
