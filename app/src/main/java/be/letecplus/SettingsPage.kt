@@ -36,6 +36,9 @@ internal class SettingsPage(
     onNotificationSettings: () -> Unit,
     onDataInfo: () -> Unit,
     onDataSource: () -> Unit,
+    appAutoUpdate: Boolean = true,
+    onAppAutoUpdateChanged: (Boolean) -> Unit = {},
+    onCheckAppUpdate: () -> Unit = {},
 ) : Dialog(activity, R.style.AppTheme) {
     private val ink = context.getColor(R.color.explorer_text)
     private val muted = context.getColor(R.color.explorer_muted)
@@ -83,6 +86,10 @@ internal class SettingsPage(
             limitRow,
             link(R.string.tec_data_info, onDataInfo),
             link(R.string.tec_settings_source, onDataSource),
+        ))
+        addView(section(R.string.app_update_section,
+            toggle(R.string.app_update_auto, R.string.app_update_auto_detail, appAutoUpdate, onAppAutoUpdateChanged),
+            link(R.string.app_update_check, onCheckAppUpdate),
         ))
     }
 

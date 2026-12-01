@@ -11,6 +11,12 @@
     <string name="line_courses_loading_stops">Chargement des arrêts…</string>
     <string name="line_courses_time">Horaire</string>
     <string name="line_courses_stop">Arrêt</string>
+    <plurals name="line_courses_cancelled">
+        <item quantity="one">Course supprimée : %1$s</item>
+        <item quantity="other">Courses supprimées : %1$s</item>
+    </plurals>
+    <string name="line_courses_cancelled_one">%1$s, supprimée</string>
+    <string name="line_courses_cancelled_title">Courses supprimées (barrées dans les départs) :</string>
     <plurals name="line_courses_alert_count">
         <item quantity="one">%1$d perturbation sur la ligne</item>
         <item quantity="other">%1$d perturbations sur la ligne</item>

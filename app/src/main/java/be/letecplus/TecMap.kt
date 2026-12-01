@@ -869,6 +869,12 @@ internal class TecMap(
         }
         val initialDay = lineCourseDay ?: Instant.now().atZone(tecZone).toLocalDate()
         val dialog = LineCoursesDialog(activity, line, initialDay,
+            loadCancelled = { day ->
+                repository.pollTrips()
+                val now = Instant.now()
+                repository.tripUpdates.snapshot?.takeIf { tecFresh(it.published, now) }?.trips
+                    ?.filter { (key, update) -> key.day == day && update.cancelled }?.keys.orEmpty()
+            },
             loadAlerts = { day ->
                 repository.pollAlerts()
                 val start = day.atStartOfDay(tecZone).toInstant()
@@ -1135,7 +1141,26 @@ internal class TecMap(
             updateScheduleInfo(withContext(Dispatchers.IO) { repository.schedule.info() })
             updateScheduleInfo(withContext(Dispatchers.IO) { repository.refreshSchedule() })
             promptStaleSchedule()
+            promptInitialDownload()
         }.also { scheduleJob = it }
+    }
+
+    private var initialDownloadAsked = false
+
+    /**
+     * No timetable yet and no Wi-Fi: mobile data is only used after the user agrees here (or in the settings).
+     * Asked once per launch.
+     */
+    private fun promptInitialDownload() {
+        if (info != null || initialDownloadAsked || !foreground || activity.isFinishing) return
+        if (repository.schedule.preparation.value != SchedulePreparation.WAITING_FOR_WIFI || !repository.isOnline()) return
+        initialDownloadAsked = true
+        stalePrompt = AlertDialog.Builder(activity)
+            .setTitle(R.string.tec_schedule_initial_title)
+            .setMessage(R.string.tec_schedule_initial_message)
+            .setPositiveButton(R.string.tec_schedule_initial_mobile) { _, _ -> forceScheduleUpdate() }
+            .setNegativeButton(R.string.tec_schedule_initial_wait, null)
+            .show()
     }
 
     /** Asks to update when the installed timetable is a week or more behind the published one. */

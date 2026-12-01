@@ -54,6 +54,8 @@ internal class LineCoursesDialog(
     initialDay: LocalDate,
     private val load: suspend (LocalDate) -> TecLineDay?,
     private val loadAlerts: suspend (LocalDate) -> List<String>?,
+    /** Trips of the day the live feed reports as cancelled. */
+    private val loadCancelled: suspend (LocalDate) -> Set<TecTripKey> = { emptySet() },
     private val loadStops: suspend (TecTripKey) -> List<TecTripStop>,
     private val dayChanged: (LocalDate) -> Unit,
     private val select: (TecLineCourse, TecTripStop?) -> Unit,
@@ -72,6 +74,7 @@ internal class LineCoursesDialog(
     private var loading: Job? = null
     private var stopsLoading: Job? = null
     private var alertMessages = emptyList<String>()
+    private var cancelledKeys = emptySet<TecTripKey>()
     private var day = initialDay
     private var firstDay: LocalDate? = null
     private var lastDay: LocalDate? = null
@@ -267,8 +270,42 @@ internal class LineCoursesDialog(
         isSelected = favorite
     }
 
+    /** Courses of the shown day that are cancelled, in departure order. */
+    private fun cancelledCourses() = dayCourses.map(DirectedCourse::course)
+        .filter { it.key in cancelledKeys }.distinctBy { it.key }.sortedBy { it.departure }
+
+    private fun cancelledSummary(courses: List<TecLineCourse>): String {
+        val times = courses.map { lineCourseTime(activity, it.departure, day) }
+        val shown = times.take(4).joinToString(", ") + if (times.size > 4) "…" else ""
+        return activity.resources.getQuantityString(R.plurals.line_courses_cancelled, courses.size, shown)
+    }
+
+    private fun updateAlertsButton() {
+        val cancelled = cancelledCourses()
+        alertsButton.isVisible = alertMessages.isNotEmpty() || cancelled.isNotEmpty()
+        alertsButton.text = when {
+            cancelled.isNotEmpty() -> cancelledSummary(cancelled)
+            alertMessages.size == 1 -> alertMessages.first().lineSequence().first()
+            else -> activity.resources.getQuantityString(R.plurals.line_courses_alert_count, alertMessages.size, alertMessages.size)
+        }
+    }
+
+    /** Strikes through the departure chips of cancelled courses. */
+    private fun markCancelled() {
+        for (index in 0 until departureChips.childCount) {
+            val chip = departureChips.getChildAt(index) as? Button ?: continue
+            val cancelled = chip.tag in cancelledKeys
+            chip.paintFlags = if (cancelled) chip.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+                else chip.paintFlags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
+            val base = chip.getTag(R.id.line_course_description) as? String ?: continue
+            chip.contentDescription = if (cancelled) activity.getString(R.string.line_courses_cancelled_one, base) else base
+            chip.tooltipText = chip.contentDescription
+        }
+    }
+
     private fun showAlerts() {
-        if (alertMessages.isEmpty()) return
+        val cancelled = cancelledCourses()
+        if (alertMessages.isEmpty() && cancelled.isEmpty()) return
         val panel = Dialog(activity, R.style.AppTheme)
         val surface = 0xFFF3F5F9.toInt()
         val yellow = 0xFFFFDB62.toInt()
@@ -310,6 +347,11 @@ internal class LineCoursesDialog(
                 addView(LinearLayout(activity).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(16), 0, dp(16), dp(18))
+                    if (cancelled.isNotEmpty()) {
+                        addView(alertCard(cancelled.joinToString("\n", activity.getString(R.string.line_courses_cancelled_title) + "\n") {
+                            lineCourseTime(activity, it.departure, day) + " → " + it.destination
+                        }, yellow))
+                    }
                     alertMessages.forEach { addView(alertCard(it, yellow)) }
                 })
             }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
@@ -382,6 +424,7 @@ internal class LineCoursesDialog(
         departureStrip.isVisible = false
         tripActions.isVisible = false
         alertMessages = emptyList()
+        cancelledKeys = emptySet()
         alertsButton.isVisible = false
         day = target
         dayChanged(day)
@@ -395,10 +438,12 @@ internal class LineCoursesDialog(
         loading = scope.launch {
             launch {
                 alertMessages = loadAlerts(target).orEmpty()
-                alertsButton.isVisible = alertMessages.isNotEmpty()
-                val count = alertMessages.size
-                alertsButton.text = if (count == 1) alertMessages.first().lineSequence().first()
-                    else activity.resources.getQuantityString(R.plurals.line_courses_alert_count, count, count)
+                updateAlertsButton()
+            }
+            launch {
+                cancelledKeys = loadCancelled(target)
+                markCancelled()
+                updateAlertsButton()
             }
             val data = load(target)
             if (data == null) {
@@ -564,6 +609,8 @@ internal class LineCoursesDialog(
             departureChips.addView(chip, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT).apply { marginEnd = dp(8) })
             if (course.key == current.key) activeChip = chip
         }
+        markCancelled()
+        updateAlertsButton()
         selectDeparture(current, checkNotNull(activeChip), alignStart = true)
     }
 
@@ -591,6 +638,8 @@ internal class LineCoursesDialog(
                 activity.getString(R.string.line_courses_origin, it)
             }).filterNotNull().filter(String::isNotBlank).joinToString(", ")
             tooltipText = contentDescription
+            tag = course.key
+            setTag(R.id.line_course_description, contentDescription.toString())
             setOnClickListener { selectDeparture(course, this) }
         }
     }

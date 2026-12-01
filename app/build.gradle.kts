@@ -1,4 +1,5 @@
 import java.net.URI
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -18,6 +19,15 @@ val normalizedApiBaseUrl = if (apiBaseUrl.isEmpty()) "" else {
     uri.toASCIIString().trimEnd('/')
 }
 
+// Release signing key: kept outside the repository (default ~/.letec/release.properties, or the path in
+// LETEC_RELEASE_PROPERTIES) with storeFile, storePassword, keyAlias and keyPassword. See tools/release.ps1.
+val releaseSigning = Properties().apply {
+    val path = providers.environmentVariable("LETEC_RELEASE_PROPERTIES").orNull
+        ?: File(System.getProperty("user.home"), ".letec/release.properties").path
+    val properties = File(path)
+    if (properties.isFile) properties.inputStream().use { load(it) }
+}
+
 android {
     namespace = "be.letecplus"
     compileSdk = 35
@@ -25,12 +35,30 @@ android {
         applicationId = "be.letecplus"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.2.3"
+        // Each GitHub release needs a higher versionCode: the app only installs newer versions.
+        versionCode = 6
+        versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "LETEC_API_BASE_URL", "\"$normalizedApiBaseUrl\"")
+        buildConfigField("String", "UPDATE_URL",
+            "\"https://github.com/vidgame/letec-plus/releases/latest/download/update.json\"")
         // Phones (arm64-v8a, armeabi-v7a) and current emulators (x86_64); 32-bit x86 emulators are not supported.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+    }
+    signingConfigs {
+        if (releaseSigning.getProperty("storeFile") != null) create("release") {
+            storeFile = file(releaseSigning.getProperty("storeFile"))
+            storePassword = releaseSigning.getProperty("storePassword")
+            keyAlias = releaseSigning.getProperty("keyAlias")
+            keyPassword = releaseSigning.getProperty("keyPassword")
+            enableV2Signing = true
+            enableV3Signing = true
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.findByName("release")
+        }
     }
     buildFeatures {
         buildConfig = true
