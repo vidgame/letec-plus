@@ -55,6 +55,142 @@ To publish a version, double-click **`Publier-LETEC.cmd`**: drop a release APK (
 
 The signing key stays on the publishing PC (`%USERPROFILE%\.letec`). Back it up: without it, installed apps can no longer be updated.
 
+## Publishing your own self-updating build
+
+A fork can ship its own signed APKs and have its installed apps update themselves from its own GitHub releases. This section covers the whole chain: signing key, build settings, the `update.json` file, the release, and the checks the app makes.
+
+### How the app updates itself
+
+1. The app downloads `UPDATE_URL`, by default `https://github.com/vidgame/letec-plus/releases/latest/download/update.json`. GitHub redirects `releases/latest/download/<file>` to that file in the most recent published release; drafts and pre-releases are ignored.
+2. It parses `update.json` and keeps the release only if its `versionCode` is higher than the installed one.
+3. It downloads the APK from the `url` field. That URL, and every redirect it follows, must be HTTPS on `github.com`, `objects.githubusercontent.com` or `release-assets.githubusercontent.com` (`TRUSTED_HOSTS` in `AppUpdates.kt`). Updates are therefore hosted on GitHub releases; another host requires changing that list.
+4. Before installing, it checks the downloaded APK: exact `size`, SHA-256 equal to `sha256`, package name equal to the installed app's, `versionCode` equal to the one announced and higher than the installed one, and **a signing certificate identical to the installed app's** (a rotated key is accepted when its signing history contains the installed certificate).
+5. It installs through Android's `PackageInstaller`. The first time, Android asks the user to allow LETEC+ to install apps and to confirm the installation. On Android 12 and later, once LETEC+ has installed an update itself, the following ones can install without a prompt.
+
+The check runs at launch (at most every 6 hours), once a day in the background on an unmetered network with battery not low, and from **Paramètres → Application**. Automatic installation can be turned off there.
+
+Consequence of the certificate check: an app installed from the official releases only accepts APKs signed with the official key. Users switching to a fork signed with another key must uninstall the app once, then install the fork's APK.
+
+### 1. Create a signing key
+
+Create the key once and keep it outside the repository (`*.jks` and `*.keystore` are ignored by git). The JDK's `keytool` is enough (Android Studio ships one in its `jbr` folder):
+
+```sh
+mkdir -p ~/.letec
+keytool -genkeypair -v -keystore ~/.letec/release.jks -alias letec \
+  -keyalg RSA -keysize 4096 -validity 10000 -storetype PKCS12
+```
+
+Then create `~/.letec/release.properties` (`%USERPROFILE%\.letec\release.properties` on Windows):
+
+```properties
+storeFile=C:/Users/me/.letec/release.jks
+storePassword=…
+keyAlias=letec
+keyPassword=…
+```
+
+Write `storeFile` with forward slashes, even on Windows: Gradle reads this file as Java properties, where `\` is an escape character. With a PKCS12 keystore, `keyPassword` is the same as `storePassword`.
+
+Gradle looks for this file at `~/.letec/release.properties`, or at the path in the `LETEC_RELEASE_PROPERTIES` environment variable. When it is found, `assembleRelease` signs the APK with it (v2 and v3 signature schemes).
+
+**Back up the keystore and its passwords.** A lost key means installed apps can never accept another update.
+
+### 2. Point the app to your repository
+
+In `app/build.gradle.kts`:
+
+- `UPDATE_URL`: replace `vidgame/letec-plus` with your `owner/repo`. The URL must stay `https://github.com/<owner>/<repo>/releases/latest/download/update.json`.
+- `applicationId` (optional): give your fork its own package name, for example `org.example.letec`, so it can be installed next to the official app. Then also change `$Package` at the top of `tools/LetecPublisher.ps1`, which refuses any other package.
+- `versionCode` / `versionName`: defaults used when the build gets no `-PletecVersionCode` / `-PletecVersionName`. Every release needs a strictly higher `versionCode` than the previous one, or installed apps ignore it.
+
+### 3. Publish with the Windows tool
+
+Requirements: Windows with PowerShell 5.1, a JDK (Android Studio's is detected automatically), the Android SDK build-tools (`aapt2`, `zipalign`, `apksigner`, found through `ANDROID_HOME` or `%LOCALAPPDATA%\Android\Sdk`), and the [GitHub CLI](https://cli.github.com/) logged in (`gh auth login`) with push rights on the destination repository.
+
+1. Double-click `Publier-LETEC.cmd`.
+2. In the « Destination et clé de signature » card, enter your `owner/repo` in « Dépôt GitHub » and choose your `release.properties` in « Clé (release.properties) ». Both are remembered in `%USERPROFILE%\.letec\publisher.json`. If the key is not at the default location, also set the `LETEC_RELEASE_PROPERTIES` environment variable to that path so Gradle uses the same key.
+3. Click « Compiler depuis le projet » (or drop a release APK), write the notes, then « Signer et publier ».
+
+The tool then:
+
+- reads the latest release of the repository and computes the next version (`versionCode` + 1 and the next patch `versionName`), unless the project already declares a higher one;
+- builds with `gradlew testDebugUnitTest assembleRelease -PletecVersionCode=… -PletecVersionName=…`, so failing unit tests block the release;
+- refuses debug APKs, another package name, or a version that is not higher than the published one (both `versionCode` and `versionName`);
+- aligns the APK with `zipalign` and signs it with `apksigner` and your key, then checks the result;
+- writes `dist/update.json`;
+- creates a draft release tagged `v<versionName>` on `main`, uploads the APK and `update.json`, publishes it as the latest release, and waits until `releases/latest/download/update.json` returns the new version;
+- deletes the older releases and their tags, unless « Supprimer les anciennes versions de GitHub après la publication » is unchecked (`-KeepOld` in console mode).
+
+Console equivalents:
+
+```powershell
+tools\LetecPublisher.ps1 -Build -Notes "Fixes" -Repo owner/repo                 # build, check and sign, publish nothing
+tools\LetecPublisher.ps1 -Build -Notes "Fixes" -Repo owner/repo -Publish        # … and publish
+tools\LetecPublisher.ps1 -Apk app-release.apk -Notes "Fixes" -Repo owner/repo -Publish -KeepOld
+```
+
+`-SigningProperties <path>` selects another `release.properties`.
+
+### 4. Publish by hand (any OS)
+
+Without the Windows tool, the same steps with the command line. Gradle only writes `app-release.apk` when it finds your `release.properties`; otherwise it writes an unsigned `app-release-unsigned.apk`, which must be signed with `apksigner sign` first.
+
+```sh
+# Build and sign (Gradle signs with ~/.letec/release.properties or $LETEC_RELEASE_PROPERTIES)
+./gradlew testDebugUnitTest assembleRelease -PletecVersionCode=7 -PletecVersionName=0.3.1
+mkdir -p dist
+cp app/build/outputs/apk/release/app-release.apk dist/LETEC-plus-0.3.1.apk
+
+# Check the signature and note the certificate digest
+apksigner verify --print-certs dist/LETEC-plus-0.3.1.apk
+
+# Size and SHA-256 for update.json
+wc -c < dist/LETEC-plus-0.3.1.apk
+shasum -a 256 dist/LETEC-plus-0.3.1.apk
+```
+
+Write `dist/update.json`:
+
+```json
+{
+  "versionCode": 7,
+  "versionName": "0.3.1",
+  "url": "https://github.com/owner/repo/releases/download/v0.3.1/LETEC-plus-0.3.1.apk",
+  "sha256": "<64 lowercase hexadecimal characters>",
+  "size": 12345678,
+  "notes": "What changed in this version."
+}
+```
+
+| Field | Rules checked by the app |
+| --- | --- |
+| `versionCode` | integer above 0, higher than the installed version, equal to the APK's |
+| `versionName` | non-empty, 40 characters at most |
+| `url` | HTTPS on one of the trusted GitHub hosts, no user info, port 443 |
+| `sha256` | SHA-256 of the APK, 64 hexadecimal characters |
+| `size` | exact APK size in bytes, 1 byte to 150 MB |
+| `notes` | optional, shown in the update prompt (first 2,000 characters) |
+
+The whole file must stay under 64 KB. Then publish both files in one release marked as latest:
+
+```sh
+gh release create v0.3.1 dist/LETEC-plus-0.3.1.apk dist/update.json \
+  --repo owner/repo --title "LETEC+ 0.3.1" --notes "What changed in this version." --latest
+curl -sL https://github.com/owner/repo/releases/latest/download/update.json
+```
+
+The last command must return the new `update.json`. Do not mark the release as a pre-release: `releases/latest` ignores pre-releases.
+
+### Checklist when an update does not arrive
+
+- `versionCode` is higher than the installed one, in both the APK and `update.json`.
+- The installed app was signed with the same key as the new APK (`apksigner verify --print-certs` on both).
+- `UPDATE_URL` in the installed build points to the repository where the release was published.
+- The release is published (not a draft or pre-release) and is the latest one.
+- `size` and `sha256` were computed on the exact file uploaded, after signing.
+- On the phone, LETEC+ is allowed to install apps (Android settings → Apps → Special access → Install unknown apps).
+
 ## Project layout
 
 - `app/`: Android app (Kotlin)
@@ -64,3 +200,11 @@ The signing key stays on the publishing PC (`%USERPROFILE%\.letec`). Back it up:
 ## Data
 
 Timetables and positions: [LETEC – Open Data via Belgian Mobility](https://data.belgianmobility.io/fr/data.html?agency=tec) ([terms](https://data.belgianmobility.io/en/terms.html)). Base map: [OpenFreeMap](https://openfreemap.org/), © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Address search uses [Photon](https://github.com/komoot/photon).
+
+## License
+
+Copyright (C) 2026 vidgame
+
+The LETEC+ source code (Android app, relay servers and tools) is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License, version 3, as published by the Free Software Foundation. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
+
+This license covers the code only. TEC timetables and live data are published by LETEC under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) through Belgian Mobility, and map data is © OpenStreetMap contributors; see [Data](#data).
