@@ -1,0 +1,211 @@
+"""Catalogue v2: xz blocks keyed by their content, plus line patches between successive publications.
+
+Apps that are several publications behind follow a chain of patches from a block they already have; apps that
+need everything download the full blocks or the snapshot. Patches are kept for PATCH_DAYS days.
+"""
+
+from datetime import date, timedelta
+from difflib import SequenceMatcher
+import hashlib
+import json
+import lzma
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import urlopen
+
+XZ_FILTERS = [{"id": lzma.FILTER_LZMA2, "preset": 6}]
+PATCH_HEADER = b"LETEC-PATCH 1\n"
+PATCH_DAYS = 30
+# A patch bigger than this share of the full block is not worth publishing.
+PATCH_MAX_RATIO = 0.6
+MAX_MANIFEST_V2 = 2 * 1024**2
+MAX_RAW_BLOCK = 32 * 1024**2
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def xz(data: bytes) -> bytes:
+    return lzma.compress(data, format=lzma.FORMAT_XZ, check=lzma.CHECK_CRC64, filters=XZ_FILTERS)
+
+
+def unxz(data: bytes) -> bytes:
+    decompressor = lzma.LZMADecompressor(format=lzma.FORMAT_XZ)
+    raw = decompressor.decompress(data, MAX_RAW_BLOCK + 1)
+    if len(raw) > MAX_RAW_BLOCK or not decompressor.eof:
+        raise ValueError("Bloc xz invalide ou trop volumineux")
+    return raw
+
+
+def lines(data: bytes) -> list[bytes]:
+    """Splits on LF only, like the app (bytes.splitlines would also split on CR)."""
+    parts = data.split(b"\n")
+    out = [part + b"\n" for part in parts[:-1]]
+    if parts[-1]:
+        out.append(parts[-1])
+    return out
+
+
+def make_patch(old: bytes, new: bytes) -> bytes:
+    """Line patch: "=n" copies n base lines, "-n" skips n base lines, "+n" inserts the n following lines."""
+    base, target = lines(old), lines(new)
+    out = [PATCH_HEADER]
+    for tag, i1, i2, j1, j2 in SequenceMatcher(None, base, target, autojunk=False).get_opcodes():
+        if tag == "equal":
+            out.append(b"=%d\n" % (i2 - i1))
+            continue
+        if i2 > i1:
+            out.append(b"-%d\n" % (i2 - i1))
+        if j2 > j1:
+            out.append(b"+%d\n" % (j2 - j1))
+            out.extend(target[j1:j2])
+    return b"".join(out)
+
+
+def apply_patch(old: bytes, patch: bytes) -> bytes:
+    base = lines(old)
+    if not patch.startswith(PATCH_HEADER):
+        raise ValueError("Correctif inconnu")
+    ops = lines(patch[len(PATCH_HEADER):])
+    out, position, index = [], 0, 0
+    while index < len(ops):
+        op = ops[index]
+        kind, count = op[:1], int(op[1:])
+        index += 1
+        if kind == b"=":
+            if position + count > len(base):
+                raise ValueError("Correctif hors du bloc")
+            out.extend(base[position:position + count])
+            position += count
+        elif kind == b"-":
+            position += count
+        elif kind == b"+":
+            if index + count > len(ops):
+                raise ValueError("Correctif tronqué")
+            out.extend(ops[index:index + count])
+            index += count
+        else:
+            raise ValueError("Opération de correctif inconnue")
+    if position != len(base):
+        raise ValueError("Correctif incomplet")
+    return b"".join(out)
+
+
+def url_loader(base_url: str):
+    def load(path: str):
+        try:
+            with urlopen(f"{base_url.rstrip('/')}/{path}", timeout=60) as response:
+                return response.read()
+        except (HTTPError, URLError, TimeoutError):
+            return None
+    return load
+
+
+def directory_loader(root: Path):
+    def load(path: str):
+        file = root / path
+        return file.read_bytes() if file.is_file() else None
+    return load
+
+
+class PreviousPublication:
+    """What the last v2 publication offers: bucket contents and still-valid patches."""
+
+    def __init__(self, load):
+        self.load = load
+        self.buckets, self.patches = {}, []
+        try:
+            buckets = load("schedule/v2/buckets.json")
+            manifest = load("schedule/v2/manifest.json")
+            if buckets and manifest:
+                self.buckets = json.loads(buckets)
+                self.patches = json.loads(manifest).get("patches", [])
+        except ValueError:
+            self.buckets, self.patches = {}, []
+
+    def block(self, digest: str):
+        data = self.load(f"schedule/v2/blocks/{digest}.xz")
+        if data is None:
+            return None
+        try:
+            raw = unxz(data)
+        except (ValueError, lzma.LZMAError):
+            return None
+        return raw if sha256(raw) == digest else None
+
+    def patch(self, entry):
+        data = self.load(f"schedule/v2/patches/{entry['sha256']}.xz")
+        return data if data is not None and sha256(data) == entry["sha256"] else None
+
+
+def write_block(directory: Path, raw: bytes) -> int:
+    path = directory / f"{sha256(raw)}.xz"
+    if path.is_file():
+        return path.stat().st_size
+    data = xz(raw)
+    directory.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return len(data)
+
+
+def publish_v2(root: Path, published: date, tables, snapshot: dict, previous: PreviousPublication, write_atomic):
+    """tables: [(name, [(bucket_key, raw_hash, raw_size, xz_size)])]. Blocks are already in root/blocks."""
+    patches_dir = root / "patches"
+    patches_dir.mkdir(parents=True, exist_ok=True)
+    patches, seen = [], set()
+
+    def add(entry, data):
+        key = (entry["from"], entry["to"])
+        if key in seen or entry["from"] == entry["to"]:
+            return
+        seen.add(key)
+        (patches_dir / f"{entry['sha256']}.xz").write_bytes(data)
+        patches.append(entry)
+
+    for name, blocks in tables:
+        old_buckets = previous.buckets.get(name, {})
+        for key, digest, _, xz_size in blocks:
+            old = old_buckets.get(key)
+            if not old or old == digest:
+                continue
+            base = previous.block(old)
+            if base is None:
+                continue
+            target = unxz((root / "blocks" / f"{digest}.xz").read_bytes())
+            data = xz(make_patch(base, target))
+            if len(data) < PATCH_MAX_RATIO * xz_size:
+                add({"from": old, "to": digest, "sha256": sha256(data), "size": len(data),
+                     "published": published.isoformat()}, data)
+
+    oldest = published - timedelta(days=PATCH_DAYS)
+    for entry in previous.patches:
+        try:
+            kept = date.fromisoformat(entry["published"]) >= oldest
+        except (KeyError, TypeError, ValueError):
+            kept = False
+        if kept:
+            data = previous.patch(entry)
+            if data is not None:
+                add(entry, data)
+
+    manifest = {
+        "version": 2, "published": published.isoformat(),
+        "files": [{"name": name, "blocks": [{"sha256": d, "size": s, "xz": x} for _, d, s, x in blocks]}
+                  for name, blocks in tables],
+        "snapshot": snapshot,
+        "patches": patches,
+    }
+    encoded = json.dumps(manifest, separators=(",", ":")).encode("utf-8")
+    while len(encoded) > MAX_MANIFEST_V2 and manifest["patches"]:
+        manifest["patches"].sort(key=lambda entry: entry["published"])
+        del manifest["patches"][: max(1, len(manifest["patches"]) // 10)]
+        encoded = json.dumps(manifest, separators=(",", ":")).encode("utf-8")
+    kept = {entry["sha256"] for entry in manifest["patches"]}
+    for file in patches_dir.iterdir():
+        if file.name.removesuffix(".xz") not in kept:
+            file.unlink()
+    buckets = {name: {key: d for key, d, _, _ in blocks} for name, blocks in tables}
+    write_atomic(root / "buckets.json", json.dumps(buckets, separators=(",", ":")).encode("utf-8"))
+    write_atomic(root / "manifest.json", encoded)
+    return manifest

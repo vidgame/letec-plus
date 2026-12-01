@@ -3,14 +3,16 @@ package be.letecplus.tec
 import be.letecplus.tec.TecScheduleUpdates.Block
 import be.letecplus.tec.TecScheduleUpdates.Content
 import be.letecplus.tec.TecScheduleUpdates.Manifest
+import be.letecplus.tec.TecScheduleUpdates.Patch
+import be.letecplus.tec.TecScheduleUpdates.Step
 import be.letecplus.tec.TecScheduleUpdates.Table
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.time.LocalDate
-import java.util.zip.GZIPOutputStream
 import java.util.zip.ZipFile
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -32,33 +34,18 @@ class TecScheduleUpdatesTest {
         assertTrue(canDownloadScheduleOnMobile(ScheduleMobileData.limitBytes(true, 100), 99_999_999))
     }
 
-    @Test fun snapshotReusesExistingBlocksAndSeedsTheNextDelta() {
+    @Test fun snapshotInstallsMissingBlocksAndAssemblesTables() {
         val updates = TecScheduleUpdates(folder.root)
-        val header = "trip_id,stop_id\n"
-        val oldRow = "t1,A\n"
-        val newRow = "t1,B\n"
-        val existing = block(header)
-        val original = block(oldRow)
-        val edited = block(newRow)
+        val header = block("trip_id,stop_id\n")
+        val rows = block("t1,A\n")
+        val first = manifest(header, rows)
+
+        assertEquals(listOf(header, rows), updates.plan(first).blocks)
+        updates.installSnapshot(xz("trip_id,stop_id\nt1,A\n").inputStream(), first, listOf(header, rows))
+        assertTrue(updates.plan(first).steps.isEmpty())
         val archive = folder.newFile("timetable.zip")
-        val compressed = folder.newFolder("schedule-blocks-v1")
-        val legacyHeader = File(compressed, existing.compressed.hash).apply { writeBytes(gzip(header)) }
-        val first = manifest(existing, original)
-
-        assertEquals(emptyList<Block>(), updates.missing(manifest(existing.copy(expanded = null))))
-        assertEquals(listOf(original), updates.missing(first))
-        updates.installSnapshot(xz(header + oldRow).inputStream(), first, listOf(original))
-        assertTrue(legacyHeader.exists())
-        assertEquals(emptyList<Block>(), updates.missing(first))
         updates.assemble(first, archive)
-        assertEquals(header + oldRow, stopTimes(archive))
-
-        val next = manifest(existing, edited)
-        assertEquals(listOf(edited), updates.missing(next))
-        File(compressed, edited.compressed.hash).writeBytes(gzip(newRow))
-        assertEquals(emptyList<Block>(), updates.missing(next))
-        updates.assemble(next, archive)
-        assertEquals(header + newRow, stopTimes(archive))
+        assertEquals("trip_id,stop_id\nt1,A\n", stopTimes(archive))
     }
 
     @Test fun corruptSnapshotKeepsOnlyTheBlocksItHasVerified() {
@@ -70,42 +57,76 @@ class TecScheduleUpdatesTest {
         assertThrows(IOException::class.java) {
             updates.installSnapshot(xz("t1,A\nt2,C\n").inputStream(), manifest, manifest.blocks)
         }
-        assertEquals(listOf(second), updates.missing(manifest))
+        assertEquals(listOf(second), updates.plan(manifest).blocks)
         updates.installSnapshot(xz("t1,A\nt2,B\n").inputStream(), manifest, listOf(second))
-        assertEquals(emptyList<Block>(), updates.missing(manifest))
+        assertTrue(updates.plan(manifest).steps.isEmpty())
     }
 
-    @Test fun corruptExpandedCacheIsDiscardedAndCanBeReplacedByAClassicBlock() {
+    @Test fun corruptCachedBlockIsDownloadedAgain() {
         val updates = TecScheduleUpdates(folder.root)
-        val row = "t1,A\n"
-        val block = block(row)
+        val block = block("t1,A\n")
         val manifest = manifest(block)
-        updates.installSnapshot(xz(row).inputStream(), manifest, manifest.blocks)
-        val cache = File(folder.root, "schedule-blocks-v1")
-        cache.listFiles()!!.single().writeBytes(gzip("t1,B\n"))
-        assertEquals(listOf(block), updates.missing(manifest))
-        assertTrue(cache.listFiles()!!.isEmpty())
-
-        File(cache, block.compressed.hash).writeBytes(gzip(row))
-        assertEquals(emptyList<Block>(), updates.missing(manifest))
-        val archive = folder.newFile("timetable.zip")
-        updates.assemble(manifest, archive)
-        assertEquals(row, stopTimes(archive))
+        updates.installSnapshot(xz("t1,A\n").inputStream(), manifest, manifest.blocks)
+        File(folder.root, "schedule-blocks-v2").listFiles()!!.single().writeBytes(byteArrayOf(1, 2, 3))
+        assertTrue(updates.plan(manifest).steps.single() is Step.Full)
     }
 
-    private fun manifest(vararg blocks: Block) =
-        Manifest("test", LocalDate.of(2026, 11, 17), 512, listOf(Table("stop_times.txt", blocks.toList())), null)
+    @Test fun appSeveralVersionsBehindFollowsThePatchChain() {
+        val updates = TecScheduleUpdates(folder.root)
+        val v1 = block("a\nb\nc\n")
+        updates.installSnapshot(xz("a\nb\nc\n").inputStream(), manifest(v1), listOf(v1))
+        val v2 = block("a\nB\nc\n")
+        val v3 = block("a\nB\nc\nd\n", xzSize = 10_000)
+        val unrelated = patch(block("x\n"), block("y\n"))
+        val manifest = manifest(v3, patches = listOf(patch(v2, v3), unrelated, patch(v1, v2)))
 
-    private fun block(text: String) = Block(content(gzip(text)), content(text.toByteArray()))
+        val step = updates.plan(manifest).steps.single() as Step.Chain
+        assertEquals(v1.raw.hash, step.base)
+        assertEquals(listOf(v2.raw.hash, v3.raw.hash), step.patches.map(Patch::to))
+    }
+
+    @Test fun chainLargerThanTheBlockOrWithoutCachedBaseFallsBackToFullDownload() {
+        val updates = TecScheduleUpdates(folder.root)
+        val v1 = block("a\n")
+        updates.installSnapshot(xz("a\n").inputStream(), manifest(v1), listOf(v1))
+        val small = block("b\n", xzSize = 10)
+        assertTrue(updates.plan(manifest(small, patches = listOf(patch(v1, small, size = 50)))).steps.single() is Step.Full)
+        val orphan = block("c\n", xzSize = 10_000)
+        assertTrue(updates.plan(manifest(orphan, patches = listOf(patch(block("z\n"), orphan)))).steps.single() is Step.Full)
+    }
+
+    @Test fun patchFormatMatchesThePublisher() {
+        val base = "h\n1\n2\n3\n".toByteArray()
+        val patch = "LETEC-PATCH 1\n=1\n-1\n+2\nx\ny\n=2\n+1\nz\n".toByteArray()
+        assertArrayEquals("h\nx\ny\n2\n3\nz\n".toByteArray(), TecScheduleUpdates.applyPatch(base, patch))
+        assertArrayEquals(ByteArray(0), TecScheduleUpdates.applyPatch("a\n".toByteArray(), "LETEC-PATCH 1\n-1\n".toByteArray()))
+        assertThrows(IOException::class.java) {
+            TecScheduleUpdates.applyPatch(base, "LETEC-PATCH 1\n=1\n".toByteArray())
+        }
+        assertThrows(IOException::class.java) {
+            TecScheduleUpdates.applyPatch(base, "LETEC-PATCH 1\n=9\n".toByteArray())
+        }
+    }
+
+    /** Fixture written by server/schedule_v2.make_patch: the app must rebuild exactly the same bytes. */
+    @Test fun appliesPatchesProducedByThePublisher() {
+        fun resource(name: String) = checkNotNull(javaClass.classLoader!!.getResourceAsStream("patch/$name")).readBytes()
+        assertArrayEquals(resource("target.txt"), TecScheduleUpdates.applyPatch(resource("base.txt"), resource("patch.txt")))
+    }
+
+    private fun manifest(vararg blocks: Block, patches: List<Patch> = emptyList()) = Manifest(
+        "test", LocalDate.of(2026, 11, 17), 512, listOf(Table("stop_times.txt", blocks.toList())), null, patches,
+    )
+
+    private fun block(text: String, xzSize: Int = 100) = Block(content(text.toByteArray()), xzSize)
+
+    private fun patch(from: Block, to: Block, size: Int = 5) =
+        Patch(from.raw.hash, to.raw.hash, content("${from.raw.hash}${to.raw.hash}".toByteArray()).copy(size = size))
 
     private fun content(bytes: ByteArray) = Content(
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) },
         bytes.size,
     )
-
-    private fun gzip(text: String) = ByteArrayOutputStream().also { buffer ->
-        GZIPOutputStream(buffer).use { it.write(text.toByteArray()) }
-    }.toByteArray()
 
     private fun xz(text: String) = ByteArrayOutputStream().also { buffer ->
         XZOutputStream(buffer, LZMA2Options(1)).use { it.write(text.toByteArray()) }

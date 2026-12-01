@@ -715,16 +715,16 @@ internal class TecSchedule(context: Context) {
             }
             val alreadyImported = hasCurrentCache && manifest.version == preferences.getString("blocks_version", null)
             if (!alreadyImported) {
-                val missing = updates.missing(manifest)
+                val plan = updates.plan(manifest)
                 var mobileBytes = preferences.getLong("blocks_mobile_bytes", 0).takeIf {
                     preferences.getString("blocks_mobile_version", null) == manifest.version
                 } ?: 0L
-                if (missing.isNotEmpty()) {
-                    val missingBytes = missing.sumOf { it.compressed.size.toLong() }
+                if (plan.steps.isNotEmpty()) {
+                    val missingBytes = plan.bytes
                     val snapshot = manifest.snapshot?.takeIf { it.size < missingBytes }
                     val onWifi = downloadNetwork() == network
                     if (!allowLegacyBootstrap && onWifi && manifest.snapshot == null &&
-                        missing.size == manifest.blocks.size && missingBytes + manifest.size >= LEGACY_BOOTSTRAP_BYTES
+                        plan.steps.size == manifest.blocks.size && missingBytes + manifest.size >= LEGACY_BOOTSTRAP_BYTES
                     ) return BlockResult.LEGACY_BOOTSTRAP
 
                     var remaining = snapshot?.size?.toLong() ?: missingBytes
@@ -735,7 +735,7 @@ internal class TecSchedule(context: Context) {
                         return BlockResult.WAIT_FOR_WIFI
                     }
 
-                    fun reserveOnMobile(size: Int): Boolean {
+                    fun reserveOnMobile(size: Long): Boolean {
                         if (downloadNetwork() == network) return true
                         if (!canDownloadScheduleOnMobile(mobileLimit(), mobileBytes + catalogueAllowance + remaining)) return false
                         // A failed transfer still consumes part of the reserved data allowance.
@@ -752,10 +752,10 @@ internal class TecSchedule(context: Context) {
                     directory.mkdirs()
                     preparationState.value = SchedulePreparation.DOWNLOADING
                     val snapshotInstalled = if (snapshot == null) false else try {
-                        if (!reserveOnMobile(snapshot.size)) return BlockResult.WAIT_FOR_WIFI
+                        if (!reserveOnMobile(snapshot.size.toLong())) return BlockResult.WAIT_FOR_WIFI
                         updates.downloadSnapshot(base, network, snapshot, snapshotFile)
                         preparationState.value = SchedulePreparation.IMPORTING
-                        snapshotFile.inputStream().buffered().use { updates.installSnapshot(it, manifest, missing) }
+                        snapshotFile.inputStream().buffered().use { updates.installSnapshot(it, manifest, plan.blocks) }
                         true
                     } catch (_: IOException) {
                         false
@@ -763,13 +763,20 @@ internal class TecSchedule(context: Context) {
                         snapshotFile.delete()
                     }
                     if (!snapshotInstalled) {
-                        val toDownload = if (snapshot == null) missing else updates.missing(manifest)
-                        remaining = toDownload.sumOf { it.compressed.size.toLong() }
+                        val todo = if (snapshot == null) plan else updates.plan(manifest)
+                        remaining = todo.bytes
                         preparationState.value = SchedulePreparation.DOWNLOADING
-                        for (block in toDownload) {
-                            if (!reserveOnMobile(block.compressed.size)) return BlockResult.WAIT_FOR_WIFI
-                            updates.download(base, network, block)
-                            remaining -= block.compressed.size
+                        for (step in todo.steps) {
+                            if (!reserveOnMobile(step.bytes)) return BlockResult.WAIT_FOR_WIFI
+                            remaining -= step.bytes
+                            if (!updates.fetch(base, network, step)) {
+                                // The patch chain could not be applied: fetch the whole block instead.
+                                val full = TecScheduleUpdates.Step.Full(step.block)
+                                remaining += full.bytes
+                                if (!reserveOnMobile(full.bytes)) return BlockResult.WAIT_FOR_WIFI
+                                remaining -= full.bytes
+                                updates.fetch(base, network, full)
+                            }
                         }
                     }
                 }

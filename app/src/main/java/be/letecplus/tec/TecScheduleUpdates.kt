@@ -1,6 +1,7 @@
 package be.letecplus.tec
 
 import android.net.Network
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -14,11 +15,15 @@ import java.util.zip.ZipOutputStream
 import org.json.JSONObject
 import org.tukaani.xz.XZInputStream
 
-private const val MANIFEST_LIMIT = 512 * 1024
+private const val MANIFEST_LIMIT = 2 * 1024 * 1024
 private const val BLOCK_LIMIT = 32 * 1024 * 1024
+private const val RAW_BLOCK_LIMIT = 32 * 1024 * 1024
 private const val TOTAL_LIMIT = 256L * 1024 * 1024
 private const val EXPANDED_LIMIT = 2L * 1024 * 1024 * 1024
 private const val XZ_MEMORY_LIMIT_KIB = 16 * 1024
+// Patches are published daily for 30 days; a longer chain is never worth following.
+private const val MAX_CHAIN = 64
+private val PATCH_HEADER = "LETEC-PATCH 1\n".toByteArray()
 
 /** Schedule downloads over metered networks: off by default, then capped at a size the user picks. */
 internal object ScheduleMobileData {
@@ -38,8 +43,13 @@ internal object ScheduleMobileData {
 /** [limit] is in bytes; 0 means mobile downloads are disabled. */
 internal fun canDownloadScheduleOnMobile(limit: Long, bytes: Long) = bytes in 0 until limit
 
+/**
+ * Catalogue v2: each block is identified by the SHA-256 of its rows and published as xz. Line patches turn a block
+ * of an earlier publication into a newer one; an app several publications behind follows a chain of them, and any
+ * block without a usable chain is downloaded in full (or all at once through the snapshot).
+ */
 internal class TecScheduleUpdates(private val directory: File) {
-    private val blocks = File(directory, "schedule-blocks-v1")
+    private val blocks = File(directory, "schedule-blocks-v2")
 
     class Manifest(
         val version: String,
@@ -47,19 +57,41 @@ internal class TecScheduleUpdates(private val directory: File) {
         val size: Int,
         val tables: List<Table>,
         val snapshot: Content?,
+        val patches: List<Patch> = emptyList(),
     ) {
         val blocks = tables.flatMap(Table::blocks).distinct()
     }
     class Table(val name: String, val blocks: List<Block>)
     data class Content(val hash: String, val size: Int)
-    data class Block(val compressed: Content, val expanded: Content?)
+    /** [raw] is the block's rows; [xzSize] the size of its full download. */
+    data class Block(val raw: Content, val xzSize: Int)
+    data class Patch(val from: String, val to: String, val file: Content)
+
+    sealed class Step(val block: Block) {
+        abstract val bytes: Long
+        class Full(block: Block) : Step(block) {
+            override val bytes get() = block.xzSize.toLong()
+        }
+        /** Applies [patches] in order to the cached block [base]. */
+        class Chain(block: Block, val base: String, val patches: List<Patch>) : Step(block) {
+            override val bytes get() = patches.sumOf { it.file.size.toLong() }
+        }
+    }
+    class Plan(val steps: List<Step>) {
+        val bytes = steps.sumOf(Step::bytes)
+        val blocks = steps.map(Step::block)
+    }
 
     fun manifest(base: String, network: Network): Manifest {
         val contents = tecGet("$base/manifest.json", "application/json", network = network, revalidate = true) { response, _ ->
             response.inputStream.use { it.readNBytesCompat(MANIFEST_LIMIT) }
         }
+        return parseManifest(contents)
+    }
+
+    fun parseManifest(contents: ByteArray): Manifest {
         val json = JSONObject(contents.toString(Charsets.UTF_8))
-        if (json.getInt("version") != 1) throw IOException("Version du catalogue GTFS inconnue")
+        if (json.getInt("version") != 2) throw IOException("Version du catalogue GTFS inconnue")
         val published = LocalDate.parse(json.getString("published"))
         val files = json.getJSONArray("files")
         val names = mutableSetOf<String>()
@@ -67,8 +99,7 @@ internal class TecScheduleUpdates(private val directory: File) {
         val allowed = mandatory + setOf("calendar.txt", "calendar_dates.txt", "shapes.txt")
         var total = 0L
         var expandedTotal = 0L
-        val knownBlocks = mutableMapOf<String, Block>()
-        val expandedSizes = mutableMapOf<String, Int>()
+        val known = mutableMapOf<String, Block>()
         val tables = List(files.length()) { index ->
             val table = files.getJSONObject(index)
             val name = table.getString("name")
@@ -77,19 +108,13 @@ internal class TecScheduleUpdates(private val directory: File) {
             if (entries.length() == 0) throw IOException("Table GTFS vide")
             Table(name, List(entries.length()) { blockIndex ->
                 val entry = entries.getJSONObject(blockIndex)
-                val compressed = entry.content(BLOCK_LIMIT.toLong())
-                val expanded = entry.optJSONObject("expanded")?.content(Int.MAX_VALUE.toLong())
-                val block = Block(compressed, expanded)
-                val previous = knownBlocks.putIfAbsent(compressed.hash, block)
+                val block = Block(entry.content(RAW_BLOCK_LIMIT.toLong()), entry.size("xz", BLOCK_LIMIT.toLong()))
+                val previous = known.putIfAbsent(block.raw.hash, block)
                 if (previous != null && previous != block) throw IOException("Bloc GTFS incohérent")
-                total += compressed.size
+                total += block.xzSize
+                expandedTotal += block.raw.size
                 if (total > TOTAL_LIMIT) throw IOException("Catalogue GTFS trop volumineux")
-                if (expanded != null) {
-                    val previousSize = expandedSizes.putIfAbsent(expanded.hash, expanded.size)
-                    if (previousSize != null && previousSize != expanded.size) throw IOException("Taille GTFS incohérente")
-                    expandedTotal += expanded.size
-                    if (expandedTotal > EXPANDED_LIMIT) throw IOException("Catalogue GTFS décompressé trop volumineux")
-                }
+                if (expandedTotal > EXPANDED_LIMIT) throw IOException("Catalogue GTFS décompressé trop volumineux")
                 block
             })
         }
@@ -97,112 +122,127 @@ internal class TecScheduleUpdates(private val directory: File) {
             throw IOException("Catalogue GTFS incomplet")
         }
         val snapshot = json.optJSONObject("snapshot")?.content(TOTAL_LIMIT)
-            ?.takeIf { tables.all { table -> table.blocks.all { it.expanded != null } } }
-        return Manifest(digest(contents), published, contents.size, tables, snapshot)
+        val patchEntries = json.optJSONArray("patches")
+        val patches = List(patchEntries?.length() ?: 0) { index ->
+            val entry = patchEntries!!.getJSONObject(index)
+            val from = entry.getString("from")
+            val to = entry.getString("to")
+            if (!from.matches(CONTENT_HASH) || !to.matches(CONTENT_HASH)) throw IOException("Correctif GTFS invalide")
+            Patch(from, to, entry.content(BLOCK_LIMIT.toLong()))
+        }
+        return Manifest(digest(contents), published, contents.size, tables, snapshot, patches)
     }
 
     private fun JSONObject.content(limit: Long): Content {
         val hash = getString("sha256")
-        val size = getLong("size")
-        if (!hash.matches(CONTENT_HASH) || size !in 1L..limit) throw IOException("Contenu GTFS invalide")
-        return Content(hash, size.toInt())
+        if (!hash.matches(CONTENT_HASH)) throw IOException("Contenu GTFS invalide")
+        return Content(hash, size("size", limit))
     }
 
-    fun missing(manifest: Manifest): List<Block> {
+    private fun JSONObject.size(key: String, limit: Long): Int {
+        val size = getLong(key)
+        if (size !in 1L..limit) throw IOException("Taille GTFS invalide")
+        return size.toInt()
+    }
+
+    /** What is missing locally, each block through its cheapest route: a patch chain or the full block. */
+    fun plan(manifest: Manifest): Plan {
         val buffer = ByteArray(64 * 1024)
-        return manifest.blocks.filterNot { block ->
-            isCached(compressedFile(block), block.compressed, false, buffer) ||
-                block.expanded?.let { isCached(expandedFile(it), it, true, buffer) } == true
-        }
+        val missing = manifest.blocks.filterNot { isCached(blockFile(it.raw.hash), it.raw, buffer) }
+        if (missing.isEmpty()) return Plan(emptyList())
+        val cached = blocks.list()?.mapNotNullTo(mutableSetOf()) { name ->
+            name.removeSuffix(".gz").takeIf { name.endsWith(".gz") && it.matches(CONTENT_HASH) }
+        }.orEmpty()
+        val byTarget = manifest.patches.groupBy(Patch::to)
+        return Plan(missing.map { block ->
+            chain(block.raw.hash, cached, byTarget)
+                ?.takeIf { (_, patches) -> patches.sumOf { it.file.size.toLong() } < block.xzSize }
+                ?.let { (base, patches) -> Step.Chain(block, base, patches) }
+                ?: Step.Full(block)
+        })
     }
 
-    private fun isCached(file: File, content: Content, gzip: Boolean, buffer: ByteArray): Boolean {
-        if (!file.isFile) return false
-        try {
-            file.inputStream().buffered().use { source ->
-                val input = if (gzip) GZIPInputStream(source) else source
-                input.use {
-                    input.copyVerified(content, buffer)
-                    if (input.read() != -1) throw IOException("Taille du contenu GTFS invalide")
+    /** Shortest patch chain from a cached block to [target], walking patches backwards. */
+    private fun chain(target: String, cached: Set<String>, byTarget: Map<String, List<Patch>>): Pair<String, List<Patch>>? {
+        val reachedBy = mutableMapOf<String, Patch>()
+        var frontier = listOf(target)
+        repeat(MAX_CHAIN) {
+            val next = mutableListOf<String>()
+            for (hash in frontier) for (patch in byTarget[hash].orEmpty()) {
+                if (patch.from == target || patch.from in reachedBy) continue
+                reachedBy[patch.from] = patch
+                if (patch.from in cached) {
+                    val steps = generateSequence(patch) { step -> step.to.takeIf { it != target }?.let(reachedBy::get) }
+                    return patch.from to steps.toList()
+                }
+                next += patch.from
+            }
+            if (next.isEmpty()) return null
+            frontier = next
+        }
+        return null
+    }
+
+    /** Runs [step]. A patch chain that fails leaves nothing behind and returns false: download the full block. */
+    fun fetch(base: String, network: Network, step: Step): Boolean = when (step) {
+        is Step.Full -> {
+            val target = blockFile(step.block.raw.hash)
+            saveBlock(target) { partial ->
+                val download = File(blocks, "${target.name}.xz.tmp")
+                try {
+                    downloadContent("$base/blocks/${step.block.raw.hash}.xz", "application/x-xz", network,
+                        step.block.xzSize, null, download)
+                    download.inputStream().buffered().use { source ->
+                        XZInputStream(source, XZ_MEMORY_LIMIT_KIB).use { input -> writeVerified(input, step.block.raw, partial) }
+                    }
+                } finally {
+                    download.delete()
                 }
             }
-            return true
-        } catch (_: IOException) {
-            if (!file.delete() && file.exists()) throw IOException("Impossible de retirer un bloc GTFS corrompu")
-            return false
+            true
         }
-    }
-
-    fun prune(manifest: Manifest) {
-        val keep = buildSet {
-            for (block in manifest.blocks) {
-                add(compressedFile(block).name)
-                block.expanded?.let { add(expandedFile(it).name) }
+        is Step.Chain -> try {
+            var raw = readBlock(step.base)
+            for (patch in step.patches) {
+                val compressed = ByteArrayOutputStream()
+                downloadContent("$base/patches/${patch.file.hash}.xz", "application/x-xz", network,
+                    patch.file.size, patch.file.hash, null, compressed)
+                val instructions = XZInputStream(compressed.toByteArray().inputStream(), XZ_MEMORY_LIMIT_KIB)
+                    .use { it.readNBytesCompat(RAW_BLOCK_LIMIT * 2) }
+                raw = applyPatch(raw, instructions)
+                if (hex(sha256(raw)) != patch.to) throw IOException("Correctif GTFS incohérent")
             }
-        }
-        blocks.listFiles()?.forEach { if (it.name !in keep) it.delete() }
-    }
-
-    fun download(base: String, network: Network, block: Block) {
-        val content = block.compressed
-        saveBlock(compressedFile(block)) { partial ->
-            downloadContent("$base/blocks/${content.hash}.gz", "application/gzip", network, content, partial)
+            saveBlock(blockFile(step.block.raw.hash)) { partial -> writeVerified(raw.inputStream(), step.block.raw, partial) }
+            true
+        } catch (_: IOException) {
+            false
         }
     }
 
     fun downloadSnapshot(base: String, network: Network, snapshot: Content, archive: File) {
-        downloadContent("$base/snapshots/${snapshot.hash}.xz", "application/x-xz", network, snapshot, archive)
+        downloadContent("$base/snapshots/${snapshot.hash}.xz", "application/x-xz", network, snapshot.size, snapshot.hash, archive)
     }
 
     fun installSnapshot(source: InputStream, manifest: Manifest, missing: List<Block>) {
-        val needed = missing.mapTo(mutableSetOf()) { checkNotNull(it.expanded) }
+        val needed = missing.mapTo(mutableSetOf()) { it.raw }
         val buffer = ByteArray(64 * 1024)
         XZInputStream(source, XZ_MEMORY_LIMIT_KIB).use { input ->
             for (table in manifest.tables) for (block in table.blocks) {
-                val raw = checkNotNull(block.expanded)
-                if (needed.remove(raw)) {
-                    saveBlock(expandedFile(raw)) { partial ->
-                        GZIPOutputStream(partial.outputStream().buffered(), buffer.size).use {
-                            input.copyVerified(raw, buffer, it)
-                        }
-                    }
+                if (needed.remove(block.raw)) {
+                    saveBlock(blockFile(block.raw.hash)) { partial -> writeVerified(input, block.raw, partial, exact = false) }
                 } else {
-                    input.copyVerified(raw, buffer)
+                    input.copyVerified(block.raw, buffer)
                 }
             }
             if (input.read() != -1) throw IOException("Instantané GTFS trop volumineux")
         }
     }
 
-    private fun downloadContent(url: String, accept: String, network: Network, content: Content, target: File) {
-        tecGet(url, accept, network = network, identityEncoding = true) { response, unchanged ->
-            val length = response.getHeaderFieldLong("Content-Length", -1)
-            if (unchanged || (length >= 0 && length != content.size.toLong())) {
-                throw IOException("Taille annoncée du contenu GTFS invalide")
-            }
-            response.inputStream.use { input ->
-                target.outputStream().buffered().use { output ->
-                    input.copyVerified(content, ByteArray(64 * 1024), output)
-                    if (input.read() != -1) throw IOException("Contenu GTFS trop volumineux")
-                }
-            }
-        }
+    fun prune(manifest: Manifest) {
+        val keep = manifest.blocks.mapTo(mutableSetOf()) { blockFile(it.raw.hash).name }
+        blocks.listFiles()?.forEach { if (it.name !in keep) it.delete() }
+        File(directory, "schedule-blocks-v1").deleteRecursively()
     }
-
-    private fun saveBlock(target: File, write: (File) -> Unit) {
-        blocks.mkdirs()
-        val partial = File(blocks, "${target.name}.tmp")
-        try {
-            write(partial)
-            if (!partial.renameTo(target)) throw IOException("Enregistrement du bloc GTFS impossible")
-        } finally {
-            partial.delete()
-        }
-    }
-
-    private fun compressedFile(block: Block) = File(blocks, block.compressed.hash)
-
-    private fun expandedFile(content: Content) = File(blocks, "${content.hash}.expanded.gz")
 
     fun assemble(manifest: Manifest, archive: File) {
         var expanded = 0L
@@ -212,9 +252,7 @@ internal class TecScheduleUpdates(private val directory: File) {
             for (table in manifest.tables) {
                 zip.putNextEntry(ZipEntry(table.name))
                 for (block in table.blocks) {
-                    val compressed = compressedFile(block)
-                    val file = if (compressed.isFile) compressed else block.expanded?.let(::expandedFile) ?: compressed
-                    file.inputStream().buffered().use { source ->
+                    blockFile(block.raw.hash).inputStream().buffered().use { source ->
                         GZIPInputStream(source).use { input ->
                             while (true) {
                                 val count = input.read(buffer)
@@ -231,6 +269,80 @@ internal class TecScheduleUpdates(private val directory: File) {
         }
     }
 
+    private fun isCached(file: File, content: Content, buffer: ByteArray): Boolean {
+        if (!file.isFile) return false
+        try {
+            file.inputStream().buffered().use { source ->
+                GZIPInputStream(source).use { input ->
+                    input.copyVerified(content, buffer)
+                    if (input.read() != -1) throw IOException("Taille du contenu GTFS invalide")
+                }
+            }
+            return true
+        } catch (_: IOException) {
+            if (!file.delete() && file.exists()) throw IOException("Impossible de retirer un bloc GTFS corrompu")
+            return false
+        }
+    }
+
+    private fun readBlock(hash: String): ByteArray {
+        val raw = blockFile(hash).inputStream().buffered().use { source ->
+            GZIPInputStream(source).use { it.readNBytesCompat(RAW_BLOCK_LIMIT + 1) }
+        }
+        if (raw.size > RAW_BLOCK_LIMIT || hex(sha256(raw)) != hash) throw IOException("Bloc GTFS local invalide")
+        return raw
+    }
+
+    /** Copies exactly [content] from [input] into a gzip cache file, checking its size and hash. */
+    private fun writeVerified(input: InputStream, content: Content, target: File, exact: Boolean = true) {
+        val buffer = ByteArray(64 * 1024)
+        GZIPOutputStream(target.outputStream().buffered(), buffer.size).use { output ->
+            input.copyVerified(content, buffer, output)
+        }
+        if (exact && input.read() != -1) throw IOException("Contenu GTFS trop volumineux")
+    }
+
+    private fun downloadContent(
+        url: String, accept: String, network: Network, size: Int, hash: String?, target: File?,
+        memory: OutputStream? = null,
+    ) {
+        tecGet(url, accept, network = network, identityEncoding = true) { response, unchanged ->
+            val length = response.getHeaderFieldLong("Content-Length", -1)
+            if (unchanged || (length >= 0 && length != size.toLong())) {
+                throw IOException("Taille annoncée du contenu GTFS invalide")
+            }
+            response.inputStream.use { input ->
+                (memory ?: checkNotNull(target).outputStream().buffered()).use { output ->
+                    val checksum = MessageDigest.getInstance("SHA-256")
+                    val buffer = ByteArray(64 * 1024)
+                    var remaining = size
+                    while (remaining > 0) {
+                        val count = input.read(buffer, 0, minOf(remaining, buffer.size))
+                        if (count <= 0) throw IOException("Contenu GTFS tronqué")
+                        checksum.update(buffer, 0, count)
+                        output.write(buffer, 0, count)
+                        remaining -= count
+                    }
+                    if (input.read() != -1) throw IOException("Contenu GTFS trop volumineux")
+                    if (hash != null && hex(checksum.digest()) != hash) throw IOException("Empreinte GTFS invalide")
+                }
+            }
+        }
+    }
+
+    private fun saveBlock(target: File, write: (File) -> Unit) {
+        blocks.mkdirs()
+        val partial = File(blocks, "${target.name}.tmp")
+        try {
+            write(partial)
+            if (!partial.renameTo(target)) throw IOException("Enregistrement du bloc GTFS impossible")
+        } finally {
+            partial.delete()
+        }
+    }
+
+    private fun blockFile(hash: String) = File(blocks, "$hash.gz")
+
     private fun InputStream.copyVerified(content: Content, buffer: ByteArray, output: OutputStream? = null) {
         val checksum = MessageDigest.getInstance("SHA-256")
         var remaining = content.size
@@ -244,16 +356,78 @@ internal class TecScheduleUpdates(private val directory: File) {
         if (hex(checksum.digest()) != content.hash) throw IOException("Empreinte GTFS invalide")
     }
 
-    private companion object {
-        val CONTENT_HASH = Regex("[a-f0-9]{64}")
-        fun digest(bytes: ByteArray): String = hex(MessageDigest.getInstance("SHA-256").digest(bytes))
-        fun hex(bytes: ByteArray): String = buildString(bytes.size * 2) {
+    companion object {
+        private val CONTENT_HASH = Regex("[a-f0-9]{64}")
+        private fun sha256(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
+        private fun digest(bytes: ByteArray): String = hex(sha256(bytes))
+        private fun hex(bytes: ByteArray): String = buildString(bytes.size * 2) {
             val digits = "0123456789abcdef"
             for (byte in bytes) {
                 val value = byte.toInt() and 0xff
                 append(digits[value ushr 4])
                 append(digits[value and 0x0f])
             }
+        }
+
+        /**
+         * Line patch: "=n" copies n base lines, "-n" skips n base lines, "+n" inserts the n following lines.
+         * Every base line must be consumed.
+         */
+        internal fun applyPatch(base: ByteArray, patch: ByteArray): ByteArray {
+            if (patch.size < PATCH_HEADER.size || !PATCH_HEADER.indices.all { patch[it] == PATCH_HEADER[it] }) {
+                throw IOException("Correctif GTFS inconnu")
+            }
+            val baseLines = lineStarts(base, 0)
+            val ops = lineStarts(patch, PATCH_HEADER.size)
+            val output = ByteArrayOutputStream(base.size + patch.size)
+            var position = 0
+            var index = 0
+            while (index < ops.size - 1) {
+                val text = String(patch, ops[index], ops[index + 1] - ops[index], Charsets.US_ASCII).trimEnd('\n')
+                index++
+                val count = text.drop(1).toIntOrNull()?.takeIf { it >= 0 } ?: throw IOException("Correctif GTFS invalide")
+                when (text.firstOrNull()) {
+                    '=' -> {
+                        if (position + count > baseLines.size - 1) throw IOException("Correctif GTFS hors du bloc")
+                        if (count > 0) {
+                            val start = baseLines[position]
+                            output.write(base, start, baseLines[position + count] - start)
+                        }
+                        position += count
+                    }
+                    '-' -> {
+                        if (position + count > baseLines.size - 1) throw IOException("Correctif GTFS hors du bloc")
+                        position += count
+                    }
+                    '+' -> {
+                        if (index + count > ops.size - 1) throw IOException("Correctif GTFS tronqué")
+                        if (count > 0) {
+                            val start = ops[index]
+                            output.write(patch, start, ops[index + count] - start)
+                        }
+                        index += count
+                    }
+                    else -> throw IOException("Opération de correctif GTFS inconnue")
+                }
+                if (output.size() > RAW_BLOCK_LIMIT) throw IOException("Bloc GTFS corrigé trop volumineux")
+            }
+            if (position != baseLines.size - 1) throw IOException("Correctif GTFS incomplet")
+            return output.toByteArray()
+        }
+
+        /** Offsets where each line starts, followed by the end offset; a last line without newline counts too. */
+        private fun lineStarts(data: ByteArray, from: Int): IntArray {
+            val starts = ArrayList<Int>()
+            var start = from
+            for (i in from until data.size) {
+                if (data[i] == '\n'.code.toByte()) {
+                    starts += start
+                    start = i + 1
+                }
+            }
+            if (start < data.size) starts += start
+            starts += data.size
+            return starts.toIntArray()
         }
     }
 }

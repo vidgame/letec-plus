@@ -18,14 +18,15 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: python -m unittest server.test_publish_schedule
-      - run: python -m server.publish_schedule --output publication
+      # The previous publication provides the blocks the v2 patches start from, and the patches still kept.
+      - run: python -m server.publish_schedule --output publication --previous https://vidgame.github.io/letec-horaires
       - run: python attribution.py
       - uses: actions/upload-pages-artifact@v4
         with:
