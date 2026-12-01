@@ -38,6 +38,13 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    testOptions {
+        unitTests.all { test ->
+            // Folder with two successive publications (a/ and b/) for ScheduleRealDataTest; skipped when empty.
+            test.systemProperty("letec.publications", providers.gradleProperty("letecPublications").getOrElse(""))
+            test.maxHeapSize = "2g"
+        }
+    }
 }
 
 dependencies {
@@ -47,4 +54,6 @@ dependencies {
     implementation("org.mobilitydata:gtfs-realtime-bindings:0.0.8")
     implementation("org.tukaani:xz:1.12")
     testImplementation("junit:junit:4.13.2")
+    // The android.jar org.json is a stub in local unit tests.
+    testImplementation("org.json:json:20240303")
 }

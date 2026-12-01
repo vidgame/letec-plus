@@ -13,11 +13,14 @@ from itertools import groupby
 import json
 import lzma
 from pathlib import Path
+import shutil
 import sqlite3
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
+
+from server import schedule_v2
 
 
 STATIC_URL = "https://opendata-discovery-gtfs-static.api.production.belgianmobility.io/api/gtfs/feed/tec/static"
@@ -38,6 +41,10 @@ TABLES = {
     "calendar.txt": ("service_id", None, 8),
     "calendar_dates.txt": ("service_id", "date", 64),
 }
+# Trips and their stop times are grouped by service first: TEC drops every trip of a service once it ends, so an
+# expired service removes whole blocks instead of touching hundreds of hashed ones. Large services are split into
+# a power-of-two number of sub-blocks of about this many trips, which only changes when a service doubles or halves.
+SERVICE_TRIPS_PER_BLOCK = {"trips.txt": 4000, "stop_times.txt": 400}
 REQUIRED = {"routes.txt", "stops.txt", "trips.txt", "stop_times.txt"}
 CALENDARS = {"calendar.txt", "calendar_dates.txt"}
 
@@ -55,13 +62,15 @@ def write_atomic(path: Path, data: bytes):
             temporary_path.unlink(missing_ok=True)
 
 
-def store_block(directory: Path, rows, snapshot):
+def store_block(directory: Path, rows, snapshot, v2_directory: Path):
     buffer = BytesIO()
+    raw = BytesIO()
     expanded = hashlib.sha256()
     expanded_size = 0
     with gzip.GzipFile(fileobj=buffer, mode="wb", compresslevel=6, mtime=0) as compressed:
         for row in rows:
             compressed.write(row)
+            raw.write(row)
             snapshot.write(row)
             expanded.update(row)
             expanded_size += len(row)
@@ -74,10 +83,11 @@ def store_block(directory: Path, rows, snapshot):
     path = directory / f"{digest}.gz"
     if not path.is_file() or path.read_bytes() != data:
         write_atomic(path, data)
+    xz_size = schedule_v2.write_block(v2_directory, raw.getvalue())
     return {
         "sha256": digest, "size": len(data),
         "expanded": {"sha256": expanded.hexdigest(), "size": expanded_size},
-    }
+    }, xz_size
 
 
 def iter_lines(stream):
@@ -95,11 +105,51 @@ def parse_fields(line: bytes):
     return next(csv.reader([line.decode("utf-8")], strict=True))
 
 
-def sorted_rows(lines, key_index, order_index, buckets):
+def owner_hash(owner: str) -> int:
+    return int.from_bytes(hashlib.sha256(owner.encode("utf-8")).digest()[:2], "big")
+
+
+def hashed_buckets(buckets: int):
     @lru_cache(maxsize=8192)
     def bucket_for(owner: str):
-        return int.from_bytes(hashlib.sha256(owner.encode("utf-8")).digest()[:2], "big") % buckets
+        return owner_hash(owner) % buckets
+    return bucket_for
 
+
+def service_buckets(services: dict, trips_per_block: int):
+    """Buckets a trip by its service, then by trip hash inside a large service."""
+    counts = {}
+    for service in services.values():
+        counts[service] = counts.get(service, 0) + 1
+
+    @lru_cache(maxsize=65536)
+    def bucket_for(trip_id: str):
+        service = services.get(trip_id, "")
+        parts = 1
+        while parts * trips_per_block < counts.get(service, 1):
+            parts *= 2
+        return f"{service}\x1f{owner_hash(trip_id) % parts:05d}"
+    return bucket_for
+
+
+def trip_services(archive: ZipFile) -> dict:
+    with archive.open("trips.txt") as stream:
+        lines = iter_lines(stream)
+        header = next(lines, None)
+        if header is None:
+            raise ValueError("Table GTFS vide : trips.txt")
+        columns = parse_fields(header.removeprefix(b"\xef\xbb\xbf"))
+        if "service_id" not in columns:
+            return {}
+        trip_index, service_index = columns.index("trip_id"), columns.index("service_id")
+        services = {}
+        for line in lines:
+            fields = parse_fields(line)
+            services[fields[trip_index]] = fields[service_index]
+        return services
+
+
+def sorted_rows(lines, key_index, order_index, bucket_for):
     for line in lines:
         fields = parse_fields(line)
         owner = fields[key_index]
@@ -109,8 +159,13 @@ def sorted_rows(lines, key_index, order_index, buckets):
         yield bucket_for(owner), owner, order, line
 
 
-def publish_table(archive: ZipFile, name: str, db: sqlite3.Connection, directory: Path, snapshot):
+def publish_table(archive: ZipFile, name: str, db: sqlite3.Connection, directory: Path, snapshot, v2_directory: Path,
+                  services=None):
     owner, order, buckets = TABLES[name]
+    if services and name in SERVICE_TRIPS_PER_BLOCK:
+        bucket_for = service_buckets(services, SERVICE_TRIPS_PER_BLOCK[name])
+    else:
+        bucket_for = hashed_buckets(buckets)
     with archive.open(name) as stream:
         lines = iter_lines(stream)
         header = next(lines, None)
@@ -124,25 +179,33 @@ def publish_table(archive: ZipFile, name: str, db: sqlite3.Connection, directory
             db.execute("DELETE FROM rows")
             inserted = db.executemany(
                 "INSERT INTO rows VALUES (?, ?, ?, ?)",
-                sorted_rows(lines, key_index, order_index, buckets),
+                sorted_rows(lines, key_index, order_index, bucket_for),
             )
             if inserted.rowcount == 0 and name in REQUIRED:
                 raise ValueError(f"Table GTFS vide : {name}")
-    blocks = [store_block(directory, (header,), snapshot)]
+    stored = [("header", store_block(directory, (header,), snapshot, v2_directory))]
     rows = db.execute("SELECT bucket, line FROM rows ORDER BY bucket, owner, sequence, line")
-    for _, group in groupby(rows, key=lambda row: row[0]):
-        blocks.append(store_block(directory, (line for _, line in group), snapshot))
-    return {"name": name, "blocks": blocks}
+    for bucket, group in groupby(rows, key=lambda row: row[0]):
+        stored.append((str(bucket), store_block(directory, (line for _, line in group), snapshot, v2_directory)))
+    v2_blocks = [(key, entry["expanded"]["sha256"], entry["expanded"]["size"], xz_size)
+                 for key, (entry, xz_size) in stored]
+    return {"name": name, "blocks": [entry for _, (entry, _) in stored]}, v2_blocks
 
 
-def publish(archive_path: Path, output: Path, published: date):
-    root = output / "schedule" / "v1"
+def publish(archive_path: Path, output: Path, published: date, previous=None):
+    """Writes catalogue v1 (gzip blocks, for older apps) and v2 (xz blocks and patches).
+
+    previous loads files of the last publication (relative paths); by default it reads them from output.
+    """
     output.mkdir(parents=True, exist_ok=True)
+    before = schedule_v2.PreviousPublication(previous or schedule_v2.directory_loader(output))
     with TemporaryDirectory(dir=output, prefix=".letec-schedule-") as work:
-        return _publish(archive_path, root, published, Path(work) / "schedule.xz")
+        return _publish(archive_path, output / "schedule", published, Path(work) / "schedule.xz", before)
 
 
-def _publish(archive_path: Path, root: Path, published: date, snapshot_path: Path):
+def _publish(archive_path: Path, schedule: Path, published: date, snapshot_path: Path, before):
+    root = schedule / "v1"
+    v2_root = schedule / "v2"
     with ZipFile(archive_path) as archive, TemporaryDirectory(prefix="letec-schedule-sort-") as scratch:
         names = archive.namelist()
         entries = [name for name in TABLES if name in names]
@@ -157,8 +220,15 @@ def _publish(archive_path: Path, root: Path, published: date, snapshot_path: Pat
             db.execute("PRAGMA synchronous=OFF")
             db.execute("PRAGMA temp_store=FILE")
             db.execute("CREATE TABLE rows (bucket INTEGER, owner TEXT, sequence INTEGER, line BLOB)")
-            with BufferedWriter(lzma.open(snapshot_path, "wb", preset=1), buffer_size=1024**2) as snapshot:
-                files = [publish_table(archive, name, db, root / "blocks", snapshot) for name in entries]
+            # Preset 6 keeps an 8 MiB dictionary: older apps decode with a 16 MiB memory limit.
+            with BufferedWriter(lzma.open(snapshot_path, "wb", preset=6), buffer_size=1024**2) as snapshot:
+                services = trip_services(archive)
+                published_tables = [
+                    publish_table(archive, name, db, root / "blocks", snapshot, v2_root / "blocks", services)
+                    for name in entries
+                ]
+    files = [table for table, _ in published_tables]
+    v2_tables = [(table["name"], v2_blocks) for table, v2_blocks in published_tables]
     blocks = [block for table in files for block in table["blocks"]]
     total = sum(block["size"] for block in blocks)
     expanded = sum(block["expanded"]["size"] for block in blocks)
@@ -174,7 +244,12 @@ def _publish(archive_path: Path, root: Path, published: date, snapshot_path: Pat
         raise ValueError("Publication GTFS trop volumineuse")
     snapshots = root / "snapshots"
     snapshots.mkdir(parents=True, exist_ok=True)
+    v2_snapshots = v2_root / "snapshots"
+    v2_snapshots.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(snapshot_path, v2_snapshots / f"{snapshot_hash}.xz")
     snapshot_path.replace(snapshots / f"{snapshot_hash}.xz")
+    schedule_v2.publish_v2(v2_root, published, v2_tables, {"sha256": snapshot_hash, "size": snapshot_size}, before,
+                           write_atomic)
     write_atomic(root / "manifest.json", encoded)
     return manifest
 
@@ -209,11 +284,13 @@ def main():
     parser.add_argument("--output", type=Path, required=True, help="Racine de publication statique")
     parser.add_argument("--archive", type=Path, help="Archive locale. Sans option, télécharge le GTFS officiel.")
     parser.add_argument("--published", type=date.fromisoformat, help="Date de publication YYYY-MM-DD")
+    parser.add_argument("--previous", help="Adresse de la publication précédente, pour les correctifs v2")
     parser.add_argument("--state", type=Path, help="Fichier privé pour mémoriser les validateurs HTTP")
     args = parser.parse_args()
+    previous = schedule_v2.url_loader(args.previous) if args.previous else None
     if args.archive:
         published = args.published or datetime.fromtimestamp(args.archive.stat().st_mtime, timezone.utc).date()
-        manifest = publish(args.archive, args.output, published)
+        manifest = publish(args.archive, args.output, published, previous)
     else:
         validators = {}
         manifest_path = args.output / "schedule" / "v1" / "manifest.json"
@@ -226,7 +303,7 @@ def main():
                 print("Archive GTFS inchangée")
                 return
             published, validators = fetched
-            manifest = publish(archive, args.output, args.published or published)
+            manifest = publish(archive, args.output, args.published or published, previous)
         if args.state:
             write_atomic(args.state, json.dumps(validators).encode("utf-8"))
     print(f"Horaires du {manifest['published']} publiés, {len(manifest['files'])} tables")

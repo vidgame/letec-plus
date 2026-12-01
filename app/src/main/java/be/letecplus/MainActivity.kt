@@ -23,6 +23,7 @@ import androidx.core.location.LocationManagerCompat
 import androidx.lifecycle.lifecycleScope
 import be.letecplus.tec.JourneyAlerts
 import be.letecplus.tec.JourneyPlace
+import be.letecplus.tec.ScheduleMobileData
 import be.letecplus.tec.TecPoint
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -101,6 +102,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ScheduleUpdateJob.schedule(this)
         val barStyle = SystemBarStyle.light(Color.TRANSPARENT, getColor(R.color.explorer_background))
         enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
         MapLibre.getInstance(this)
@@ -280,7 +282,8 @@ class MainActivity : ComponentActivity() {
         settingsPage = SettingsPage(
             this, alightingAlertsEnabled, settings.getBoolean("automatic_progress", true),
             detailedMap = getPreferences(MODE_PRIVATE).getBoolean("detailed_map", false),
-            allowSmallMobileUpdates = scheduleSettings.getBoolean("allow_small_mobile_updates", true),
+            mobileUpdates = scheduleSettings.getBoolean(ScheduleMobileData.ENABLED, false),
+            mobileLimitMb = scheduleSettings.getInt(ScheduleMobileData.LIMIT_MB, ScheduleMobileData.DEFAULT_LIMIT_MB),
             onAlertsChanged = { enabled ->
                 settings.edit().putBoolean("alighting_alerts", enabled).apply()
                 if (enabled) journeyNotifications.requestPermission() else journeyNotifications.clearAlighting()
@@ -289,8 +292,12 @@ class MainActivity : ComponentActivity() {
                 settings.edit().putBoolean("automatic_progress", enabled).apply()
                 tec.resetAutomaticJourneyProgress()
             },
-            onSmallMobileUpdatesChanged = { enabled ->
-                scheduleSettings.edit().putBoolean("allow_small_mobile_updates", enabled).apply()
+            onMobileUpdatesChanged = { enabled ->
+                scheduleSettings.edit().putBoolean(ScheduleMobileData.ENABLED, enabled).apply()
+                ScheduleUpdateJob.schedule(this)
+            },
+            onMobileLimitChanged = { limit ->
+                scheduleSettings.edit().putInt(ScheduleMobileData.LIMIT_MB, limit).apply()
             },
             onDetailedMapChanged = { enabled ->
                 getPreferences(MODE_PRIVATE).edit().putBoolean("detailed_map", enabled).apply()

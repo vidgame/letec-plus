@@ -8,6 +8,9 @@ import unittest
 from zipfile import ZipFile
 
 from server.publish_schedule import publish
+from server import schedule_v2
+import json
+from datetime import timedelta
 
 
 class SchedulePublisherTest(unittest.TestCase):
@@ -18,14 +21,14 @@ class SchedulePublisherTest(unittest.TestCase):
         self.tables = {
             "routes.txt": ["route_id,route_long_name", 'R,"Namur, gare"'],
             "stops.txt": ["stop_id,stop_name", 'A,"Rue ""Nord"""', "B,Parc"],
-            "trips.txt": ["trip_id,route_id,service_id", "t1,R,S", "t2,R,S"],
+            "trips.txt": ["trip_id,route_id,service_id", "t1,R,S", "t2,R,W"],
             "stop_times.txt": [
                 "trip_id,stop_sequence,stop_id,departure_time",
                 "t1,10,B,09:15:00",
                 "t1,2,A,09:00:00",
                 "t2,1,A,10:00:00",
             ],
-            "calendar_dates.txt": ["service_id,date,exception_type", "S,20261115,1"],
+            "calendar_dates.txt": ["service_id,date,exception_type", "S,20261115,1", "W,20261116,1"],
             "agency.txt": ["agency_id,agency_name", "TEC,LETEC"],
         }
 
@@ -35,6 +38,17 @@ class SchedulePublisherTest(unittest.TestCase):
             for name, rows in self.tables.items():
                 zip_file.writestr(name, ("\r\n".join(rows) + "\r\n").encode("utf-8"))
         return publish(archive, self.root, self.date)
+
+    def v2(self):
+        return json.loads((self.root / "schedule" / "v2" / "manifest.json").read_bytes())
+
+    def v2_raw(self, digest):
+        return schedule_v2.unxz((self.root / "schedule" / "v2" / "blocks" / f"{digest}.xz").read_bytes())
+
+    def v2_patch(self, entry):
+        data = (self.root / "schedule" / "v2" / "patches" / f"{entry['sha256']}.xz").read_bytes()
+        self.assertEqual(entry["sha256"], hashlib.sha256(data).hexdigest())
+        return schedule_v2.unxz(data)
 
     def table(self, manifest, name):
         return next(table for table in manifest["files"] if table["name"] == name)
@@ -74,13 +88,93 @@ class SchedulePublisherTest(unittest.TestCase):
         self.tables["trips.txt"].pop()
         self.tables["stop_times.txt"].pop()
         updated = self.publish()
-        self.assertNotIn("t2,R,S", self.decode(self.table(updated, "trips.txt")))
+        self.assertNotIn("t2,R,W", self.decode(self.table(updated, "trips.txt")))
         self.assertNotIn("t2,1,A,10:00:00", self.decode(self.table(updated, "stop_times.txt")))
         current = (self.output / "manifest.json").read_bytes()
         del self.tables["calendar_dates.txt"]
         with self.assertRaisesRegex(ValueError, "incomplète"):
             self.publish()
         self.assertEqual(current, (self.output / "manifest.json").read_bytes())
+
+    def test_expired_service_removes_whole_blocks(self):
+        trips = self.tables["trips.txt"]
+        stop_times = self.tables["stop_times.txt"]
+        for index in range(3, 40):
+            trips.append(f"x{index},R,{'S' if index % 2 else 'W'}")
+            stop_times.append(f"x{index},1,A,11:00:00")
+        trips.extend(f"e{index},R,E" for index in range(30))
+        stop_times.extend(f"e{index},1,B,12:00:00" for index in range(30))
+        before = self.publish()
+        trips[:] = [row for row in trips if not row.endswith(",E")]
+        stop_times[:] = [row for row in stop_times if not row.startswith("e")]
+        after = self.publish()
+        for name in ("trips.txt", "stop_times.txt"):
+            old = {block["sha256"] for block in self.table(before, name)["blocks"]}
+            new = [block["sha256"] for block in self.table(after, name)["blocks"]]
+            self.assertTrue(set(new) < old, name)
+            self.assertEqual(len(old) - 1, len(new), name)
+
+    def test_large_service_is_split_in_power_of_two_blocks(self):
+        from server.publish_schedule import service_buckets
+        services = {f"t{index}": "BIG" for index in range(1000)}
+        bucket_for = service_buckets(services, 400)
+        self.assertEqual(4, len({bucket_for(trip) for trip in services}))
+
+    def test_patch_round_trip(self):
+        nl = b"\n"
+        numbers = lambda values: b"".join(b"%d" % i + nl for i in values)
+        cases = [
+            (b"", b"a" + nl), (b"a" + nl, b""),
+            (b"a\nb\nc\n", b"a\nc\nd\n"),
+            (b"h\n" + numbers(range(500)), b"h\n" + numbers(range(3, 520, 2))),
+        ]
+        for old, new in cases:
+            self.assertEqual(new, schedule_v2.apply_patch(old, schedule_v2.make_patch(old, new)))
+        with self.assertRaises(ValueError):
+            schedule_v2.apply_patch(b"x\n", schedule_v2.make_patch(b"a\nb\n", b"a\n"))
+
+    def test_v2_blocks_match_v1_content(self):
+        v1 = self.publish()
+        v2 = self.v2()
+        self.assertEqual(v1["snapshot"], v2["snapshot"])
+        for old, new in zip(v1["files"], v2["files"]):
+            self.assertEqual(old["name"], new["name"])
+            for block, entry in zip(old["blocks"], new["blocks"]):
+                raw = self.v2_raw(entry["sha256"])
+                self.assertEqual(block["expanded"], {"sha256": entry["sha256"], "size": entry["size"]})
+                self.assertEqual(hashlib.sha256(raw).hexdigest(), entry["sha256"])
+
+    def test_patches_chain_across_publications_and_expire(self):
+        stops = self.tables["stops.txt"]
+        stops.extend(f"S{index},Arrêt {index}" for index in range(400))
+        self.publish()
+        first = {block["sha256"] for table in self.v2()["files"] for block in table["blocks"]}
+        versions = []
+        for day in range(1, 4):
+            self.date += timedelta(days=1)
+            stops[5 + day] = f"S{day},Arrêt modifié {day}"
+            self.publish()
+            versions.append(self.v2())
+        patches = versions[-1]["patches"]
+        self.assertEqual(3, len({entry["published"] for entry in patches}))
+        # An app still on the first publication rebuilds every changed block by following the chain.
+        by_target = {entry["to"]: entry for entry in patches}
+        for table in versions[-1]["files"]:
+            for block in table["blocks"]:
+                if block["sha256"] in first:
+                    continue
+                chain, target = [], block["sha256"]
+                while target not in first:
+                    chain.append(by_target[target])
+                    target = chain[-1]["from"]
+                raw = self.v2_raw(target)
+                for entry in reversed(chain):
+                    raw = schedule_v2.apply_patch(raw, self.v2_patch(entry))
+                    self.assertEqual(entry["to"], hashlib.sha256(raw).hexdigest())
+                self.assertEqual(block["sha256"], hashlib.sha256(raw).hexdigest())
+        self.date += timedelta(days=schedule_v2.PATCH_DAYS + 2)
+        self.publish()
+        self.assertEqual([], self.v2()["patches"])
 
     def test_snapshot_matches_every_individual_block(self):
         manifest = self.publish()

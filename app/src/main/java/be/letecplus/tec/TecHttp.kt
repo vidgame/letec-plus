@@ -18,7 +18,7 @@ internal const val TEC_STATIC_URL =
 private const val PUBLIC_HOST = "api-management-discovery-production.azure-api.net"
 private val apiBaseUrl = BuildConfig.LETEC_API_BASE_URL
 internal val usesTecRelay = apiBaseUrl.isNotEmpty()
-internal const val tecScheduleUpdateUrl = "https://vidgame.github.io/letec-horaires/schedule/v1"
+internal const val tecScheduleUpdateUrl = "https://vidgame.github.io/letec-horaires/schedule/v2"
 
 internal fun tecLiveUrl(endpoint: String): String = if (usesTecRelay) {
     "$apiBaseUrl/v1/tec/$endpoint"

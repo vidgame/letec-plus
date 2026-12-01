@@ -47,6 +47,18 @@ internal data class TecLineTrace(val points: List<TecPoint>, val mode: TecMode, 
 internal data class TecLineMap(val stops: List<TecStop>, val metroStopIds: Set<String>, val traces: List<TecLineTrace>)
 internal enum class SchedulePreparation { IDLE, WAITING_FOR_WIFI, DOWNLOADING, IMPORTING }
 
+// Catalogue checks are cheap; publication time drifts by hours, so look again several times a day.
+private const val BLOCK_CHECK_SECONDS = 6 * 3_600L
+// Below this size a first install from blocks is preferred over the official archive.
+private const val LEGACY_BOOTSTRAP_BYTES = 10_000_000L
+private const val LATEST_PUBLISHED = "latest_published"
+private const val LATEST_CHECKED = "latest_checked"
+private const val STALE_PROMPT_AT = "stale_prompt_at"
+internal const val SCHEDULE_STALE_DAYS = 7L
+
+internal fun isScheduleStale(installed: LocalDate, latest: LocalDate?, today: LocalDate) =
+    !installed.isAfter(today.minusDays(SCHEDULE_STALE_DAYS)) && (latest == null || latest.isAfter(installed))
+
 internal class TecSchedule(context: Context) {
     private val preferences = context.getSharedPreferences("tec_schedule", Context.MODE_PRIVATE)
     private val directory = File(context.noBackupFilesDir, "tec")
@@ -54,6 +66,27 @@ internal class TecSchedule(context: Context) {
     private val updates = TecScheduleUpdates(directory)
     private val preparationState = MutableStateFlow(SchedulePreparation.IDLE)
     val preparation = preparationState.asStateFlow()
+
+    /**
+     * True when the installed schedule is at least [SCHEDULE_STALE_DAYS] old and a newer catalogue exists (or is
+     * unknown), so the user should be asked to update. Asked at most once a day.
+     */
+    fun shouldPromptStale(current: TecScheduleInfo?, today: LocalDate = LocalDate.now(tecZone), now: Instant = Instant.now()): Boolean {
+        if (current == null) return false
+        return isScheduleStale(current.published, latestPublished(now), today) &&
+            now.epochSecond - preferences.getLong(STALE_PROMPT_AT, 0) !in 0 until 86_400L
+    }
+
+    /** Publication date of the newest catalogue seen online in the last two days, if any. */
+    fun latestPublished(now: Instant = Instant.now()): LocalDate? {
+        if (now.epochSecond - preferences.getLong(LATEST_CHECKED, 0) !in 0 until 2 * 86_400L) return null
+        return preferences.getLong(LATEST_PUBLISHED, Long.MIN_VALUE)
+            .takeIf { it != Long.MIN_VALUE }?.let(LocalDate::ofEpochDay)
+    }
+
+    fun staleAsked(now: Instant = Instant.now()) {
+        preferences.edit().putLong(STALE_PROMPT_AT, now.epochSecond).apply()
+    }
 
     fun hasJourneyCache(): Boolean = read { it.version >= JOURNEY_CACHE_VERSION } == true
 
@@ -524,22 +557,28 @@ internal class TecSchedule(context: Context) {
     }
 
     @Synchronized
-    fun refreshIfDue(downloadNetwork: () -> Network?, validatedNetwork: () -> Network?): TecScheduleInfo? {
+    fun refreshIfDue(
+        downloadNetwork: () -> Network?,
+        validatedNetwork: () -> Network?,
+        force: Boolean = false,
+    ): TecScheduleInfo? {
         val cached = info()
         val hasCurrentCache = read { it.version >= SCHEDULE_CACHE_VERSION } == true
         val now = Instant.now()
         val base = tecScheduleUpdateUrl
-        if (hasCurrentCache && cached != null &&
-            now.epochSecond - preferences.getLong("blocks_checked", 0) in 0 until 86_400L
+        if (!force && hasCurrentCache && cached != null &&
+            now.epochSecond - preferences.getLong("blocks_checked", 0) in 0 until BLOCK_CHECK_SECONDS
         ) {
             preparationState.value = SchedulePreparation.IDLE
             return cached
         }
-        val wifi = downloadNetwork()
-        val mobileAllowed = { preferences.getBoolean("allow_small_mobile_updates", true) }
-        val deltaNetwork = wifi ?: validatedNetwork().takeIf { mobileAllowed() }
-        val blockResult = if (deltaNetwork != null && now.epochSecond >= preferences.getLong("blocks_retry", 0)) {
-            tryBlockUpdate(base, deltaNetwork, cached, hasCurrentCache, downloadNetwork, mobileAllowed)
+        // A forced update was confirmed by the user, so any working connection may download it in full.
+        val unmetered = if (force) validatedNetwork else downloadNetwork
+        val mobileLimit = { if (force) Long.MAX_VALUE else ScheduleMobileData.limitBytes(preferences) }
+        val wifi = unmetered()
+        val deltaNetwork = wifi ?: validatedNetwork().takeIf { mobileLimit() > 0 }
+        val blockResult = if (deltaNetwork != null && (force || now.epochSecond >= preferences.getLong("blocks_retry", 0))) {
+            tryBlockUpdate(base, deltaNetwork, cached, hasCurrentCache, unmetered, mobileLimit)
         } else null
         if (blockResult == BlockResult.CURRENT) return info()
         if (blockResult == BlockResult.WAIT_FOR_WIFI) {
@@ -548,11 +587,11 @@ internal class TecSchedule(context: Context) {
         }
 
         val legacyBootstrap = blockResult == BlockResult.LEGACY_BOOTSTRAP
-        val refreshed = refreshArchive(now, cached, hasCurrentCache, downloadNetwork, legacyBootstrap)
-        if (legacyBootstrap && deltaNetwork != null && downloadNetwork() == deltaNetwork &&
+        val refreshed = refreshArchive(now, cached, hasCurrentCache, unmetered, legacyBootstrap, force)
+        if (legacyBootstrap && deltaNetwork != null && unmetered() == deltaNetwork &&
             Instant.now().epochSecond < preferences.getLong("retry_after_failure", 0)
         ) {
-            if (tryBlockUpdate(base, deltaNetwork, cached, hasCurrentCache, downloadNetwork, mobileAllowed,
+            if (tryBlockUpdate(base, deltaNetwork, cached, hasCurrentCache, unmetered, mobileLimit,
                     allowLegacyBootstrap = true) == BlockResult.CURRENT
             ) return info()
         }
@@ -565,12 +604,13 @@ internal class TecSchedule(context: Context) {
         hasCurrentCache: Boolean,
         downloadNetwork: () -> Network?,
         legacyBootstrap: Boolean,
+        force: Boolean = false,
     ): TecScheduleInfo? {
         val today = now.atZone(tecZone).toLocalDate()
         val nearExpiry = cached != null && (today < cached.validFrom || today.plusDays(7) >= cached.validUntil)
         val checkInterval = if (nearExpiry || legacyBootstrap) 86_400L else 14 * 86_400L
-        if (now.epochSecond < preferences.getLong("retry_after_failure", 0) ||
-            (hasCurrentCache && cached != null && now.epochSecond - preferences.getLong("checked", 0) < checkInterval)
+        if (!force && (now.epochSecond < preferences.getLong("retry_after_failure", 0) ||
+                (hasCurrentCache && cached != null && now.epochSecond - preferences.getLong("checked", 0) < checkInterval))
         ) {
             preparationState.value = SchedulePreparation.IDLE
             return cached
@@ -654,7 +694,7 @@ internal class TecSchedule(context: Context) {
         cached: TecScheduleInfo?,
         hasCurrentCache: Boolean,
         downloadNetwork: () -> Network?,
-        mobileAllowed: () -> Boolean,
+        mobileLimit: () -> Long,
         allowLegacyBootstrap: Boolean = false,
     ): BlockResult {
         val archive = File(directory, "schedule-block-update.zip")
@@ -662,8 +702,12 @@ internal class TecSchedule(context: Context) {
         val staging = File(directory, "schedule-block-staging.db")
         return try {
             val startedOnMobile = downloadNetwork() != network
-            if (startedOnMobile && !mobileAllowed()) return BlockResult.WAIT_FOR_WIFI
+            if (startedOnMobile && mobileLimit() <= 0) return BlockResult.WAIT_FOR_WIFI
             val manifest = updates.manifest(base, network)
+            preferences.edit()
+                .putLong(LATEST_PUBLISHED, manifest.published.toEpochDay())
+                .putLong(LATEST_CHECKED, Instant.now().epochSecond)
+                .apply()
             val today = LocalDate.now(tecZone)
             if (manifest.published < today.minusDays(7) || (cached != null && manifest.published < cached.published)) {
                 preferences.edit().putLong("blocks_retry", Instant.now().epochSecond + 3_600).apply()
@@ -671,29 +715,34 @@ internal class TecSchedule(context: Context) {
             }
             val alreadyImported = hasCurrentCache && manifest.version == preferences.getString("blocks_version", null)
             if (!alreadyImported) {
-                val missing = updates.missing(manifest)
+                val started = System.nanoTime()
+                fun elapsed() = "%.1f s".format(java.util.Locale.ROOT, (System.nanoTime() - started) / 1e9)
+                val plan = updates.plan(manifest)
+                val chains = plan.steps.count { it is TecScheduleUpdates.Step.Chain }
+                Log.i("TecSchedule", "Plan ${manifest.published}: $chains correctifs, ${plan.steps.size - chains} blocs, " +
+                    "${plan.bytes} octets (${elapsed()})")
                 var mobileBytes = preferences.getLong("blocks_mobile_bytes", 0).takeIf {
                     preferences.getString("blocks_mobile_version", null) == manifest.version
                 } ?: 0L
-                if (missing.isNotEmpty()) {
-                    val missingBytes = missing.sumOf { it.compressed.size.toLong() }
+                if (plan.steps.isNotEmpty()) {
+                    val missingBytes = plan.bytes
                     val snapshot = manifest.snapshot?.takeIf { it.size < missingBytes }
                     val onWifi = downloadNetwork() == network
                     if (!allowLegacyBootstrap && onWifi && manifest.snapshot == null &&
-                        missing.size == manifest.blocks.size && !canDownloadScheduleOnMobile(true, missingBytes + manifest.size)
+                        plan.steps.size == manifest.blocks.size && missingBytes + manifest.size >= LEGACY_BOOTSTRAP_BYTES
                     ) return BlockResult.LEGACY_BOOTSTRAP
 
                     var remaining = snapshot?.size?.toLong() ?: missingBytes
                     var catalogueAllowance = manifest.size.toLong()
                     if (downloadNetwork() != network &&
-                        !canDownloadScheduleOnMobile(mobileAllowed(), mobileBytes + catalogueAllowance + remaining)
+                        !canDownloadScheduleOnMobile(mobileLimit(), mobileBytes + catalogueAllowance + remaining)
                     ) {
                         return BlockResult.WAIT_FOR_WIFI
                     }
 
-                    fun reserveOnMobile(size: Int): Boolean {
+                    fun reserveOnMobile(size: Long): Boolean {
                         if (downloadNetwork() == network) return true
-                        if (!canDownloadScheduleOnMobile(mobileAllowed(), mobileBytes + catalogueAllowance + remaining)) return false
+                        if (!canDownloadScheduleOnMobile(mobileLimit(), mobileBytes + catalogueAllowance + remaining)) return false
                         // A failed transfer still consumes part of the reserved data allowance.
                         mobileBytes += catalogueAllowance + size
                         catalogueAllowance = 0
@@ -708,10 +757,11 @@ internal class TecSchedule(context: Context) {
                     directory.mkdirs()
                     preparationState.value = SchedulePreparation.DOWNLOADING
                     val snapshotInstalled = if (snapshot == null) false else try {
-                        if (!reserveOnMobile(snapshot.size)) return BlockResult.WAIT_FOR_WIFI
+                        if (!reserveOnMobile(snapshot.size.toLong())) return BlockResult.WAIT_FOR_WIFI
                         updates.downloadSnapshot(base, network, snapshot, snapshotFile)
                         preparationState.value = SchedulePreparation.IMPORTING
-                        snapshotFile.inputStream().buffered().use { updates.installSnapshot(it, manifest, missing) }
+                        Log.i("TecSchedule", "Instantané téléchargé (${elapsed()})")
+                        snapshotFile.inputStream().buffered().use { updates.installSnapshot(it, manifest, plan.blocks) }
                         true
                     } catch (_: IOException) {
                         false
@@ -719,21 +769,31 @@ internal class TecSchedule(context: Context) {
                         snapshotFile.delete()
                     }
                     if (!snapshotInstalled) {
-                        val toDownload = if (snapshot == null) missing else updates.missing(manifest)
-                        remaining = toDownload.sumOf { it.compressed.size.toLong() }
+                        val todo = if (snapshot == null) plan else updates.plan(manifest)
+                        remaining = todo.bytes
                         preparationState.value = SchedulePreparation.DOWNLOADING
-                        for (block in toDownload) {
-                            if (!reserveOnMobile(block.compressed.size)) return BlockResult.WAIT_FOR_WIFI
-                            updates.download(base, network, block)
-                            remaining -= block.compressed.size
+                        for (step in todo.steps) {
+                            if (!reserveOnMobile(step.bytes)) return BlockResult.WAIT_FOR_WIFI
+                            remaining -= step.bytes
+                            if (!updates.fetch(base, network, step)) {
+                                // The patch chain could not be applied: fetch the whole block instead.
+                                val full = TecScheduleUpdates.Step.Full(step.block)
+                                remaining += full.bytes
+                                if (!reserveOnMobile(full.bytes)) return BlockResult.WAIT_FOR_WIFI
+                                remaining -= full.bytes
+                                updates.fetch(base, network, full)
+                            }
                         }
                     }
                 }
+                Log.i("TecSchedule", "Blocs prêts (${elapsed()})")
                 preparationState.value = SchedulePreparation.IMPORTING
                 directory.mkdirs()
                 updates.assemble(manifest, archive)
+                Log.i("TecSchedule", "Archive assemblée (${elapsed()})")
                 SQLiteDatabase.deleteDatabase(staging)
                 importSchedule(archive, staging, manifest.published)
+                Log.i("TecSchedule", "Horaires importés (${elapsed()})")
                 Files.move(staging.toPath(), database.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
                 updates.prune(manifest)
                 preferences.edit()

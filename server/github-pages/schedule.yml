@@ -2,8 +2,11 @@ name: Horaires TEC
 on:
   push:
     branches: [main]
+  # GitHub often starts scheduled runs hours late: several runs a day keep the catalogue close to the source.
   schedule:
-    - cron: '23 5 * * *'
+    - cron: '17 1 * * *'
+    - cron: '23 9 * * *'
+    - cron: '41 17 * * *'
   workflow_dispatch:
 
 permissions:
@@ -15,14 +18,15 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: python -m unittest server.test_publish_schedule
-      - run: python -m server.publish_schedule --output publication
+      # The previous publication provides the blocks the v2 patches start from, and the patches still kept.
+      - run: python -m server.publish_schedule --output publication --previous https://vidgame.github.io/letec-horaires
       - run: python attribution.py
       - uses: actions/upload-pages-artifact@v4
         with:
@@ -36,7 +40,25 @@ jobs:
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.pages.outputs.page_url }}
+      url: ${{ steps.retry.outputs.page_url || steps.pages.outputs.page_url }}
     steps:
+      # Pages sometimes answers 500 while creating the deployment: try again before giving up.
       - id: pages
         uses: actions/deploy-pages@v4
+        continue-on-error: true
+      - if: steps.pages.outcome == 'failure'
+        run: sleep 120
+      - id: retry
+        if: steps.pages.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+
+  # GitHub disables scheduled workflows after 60 days without commits; re-enabling it resets that delay.
+  keepalive:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh api --method PUT "repos/${{ github.repository }}/actions/workflows/schedule.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}

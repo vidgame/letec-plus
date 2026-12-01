@@ -4,6 +4,7 @@ import be.letecplus.ExplorerScreen.LineTimetableLayout
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.widget.Toast
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
@@ -154,6 +155,7 @@ internal class TecMap(
     private var viewportJob: Job? = null
     private var cameraMoving = false
     private var scheduleJob: Job? = null
+    private var stalePrompt: AlertDialog? = null
     private var liveJob: Job? = null
     private var refreshOnResume = false
     private var stopJob: Job? = null
@@ -1126,7 +1128,46 @@ internal class TecMap(
         return scope.launch {
             updateScheduleInfo(withContext(Dispatchers.IO) { repository.schedule.info() })
             updateScheduleInfo(withContext(Dispatchers.IO) { repository.refreshSchedule() })
+            promptStaleSchedule()
         }.also { scheduleJob = it }
+    }
+
+    /** Asks to update when the installed timetable is a week or more behind the published one. */
+    private suspend fun promptStaleSchedule() {
+        val current = info ?: return
+        if (!foreground || activity.isFinishing || stalePrompt?.isShowing == true) return
+        if (!withContext(Dispatchers.IO) { repository.schedule.shouldPromptStale(current) }) return
+        repository.schedule.staleAsked()
+        val message = buildString {
+            append(activity.getString(R.string.tec_schedule_stale_message, DATE.format(current.published)))
+            if (repository.onMeteredNetwork()) append("\n\n").append(activity.getString(R.string.tec_schedule_stale_mobile))
+        }
+        stalePrompt = AlertDialog.Builder(activity)
+            .setTitle(R.string.tec_schedule_stale_title)
+            .setMessage(message)
+            .setPositiveButton(R.string.tec_schedule_stale_update) { _, _ -> forceScheduleUpdate() }
+            .setNegativeButton(R.string.tec_schedule_stale_later, null)
+            .show()
+    }
+
+    private fun forceScheduleUpdate() {
+        if (!repository.isOnline()) {
+            Toast.makeText(activity, R.string.tec_schedule_stale_offline, Toast.LENGTH_LONG).show()
+            return
+        }
+        Toast.makeText(activity, R.string.tec_schedule_updating, Toast.LENGTH_SHORT).show()
+        val previous = scheduleJob
+        scheduleJob = scope.launch {
+            previous?.join()
+            val before = info?.published
+            val next = withContext(Dispatchers.IO) { repository.refreshSchedule(force = true) }
+            updateScheduleInfo(next)
+            val latest = repository.schedule.latestPublished()
+            val upToDate = next != null && ((before != null && next.published > before) || latest == next.published)
+            val text = if (upToDate) activity.getString(R.string.tec_schedule_updated, DATE.format(next!!.published))
+                else activity.getString(R.string.tec_schedule_update_failed)
+            Toast.makeText(activity, text, Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun updateScheduleInfo(next: TecScheduleInfo?) {

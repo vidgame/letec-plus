@@ -1,4 +1,15 @@
 <resources>
-    <string name="tec_settings_small_mobile_updates">Horaires sur données mobiles</string>
-    <string name="tec_settings_small_mobile_updates_detail">Autorise les mises à jour de moins de 10 Mo. Les autres téléchargements attendent une connexion Wi-Fi ou Ethernet non facturée.</string>
+    <string name="tec_settings_mobile_updates">Horaires sur données mobiles</string>
+    <string name="tec_settings_mobile_updates_detail">Désactivé : les horaires se mettent à jour en arrière-plan sur une connexion Wi-Fi ou Ethernet non facturée. Activé : les mises à jour jusqu’à la taille maximale passent aussi par les données mobiles.</string>
+    <string name="tec_settings_mobile_limit">Taille maximale</string>
+    <string name="tec_settings_mobile_limit_value">%1$d Mo</string>
+    <string name="tec_schedule_stale_title">Horaires à mettre à jour</string>
+    <string name="tec_schedule_stale_message">Les horaires installés datent du %1$s. Des horaires plus récents sont peut-être disponibles.</string>
+    <string name="tec_schedule_stale_mobile">Cette mise à jour utilisera les données mobiles et peut dépasser 100 Mo.</string>
+    <string name="tec_schedule_stale_update">Mettre à jour</string>
+    <string name="tec_schedule_stale_later">Plus tard</string>
+    <string name="tec_schedule_stale_offline">Aucune connexion Internet. Réessaie plus tard.</string>
+    <string name="tec_schedule_updating">Mise à jour des horaires…</string>
+    <string name="tec_schedule_updated">Horaires du %1$s installés.</string>
+    <string name="tec_schedule_update_failed">La mise à jour des horaires a échoué. Réessaie plus tard.</string>
 </resources>

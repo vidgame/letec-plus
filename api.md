@@ -4,9 +4,16 @@ Le serveur relaie les positions et les prévisions TEC de Belgian Mobility. Il p
 
 ## Activer les mises à jour partielles des horaires
 
-Le dépôt public [vidgame/letec-horaires](https://github.com/vidgame/letec-horaires) publie le catalogue, les blocs et un instantané complet sur [GitHub Pages](https://vidgame.github.io/letec-horaires/). L’instantané XZ contient les mêmes données que les blocs et permet à l’app de préparer le prochain téléchargement différentiel. Les adresses des blocs restent compatibles avec les anciennes versions de l’app. Le workflow **Horaires TEC** télécharge l’archive publique chaque jour à 05 h 23 UTC et publie la nouvelle version du site. Il peut aussi être lancé manuellement. Il utilise les permissions GitHub Actions de Pages et ne requiert aucune clé Belgian Mobility.
+Le dépôt public [vidgame/letec-horaires](https://github.com/vidgame/letec-horaires) publie le catalogue, les blocs et un instantané complet sur [GitHub Pages](https://vidgame.github.io/letec-horaires/). L’instantané XZ contient les mêmes données que les blocs et permet à l’app de préparer le prochain téléchargement différentiel. Les adresses des blocs restent compatibles avec les anciennes versions de l’app. Le workflow **Horaires TEC** télécharge l’archive publique trois fois par jour (01 h 17, 09 h 23 et 17 h 41 UTC, GitHub les lance souvent avec plusieurs heures de retard) et publie la nouvelle version du site. Il peut aussi être lancé manuellement. Un déploiement Pages refusé est retenté une fois, et chaque exécution programmée réactive le workflow pour que GitHub ne le désactive pas après 60 jours sans commit. Il utilise les permissions GitHub Actions de Pages et ne requiert aucune clé Belgian Mobility.
 
-Les fichiers de publication sont dans `server/github-pages/`. Le dépôt public utilise aussi `server/publish_schedule.py` et ses tests. Pour générer les fichiers du site localement, utilise `python -m server.publish_schedule --output publication`, puis `python server/github-pages/attribution.py`.
+Deux catalogues sont publiés :
+
+- `schedule/v1` : blocs gzip, pour les anciennes versions de l’app.
+- `schedule/v2` : blocs xz identifiés par l’empreinte de leurs lignes, et correctifs par lignes entre publications successives, conservés 30 jours. Une app en retard de plusieurs versions enchaîne les correctifs à partir d’un bloc qu’elle possède déjà. Sans chaîne utilisable, ou si un correctif échoue, elle télécharge le bloc complet. Une app sans horaires télécharge l’instantané complet.
+
+Les blocs des trajets sont regroupés par service, pour qu’un service terminé retire des blocs entiers. Chaque publication relit la précédente sur GitHub Pages (`--previous`) pour produire les correctifs.
+
+Les fichiers de publication sont dans `server/github-pages/`. Le dépôt public utilise aussi `server/publish_schedule.py`, `server/schedule_v2.py` et leurs tests. Pour générer les fichiers du site localement, utilise `python -m server.publish_schedule --output publication --previous https://vidgame.github.io/letec-horaires`, puis `python server/github-pages/attribution.py`.
 
 Source des horaires traités par Letec+ : LETEC – Open Data – date indiquée dans le catalogue, sous [CC BY 4.0](https://data.belgianmobility.io/en/terms.html).
 
