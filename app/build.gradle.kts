@@ -29,6 +29,8 @@ android {
         versionName = "0.2.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "LETEC_API_BASE_URL", "\"$normalizedApiBaseUrl\"")
+        // Phones (arm64-v8a, armeabi-v7a) and current emulators (x86_64); 32-bit x86 emulators are not supported.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
     buildFeatures {
         buildConfig = true
