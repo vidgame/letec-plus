@@ -49,7 +49,9 @@ Pour publier ses propres horaires, voir la section GitHub Pages d’[api.md](api
 
 LETEC+ se met à jour depuis les [releases GitHub](https://github.com/vidgame/letec-plus/releases). L’app lit `update.json` de la dernière release, télécharge l’APK et vérifie sa taille, son empreinte SHA-256, son nom de paquet, sa version et son certificat (identique à celui de l’app installée) avant de l’installer. La recherche se fait au lancement, chaque jour sur Wi-Fi en arrière-plan, et depuis **Paramètres → Application**.
 
-Pour publier une version : augmenter `versionCode` et `versionName` dans `app/build.gradle.kts`, commiter, puis lancer `tools/release.ps1 -Notes "…" -Publish`. La clé de signature reste sur le PC de publication (`%USERPROFILE%\.letec`) : la sauvegarder, sans elle les apps installées ne peuvent plus être mises à jour.
+Pour publier une version, double-cliquer sur **`Publier-LETEC.cmd`** : glisser une APK de release (ou cliquer sur « Compiler depuis le projet », qui augmente la version tout seul), écrire les notes de version, puis « Signer et publier ». L’outil vérifie l’APK (paquet, pas de version de debug, version plus récente que la dernière publiée), la signe avec la clé de release, génère `update.json` et crée la release GitHub. Il fonctionne aussi en console : `tools\LetecPublisher.ps1 -Build -Notes "…" -Publish`.
+
+La clé de signature reste sur le PC de publication (`%USERPROFILE%\.letec`) : la sauvegarder, sans elle les apps installées ne peuvent plus être mises à jour.
 
 ## Structure
 
