@@ -13,8 +13,8 @@
     <string name="nearby_empty">Aucun arrêt dans cette zone. Déplacez la carte pour explorer un autre quartier.</string>
     <string name="nearby_distance_m">%1$d m</string>
     <string name="nearby_distance_km">%1$s km</string>
-    <string name="nearby_arrive">Y aller</string>
-    <string name="nearby_from">Partir d’ici</string>
+    <string name="nearby_arrive">Itinéraire vers ici</string>
+    <string name="nearby_from">Itinéraire depuis ici</string>
     <string name="nearby_departures">Prochains départs</string>
     <string name="nearby_period">Horaires prévus pour les 3 prochaines heures, en heure belge.</string>
     <string name="nearby_departures_empty">Aucun départ prévu à cet arrêt dans les 3 prochaines heures.</string>

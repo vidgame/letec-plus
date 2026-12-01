@@ -200,9 +200,10 @@ internal class NearbyStopsDialog(
                 star.setOnClickListener { update(toggleFavorite(area)) }
                 addView(star, dp(48), dp(48))
             })
+            // Two equal outlined actions with icons: a filled button next to a light one read as tabs.
             addView(row().apply {
-                addView(action(R.string.nearby_from, soft, forest) { plan(area.main, true) }, grow())
-                addView(action(R.string.nearby_arrive, primary, white) { plan(area.main, false) },
+                addView(journeyAction(R.string.nearby_from, R.drawable.ic_journey_board) { plan(area.main, true) }, grow())
+                addView(journeyAction(R.string.nearby_arrive, R.drawable.ic_journey_alight) { plan(area.main, false) },
                     grow().apply { marginStart = dp(8) })
             }, block(14))
         })
@@ -299,6 +300,18 @@ internal class NearbyStopsDialog(
             setPadding(dp(15), dp(14), dp(15), dp(14))
             background = shape(white, 16, line)
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+    }
+
+    /** Opens the journey planner; styled as a button (icon and outline), not as a tab. */
+    private fun journeyAction(label: Int, icon: Int, run: () -> Unit) = with(ui) {
+        action(label, white, primary, run).apply {
+            background = ripple(white, 12, line)
+            setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
+            compoundDrawablePadding = dp(6)
+            compoundDrawableTintList = android.content.res.ColorStateList.valueOf(primary)
+            setPadding(dp(12), dp(5), dp(12), dp(5))
+            maxLines = 2
         }
     }
 
