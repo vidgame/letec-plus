@@ -111,13 +111,22 @@ function Get-SigningConfig {
             'Choisis le bon fichier release.properties dans « Clé de signature », ou restaure le dossier .letec depuis ta sauvegarde. Sans cette clé, les apps installées refuseront la mise à jour.'
     }
     $config = @{}
+    $raw = @{}
     foreach ($line in Get-Content -LiteralPath $path) {
-        if ($line -match '^\s*([A-Za-z]+)\s*=\s*(.*)$') { $config[$Matches[1]] = $Matches[2].Trim() }
+        if ($line -match '^\s*([A-Za-z]+)\s*=\s*(.*)$') {
+            $raw[$Matches[1]] = $Matches[2].Trim()
+            # Gradle lit ce fichier comme des propriétés Java : « \ » y échappe le caractère suivant.
+            $config[$Matches[1]] = $raw[$Matches[1]] -replace '\\(.)', '$1'
+        }
     }
     foreach ($key in 'storeFile', 'storePassword', 'keyAlias', 'keyPassword') {
         if (!$config[$key]) { Stop-Publish "release.properties est incomplet : « $key » manque." 'Restaure ce fichier depuis ta sauvegarde.' }
     }
     if (!(Test-Path -LiteralPath $config.storeFile)) {
+        if (Test-Path -LiteralPath $raw.storeFile) {
+            Stop-Publish "Gradle ne peut pas lire le chemin de la clé ($($raw.storeFile)) : dans release.properties, « \ » sert d'échappement." `
+                'Dans storeFile, double chaque barre oblique inverse (C:\\Users\\…) ou utilise des « / » (C:/Users/…).'
+        }
         Stop-Publish "Le fichier de clé est introuvable : $($config.storeFile)." 'Restaure le dossier %USERPROFILE%\.letec depuis ta sauvegarde.'
     }
     $config
@@ -273,9 +282,14 @@ function Invoke-BuildFromSource($Version) {
     $gradle = Join-Path $Root 'gradlew.bat'
     $properties = @("-PletecVersionCode=$($Version.Code)", "-PletecVersionName=$($Version.Name)")
     $tasks = @('testDebugUnitTest', 'assembleRelease')
+    # Gradle signe avec la clé choisie dans la fenêtre, pas seulement avec celle de l'emplacement par défaut.
+    $environment = @{ LETEC_RELEASE_PROPERTIES = (Resolve-Path -LiteralPath $SigningProperties).Path }
+    # Une APK laissée par une compilation précédente ne doit jamais être prise pour la nouvelle.
+    $outputs = Join-Path $Root 'app\build\outputs\apk\release'
+    Remove-Item (Join-Path $outputs '*.apk') -ErrorAction SilentlyContinue
     Set-Progress "Compilation de LETEC+ $($Version.Name)" -1 'Préparation (calcul des étapes)…'
     # Un essai à blanc donne le nombre de tâches : il sert de base à la barre de progression.
-    $plan = Invoke-Tool 'cmd.exe' (@('/c', $gradle) + $tasks + $properties + @('--dry-run', '--console=plain'))
+    $plan = Invoke-Tool 'cmd.exe' (@('/c', $gradle) + $tasks + $properties + @('--dry-run', '--console=plain')) -Environment $environment
     $total = @($plan.Output | Where-Object { $_ -match '^:\S+ SKIPPED$' }).Count
     if ($plan.Code -ne 0 -or $total -eq 0) { $total = 400 }
     $script:BuildDone = 0
@@ -287,7 +301,7 @@ function Invoke-BuildFromSource($Version) {
             Set-Progress "Compilation de LETEC+ $($Version.Name)" ([math]::Min(99, 100 * $script:BuildDone / $total)) $Matches[1]
         }
     }
-    $result = Invoke-Tool 'cmd.exe' (@('/c', $gradle) + $tasks + $properties + @('--console=plain')) $onLine
+    $result = Invoke-Tool 'cmd.exe' (@('/c', $gradle) + $tasks + $properties + @('--console=plain')) $onLine $environment
     if ($result.Code -ne 0) {
         $reasons = @($result.Errors + $result.Output | Where-Object { $_ -match '^e: |FAILED|What went wrong|error:|tests completed' } | Select-Object -First 8)
         $reasons | ForEach-Object { Write-Log "  $_" }
@@ -297,8 +311,10 @@ function Invoke-BuildFromSource($Version) {
         Stop-Publish "La compilation a échoué. $(($reasons | Select-Object -First 2) -join ' ')" $hint
     }
     Set-Progress "Compilation de LETEC+ $($Version.Name)" 100 'Terminée'
-    $apk = Join-Path $Root 'app\build\outputs\apk\release\app-release.apk'
-    if (!(Test-Path $apk)) { Stop-Publish 'La compilation n''a pas produit d''APK de release.' 'Vérifie que la variante release est configurée dans app\build.gradle.kts.' }
+    # Sans configuration de signature lisible par Gradle, l'APK s'appelle app-release-unsigned.apk ; elle est re-signée ensuite.
+    $apk = @('app-release.apk', 'app-release-unsigned.apk') | ForEach-Object { Join-Path $outputs $_ } |
+        Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if (!$apk) { Stop-Publish 'La compilation n''a pas produit d''APK de release.' 'Vérifie que la variante release est configurée dans app\build.gradle.kts.' }
     $apk
 }
 
