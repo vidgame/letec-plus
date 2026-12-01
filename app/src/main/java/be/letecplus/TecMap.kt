@@ -64,6 +64,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -228,6 +229,11 @@ internal class TecMap(
             repository.schedule.preparation.collect {
                 renderLive()
                 renderTrip()
+            }
+        }
+        scope.launch {
+            combine(repository.schedule.preparation, repository.schedule.progress, ::Pair).collect { (state, fraction) ->
+                renderScheduleProgress(state, fraction)
             }
         }
     }
@@ -1170,8 +1176,20 @@ internal class TecMap(
         }
     }
 
+    private fun renderScheduleProgress(state: SchedulePreparation, fraction: Float?) {
+        val percent = fraction?.let { (it * 100).toInt() }
+        val text = when (state) {
+            SchedulePreparation.DOWNLOADING -> percent?.let { activity.getString(R.string.tec_schedule_progress_download, it) }
+                ?: activity.getString(R.string.tec_schedule_progress_download_unknown)
+            SchedulePreparation.IMPORTING -> activity.getString(R.string.tec_schedule_progress_install, percent ?: 0)
+            SchedulePreparation.IDLE, SchedulePreparation.WAITING_FOR_WIFI -> null
+        }
+        screen.showScheduleProgress(text, if (state == SchedulePreparation.IMPORTING) fraction ?: 0f else fraction)
+    }
+
     private fun updateScheduleInfo(next: TecScheduleInfo?) {
         if (info == next) return
+        val replaced = info != null || next != null
         info = next
         nearbyCenter = null
         updateNearbyViewport()
@@ -1180,6 +1198,15 @@ internal class TecMap(
         estimateJob = null
         loadLineMap()
         updateLive()
+        if (replaced) refreshScheduleViews()
+    }
+
+    /** Reloads what is on screen from the new timetables without closing it or losing the user's place. */
+    private fun refreshScheduleViews() {
+        nearbyDialog?.scheduleUpdated()
+        lineCourses?.reload()
+        val trip = selectedCourse?.key ?: selected?.trip
+        if (trip != null && tripLoad?.isActive != true) loadTrip(trip)
     }
 
     private fun loadLineMap() {

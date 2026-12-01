@@ -157,6 +157,22 @@ internal class ExplorerScreen(
             setText(R.string.map_loading)
         }, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(10) })
     }
+    private val scheduleProgressLabel = label(13, ink, emphasis = true)
+    private val scheduleProgressBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+        max = 1000
+        progressTintList = ColorStateList.valueOf(forest)
+        indeterminateTintList = ColorStateList.valueOf(forest)
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    /** Timetable download or import in progress; the rest of the app stays usable meanwhile. */
+    private val scheduleProgress = column().apply {
+        background = surface(white, 14)
+        setPadding(dp(14), dp(8), dp(14), dp(8))
+        addView(scheduleProgressLabel)
+        addView(scheduleProgressBar, rowParams(top = 4))
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        isVisible = false
+    }
     private val mapError = column().apply {
         gravity = Gravity.CENTER_HORIZONTAL
         background = surface(white, 22)
@@ -366,6 +382,9 @@ internal class ExplorerScreen(
 
         root.addView(explorerHeader)
         root.addView(explorerHeaderRule)
+        root.addView(scheduleProgress, rowParams().apply {
+            marginStart = dp(14); marginEnd = dp(14); bottomMargin = dp(8)
+        })
         wideLocation?.let { root.addView(it) }
         if (!wide) root.addView(home.searchBar, rowParams().apply {
             marginStart = dp(14); marginEnd = dp(14); bottomMargin = dp(10)
@@ -599,6 +618,16 @@ internal class ExplorerScreen(
             explorerHeaderRule.layoutParams.height = headerRoom.coerceIn(0, timetableRuleHeight)
             explorerHeader.requestLayout()
         }
+    }
+
+    /** Shows [text] with a bar at [fraction] (0..1, or indeterminate when null); hides it when [text] is null. */
+    fun showScheduleProgress(text: String?, fraction: Float?) {
+        scheduleProgress.isVisible = text != null
+        if (text == null) return
+        scheduleProgressLabel.text = text
+        scheduleProgressBar.isIndeterminate = fraction == null
+        if (fraction != null) scheduleProgressBar.progress = (fraction * 1000).toInt()
+        scheduleProgress.contentDescription = text
     }
 
     fun showMapState(state: MapState) {

@@ -1,6 +1,7 @@
 package be.letecplus.tec
 
 import java.io.Closeable
+import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 
@@ -323,4 +324,12 @@ internal class ByteKeyIndex {
         size = 0
         for (index in oldKeys.indices) oldKeys[index]?.let { set(it, oldValues[index]) }
     }
+}
+
+/** Reports how many bytes have been read, to drive a progress bar. */
+internal class CountingInputStream(input: InputStream, private val counted: (Long) -> Unit) : FilterInputStream(input) {
+    override fun read(): Int = super.read().also { if (it >= 0) counted(1) }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+        super.read(buffer, offset, length).also { if (it > 0) counted(it.toLong()) }
 }
