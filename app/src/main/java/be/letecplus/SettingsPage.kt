@@ -23,11 +23,13 @@ internal class SettingsPage(
     activity: Activity,
     alerts: Boolean,
     automatic: Boolean,
-    allowSmallMobileUpdates: Boolean,
+    mobileUpdates: Boolean,
+    mobileLimitMb: Int,
     detailedMap: Boolean,
     onAlertsChanged: (Boolean) -> Unit,
     onAutomaticChanged: (Boolean) -> Unit,
-    onSmallMobileUpdatesChanged: (Boolean) -> Unit,
+    onMobileUpdatesChanged: (Boolean) -> Unit,
+    onMobileLimitChanged: (Int) -> Unit,
     onDetailedMapChanged: (Boolean) -> Unit,
     onGps: () -> Unit,
     onPermissions: () -> Unit,
@@ -40,6 +42,20 @@ internal class SettingsPage(
     private val primary = context.getColor(R.color.transit_primary)
     private val background = context.getColor(R.color.explorer_background)
     private val divider = context.getColor(R.color.explorer_line)
+    private var limitMb = mobileLimitMb
+    private val limitRow = valueRow(R.string.tec_settings_mobile_limit, ::limitText) { row ->
+        val limits = be.letecplus.tec.ScheduleMobileData.LIMITS_MB
+        android.app.AlertDialog.Builder(context)
+            .setTitle(R.string.tec_settings_mobile_limit)
+            .setSingleChoiceItems(limits.map(::limitLabel).toTypedArray(), limits.indexOf(limitMb)) { dialog, index ->
+                limitMb = limits[index]
+                row.text = limitText()
+                onMobileLimitChanged(limitMb)
+                dialog.dismiss()
+            }
+            .setNegativeButton(R.string.tec_close, null)
+            .show()
+    }.apply { setLimitEnabled(this, mobileUpdates) }
 
     private val content = column().apply {
         setPadding(dp(16), dp(16), dp(16), dp(24))
@@ -57,11 +73,14 @@ internal class SettingsPage(
         ))
         addView(section(R.string.tec_settings_data,
             toggle(
-                R.string.tec_settings_small_mobile_updates,
-                R.string.tec_settings_small_mobile_updates_detail,
-                allowSmallMobileUpdates,
-                onSmallMobileUpdatesChanged,
-            ),
+                R.string.tec_settings_mobile_updates,
+                R.string.tec_settings_mobile_updates_detail,
+                mobileUpdates,
+            ) { enabled ->
+                setLimitEnabled(limitRow, enabled)
+                onMobileUpdatesChanged(enabled)
+            },
+            limitRow,
             link(R.string.tec_data_info, onDataInfo),
             link(R.string.tec_settings_source, onDataSource),
         ))
@@ -126,6 +145,33 @@ internal class SettingsPage(
         }, dp(18), dp(18))
         isFocusable = true
         setOnClickListener { action() }
+    }
+
+    private fun limitLabel(mb: Int) = context.getString(R.string.tec_settings_mobile_limit_value, mb)
+    private fun limitText() = limitLabel(limitMb)
+
+    private fun setLimitEnabled(row: LinearLayout, enabled: Boolean) {
+        row.isEnabled = enabled
+        row.isClickable = enabled
+        row.alpha = if (enabled) 1f else 0.45f
+    }
+
+    /** A row showing a setting's current value; [action] receives the value view to update it. */
+    private fun valueRow(title: Int, value: () -> String, action: (TextView) -> Unit): LinearLayout {
+        val valueView = TextView(context).apply {
+            text = value()
+            textSize = 15f
+            setTextColor(primary)
+        }
+        return row().apply {
+            minimumHeight = dp(52)
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setBackgroundResource(selectableBackground())
+            addView(text(title, 16, ink), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(valueView, WRAP_CONTENT, WRAP_CONTENT)
+            isFocusable = true
+            setOnClickListener { if (isEnabled) action(valueView) }
+        }
     }
 
     private fun selectableBackground() = TypedValue().apply {

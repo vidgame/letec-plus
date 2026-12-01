@@ -9,6 +9,7 @@ Application Android pour le réseau TEC en Wallonie : carte, horaires hors ligne
 - Positions et retards en direct (GTFS-RT), perturbations
 - Itinéraires avec alternatives, suivi étape par étape et alerte avant la descente
 - Favoris (arrêts, lignes, trajets) et rappels de départ
+- Mise à jour des horaires en arrière-plan, en Wi-Fi par défaut. Les données mobiles s’activent dans **Paramètres → Données et horaires**, avec une taille maximale. Si les horaires ont plus de 7 jours de retard, l’app propose de les mettre à jour.
 
 ## Compiler
 

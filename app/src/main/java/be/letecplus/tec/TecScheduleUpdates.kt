@@ -19,10 +19,24 @@ private const val BLOCK_LIMIT = 32 * 1024 * 1024
 private const val TOTAL_LIMIT = 256L * 1024 * 1024
 private const val EXPANDED_LIMIT = 2L * 1024 * 1024 * 1024
 private const val XZ_MEMORY_LIMIT_KIB = 16 * 1024
-private const val MOBILE_SCHEDULE_LIMIT = 10_000_000L
 
-internal fun canDownloadScheduleOnMobile(enabled: Boolean, bytes: Long) =
-    enabled && bytes in 0 until MOBILE_SCHEDULE_LIMIT
+/** Schedule downloads over metered networks: off by default, then capped at a size the user picks. */
+internal object ScheduleMobileData {
+    const val ENABLED = "mobile_updates"
+    const val LIMIT_MB = "mobile_limit_mb"
+    const val DEFAULT_LIMIT_MB = 25
+    val LIMITS_MB = listOf(10, 25, 50, 100, 200)
+
+    fun limitBytes(enabled: Boolean, limitMb: Int): Long = if (enabled) limitMb.coerceAtLeast(1) * 1_000_000L else 0L
+
+    fun limitBytes(preferences: android.content.SharedPreferences): Long = limitBytes(
+        preferences.getBoolean(ENABLED, false),
+        preferences.getInt(LIMIT_MB, DEFAULT_LIMIT_MB),
+    )
+}
+
+/** [limit] is in bytes; 0 means mobile downloads are disabled. */
+internal fun canDownloadScheduleOnMobile(limit: Long, bytes: Long) = bytes in 0 until limit
 
 internal class TecScheduleUpdates(private val directory: File) {
     private val blocks = File(directory, "schedule-blocks-v1")

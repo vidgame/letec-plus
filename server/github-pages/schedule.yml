@@ -2,8 +2,11 @@ name: Horaires TEC
 on:
   push:
     branches: [main]
+  # GitHub often starts scheduled runs hours late: several runs a day keep the catalogue close to the source.
   schedule:
-    - cron: '23 5 * * *'
+    - cron: '17 1 * * *'
+    - cron: '23 9 * * *'
+    - cron: '41 17 * * *'
   workflow_dispatch:
 
 permissions:
@@ -36,7 +39,25 @@ jobs:
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.pages.outputs.page_url }}
+      url: ${{ steps.retry.outputs.page_url || steps.pages.outputs.page_url }}
     steps:
+      # Pages sometimes answers 500 while creating the deployment: try again before giving up.
       - id: pages
         uses: actions/deploy-pages@v4
+        continue-on-error: true
+      - if: steps.pages.outcome == 'failure'
+        run: sleep 120
+      - id: retry
+        if: steps.pages.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+
+  # GitHub disables scheduled workflows after 60 days without commits; re-enabling it resets that delay.
+  keepalive:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh api --method PUT "repos/${{ github.repository }}/actions/workflows/schedule.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}

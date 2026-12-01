@@ -37,7 +37,13 @@ internal class TecRepository private constructor(context: Context) {
     }
     val usingPublicFallback get() = vehicles.live.fromPublicFallback
 
-    fun refreshSchedule(): TecScheduleInfo? = schedule.refreshIfDue(::scheduleDownloadNetwork, ::validatedNetwork)
+    fun refreshSchedule(force: Boolean = false): TecScheduleInfo? =
+        schedule.refreshIfDue(::scheduleDownloadNetwork, ::validatedNetwork, force)
+
+    /** True when the current connection is metered or cellular, so a forced update would use mobile data. */
+    fun isOnline(): Boolean = validatedNetwork() != null
+
+    fun onMeteredNetwork(): Boolean = validatedNetwork() != null && scheduleDownloadNetwork() == null
 
     private fun validatedNetwork(): Network? = connection.activeNetwork?.takeIf { network ->
         val caps = connection.getNetworkCapabilities(network) ?: return@takeIf false

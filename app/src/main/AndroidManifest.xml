@@ -25,6 +25,8 @@
             android:foregroundServiceType="location" android:stopWithTask="true" />
         <service android:name=".JourneyAlertJob" android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service android:name=".ScheduleUpdateJob" android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver android:name=".JourneyAlertReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

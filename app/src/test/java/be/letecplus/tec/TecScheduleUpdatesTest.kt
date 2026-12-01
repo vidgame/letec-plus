@@ -25,9 +25,11 @@ class TecScheduleUpdatesTest {
     @get:Rule val folder = TemporaryFolder()
 
     @Test fun mobileDownloadsUseStrictDecimalLimitAndRespectOptOut() {
-        assertTrue(canDownloadScheduleOnMobile(true, 9_999_999))
-        assertFalse(canDownloadScheduleOnMobile(true, 10_000_000))
-        assertFalse(canDownloadScheduleOnMobile(false, 1))
+        val tenMb = ScheduleMobileData.limitBytes(true, 10)
+        assertTrue(canDownloadScheduleOnMobile(tenMb, 9_999_999))
+        assertFalse(canDownloadScheduleOnMobile(tenMb, 10_000_000))
+        assertFalse(canDownloadScheduleOnMobile(ScheduleMobileData.limitBytes(false, 200), 1))
+        assertTrue(canDownloadScheduleOnMobile(ScheduleMobileData.limitBytes(true, 100), 99_999_999))
     }
 
     @Test fun snapshotReusesExistingBlocksAndSeedsTheNextDelta() {
