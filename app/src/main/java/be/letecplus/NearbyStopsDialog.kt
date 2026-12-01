@@ -93,6 +93,11 @@ internal class NearbyStopsDialog(
         if (active) refresh() else work?.cancel()
     }
 
+    /** New timetables are installed: reload the departures shown, keeping the selected stop. */
+    fun scheduleUpdated() {
+        if (isShowing && selected != null) refresh()
+    }
+
     fun browsingState() = Bundle().apply {
         val stop = selected?.main ?: pendingStop
         stop?.let { putBundle("stop", JourneyPlace(it.name, it.point, it).toState()) }

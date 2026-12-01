@@ -54,6 +54,8 @@ private const val BLOCK_CHECK_SECONDS = 6 * 3_600L
 private const val LEGACY_BOOTSTRAP_BYTES = 10_000_000L
 private const val LATEST_PUBLISHED = "latest_published"
 private const val LATEST_CHECKED = "latest_checked"
+// Share of the progress bar for unpacking the snapshot; the database import takes the rest (measured ~1:2.5).
+private const val SNAPSHOT_SHARE = 0.3f
 private const val STALE_PROMPT_AT = "stale_prompt_at"
 internal const val SCHEDULE_STALE_DAYS = 7L
 
@@ -67,6 +69,24 @@ internal class TecSchedule(context: Context) {
     private val updates = TecScheduleUpdates(directory)
     private val preparationState = MutableStateFlow(SchedulePreparation.IDLE)
     val preparation = preparationState.asStateFlow()
+    private val progressState = MutableStateFlow<Float?>(null)
+    /** Share of the current download or import done (0..1), or null when unknown. */
+    val progress = progressState.asStateFlow()
+
+    /** Maps [total] bytes of work onto [from]..[to] of the progress bar; emits at most every 0.5 %. */
+    private fun progressStage(total: Long, from: Float = 0f, to: Float = 1f): (Long) -> Unit {
+        var done = 0L
+        var shown = -1
+        progressState.value = from
+        return { bytes ->
+            done += bytes
+            val step = (200 * (from + (to - from) * (done.toFloat() / total.coerceAtLeast(1)).coerceIn(0f, 1f))).toInt()
+            if (step != shown) {
+                shown = step
+                progressState.value = step / 200f
+            }
+        }
+    }
 
     /**
      * True when the installed schedule is at least [SCHEDULE_STALE_DAYS] old and a newer catalogue exists (or is
@@ -645,7 +665,9 @@ internal class TecSchedule(context: Context) {
                     network = checkNotNull(network),
                 ) { response, unchanged ->
                     if (!unchanged) {
-                        response.inputStream.use { source ->
+                        val length = response.getHeaderFieldLong("Content-Length", -1)
+                        val counted = if (length > 0) progressStage(length) else { _: Long -> }
+                        CountingInputStream(response.inputStream, counted).use { source ->
                             zip.outputStream().use { target -> source.copyLimitedTo(target, 256L * 1024 * 1024) }
                         }
                         modified = response.getHeaderField("Last-Modified")
@@ -660,7 +682,8 @@ internal class TecSchedule(context: Context) {
                 val sourceDate = httpDate(modified)?.atZone(tecZone)?.toLocalDate()
                 if (sourceDate == null || cached == null || sourceDate >= cached.published) {
                     preparationState.value = SchedulePreparation.IMPORTING
-                    importSchedule(zip, staging, sourceDate ?: downloaded.atZone(tecZone).toLocalDate())
+                    val tables = ZipFile(zip).use { archive -> archive.entries().asSequence().sumOf { it.size.coerceAtLeast(0) } }
+                    importSchedule(zip, staging, sourceDate ?: downloaded.atZone(tecZone).toLocalDate(), progressStage(tables))
                     Files.move(staging.toPath(), database.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
                     edit.putString("etag", etag).putString("modified", modified).remove("blocks_version")
                 }
@@ -684,6 +707,7 @@ internal class TecSchedule(context: Context) {
             zip.delete()
             SQLiteDatabase.deleteDatabase(staging)
             preparationState.value = nextPreparation
+            progressState.value = null
         }
     }
 
@@ -715,6 +739,7 @@ internal class TecSchedule(context: Context) {
                 return BlockResult.FALLBACK
             }
             val alreadyImported = hasCurrentCache && manifest.version == preferences.getString("blocks_version", null)
+            var snapshotUsed = false
             if (!alreadyImported) {
                 val started = System.nanoTime()
                 fun elapsed() = "%.1f s".format(java.util.Locale.ROOT, (System.nanoTime() - started) / 1e9)
@@ -759,10 +784,15 @@ internal class TecSchedule(context: Context) {
                     preparationState.value = SchedulePreparation.DOWNLOADING
                     val snapshotInstalled = if (snapshot == null) false else try {
                         if (!reserveOnMobile(snapshot.size.toLong())) return BlockResult.WAIT_FOR_WIFI
+                        updates.transferred = progressStage(snapshot.size.toLong())
                         updates.downloadSnapshot(base, network, snapshot, snapshotFile)
-                        preparationState.value = SchedulePreparation.IMPORTING
                         Log.i("TecSchedule", "Instantané téléchargé (${elapsed()})")
-                        snapshotFile.inputStream().buffered().use { updates.installSnapshot(it, manifest, plan.blocks) }
+                        preparationState.value = SchedulePreparation.IMPORTING
+                        val installed = progressStage(snapshot.size.toLong(), to = SNAPSHOT_SHARE)
+                        CountingInputStream(snapshotFile.inputStream(), installed).buffered().use {
+                            updates.installSnapshot(it, manifest, plan.blocks)
+                        }
+                        snapshotUsed = true
                         true
                     } catch (_: IOException) {
                         false
@@ -773,6 +803,7 @@ internal class TecSchedule(context: Context) {
                         val todo = if (snapshot == null) plan else updates.plan(manifest)
                         remaining = todo.bytes
                         preparationState.value = SchedulePreparation.DOWNLOADING
+                        updates.transferred = progressStage(todo.bytes)
                         for (step in todo.steps) {
                             if (!reserveOnMobile(step.bytes)) return BlockResult.WAIT_FOR_WIFI
                             remaining -= step.bytes
@@ -791,7 +822,9 @@ internal class TecSchedule(context: Context) {
                 preparationState.value = SchedulePreparation.IMPORTING
                 directory.mkdirs()
                 SQLiteDatabase.deleteDatabase(staging)
-                importSchedule({ name -> updates.openTable(manifest, name) }, staging, manifest.published)
+                val imported = progressStage(manifest.blocks.sumOf { it.raw.size.toLong() },
+                    from = if (snapshotUsed) SNAPSHOT_SHARE else 0f)
+                importSchedule({ name -> updates.openTable(manifest, name) }, staging, manifest.published, imported)
                 Log.i("TecSchedule", "Horaires importés (${elapsed()})")
                 Files.move(staging.toPath(), database.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
                 updates.prune(manifest)
@@ -815,6 +848,7 @@ internal class TecSchedule(context: Context) {
             snapshotFile.delete()
             SQLiteDatabase.deleteDatabase(staging)
             preparationState.value = SchedulePreparation.IDLE
+            progressState.value = null
         }
     }
 
@@ -961,18 +995,21 @@ internal class TecSchedule(context: Context) {
     private data class CourseStop(val sequence: Int, val number: Int, val arrival: Int, val departure: Int, val access: Int = 0)
 }
 
-private fun importSchedule(archive: File, target: File, published: LocalDate) = ZipFile(archive).use { zip ->
-    importSchedule({ name -> zip.getEntry(name)?.let(zip::getInputStream) }, target, published)
-}
+private fun importSchedule(archive: File, target: File, published: LocalDate, progress: (Long) -> Unit) =
+    ZipFile(archive).use { zip ->
+        importSchedule({ name -> zip.getEntry(name)?.let(zip::getInputStream) }, target, published, progress)
+    }
 
 /**
  * Builds the schedule database from GTFS tables. [open] returns a table's CSV stream, or null when it is absent.
  * Rows are read as bytes (see [GtfsCsvReader]): stop_times and shapes hold millions of rows.
  */
-internal fun importSchedule(open: (String) -> InputStream?, target: File, published: LocalDate) {
+internal fun importSchedule(
+    open: (String) -> InputStream?, target: File, published: LocalDate, progress: (Long) -> Unit = {},
+) {
     fun table(name: String, optional: Boolean = false, read: (GtfsCsvReader) -> Unit) {
         val input = open(name) ?: if (optional) return else throw IOException("Table GTFS absente : $name")
-        GtfsCsvReader(input.buffered(64 * 1024), name).use(read)
+        GtfsCsvReader(CountingInputStream(input, progress), name).use(read)
     }
     SQLiteDatabase.openOrCreateDatabase(target, null).use { db ->
         db.beginTransaction()

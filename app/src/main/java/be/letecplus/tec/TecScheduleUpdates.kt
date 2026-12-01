@@ -55,6 +55,9 @@ internal class TecScheduleUpdates(
 ) {
     private val blocks = File(directory, "schedule-blocks-v2")
 
+    /** Called with the size of each downloaded piece, for progress reporting. */
+    var transferred: (Long) -> Unit = {}
+
     class Manifest(
         val version: String,
         val published: LocalDate,
@@ -345,6 +348,7 @@ internal class TecScheduleUpdates(
                 checksum.update(buffer, 0, count)
                 output.write(buffer, 0, count)
                 remaining -= count
+                transferred(count.toLong())
             }
             if (input.read() != -1) throw IOException("Contenu GTFS trop volumineux")
             if (hash != null && hex(checksum.digest()) != hash) throw IOException("Empreinte GTFS invalide")

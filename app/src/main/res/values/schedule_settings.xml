@@ -9,6 +9,9 @@
     <string name="tec_schedule_stale_update">Mettre à jour</string>
     <string name="tec_schedule_stale_later">Plus tard</string>
     <string name="tec_schedule_stale_offline">Aucune connexion Internet. Réessaie plus tard.</string>
+    <string name="tec_schedule_progress_download">Téléchargement des horaires… %1$d %%</string>
+    <string name="tec_schedule_progress_install">Installation des horaires… %1$d %%</string>
+    <string name="tec_schedule_progress_download_unknown">Téléchargement des horaires…</string>
     <string name="tec_schedule_updating">Mise à jour des horaires…</string>
     <string name="tec_schedule_updated">Horaires du %1$s installés.</string>
     <string name="tec_schedule_update_failed">La mise à jour des horaires a échoué. Réessaie plus tard.</string>

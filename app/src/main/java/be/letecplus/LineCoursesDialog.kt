@@ -365,6 +365,14 @@ internal class LineCoursesDialog(
         cornerRadius = dp(radius).toFloat()
     }
 
+    /** New timetables are installed: reload the shown day, keeping the direction and the selected departure. */
+    fun reload() {
+        departureToRestore = displayedDeparture
+        firstDay = null
+        lastDay = null
+        showDay(day)
+    }
+
     private fun showDay(target: LocalDate) {
         if (firstDay?.let { target < it } == true || lastDay?.let { target > it } == true) return
         loading?.cancel()
