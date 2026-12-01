@@ -25,6 +25,10 @@ import be.letecplus.tec.JourneyAlerts
 import be.letecplus.tec.JourneyPlace
 import be.letecplus.tec.ScheduleMobileData
 import be.letecplus.tec.TecPoint
+import android.app.AlertDialog
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +46,9 @@ import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
+
+private const val LAST_LATITUDE = "last_latitude"
+private const val LAST_LONGITUDE = "last_longitude"
 
 @Suppress("DEPRECATION")
 class MainActivity : ComponentActivity() {
@@ -87,6 +94,7 @@ class MainActivity : ComponentActivity() {
     private val listener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
             locationFix.value = location
+            rememberPosition(location)
             screen.clearLocationStatus()
             renderPosition()
             updateJourneyLocation(location)
@@ -103,6 +111,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ScheduleUpdateJob.schedule(this)
+        AppUpdateJob.schedule(this)
         val barStyle = SystemBarStyle.light(Color.TRANSPARENT, getColor(R.color.explorer_background))
         enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
         MapLibre.getInstance(this)
@@ -196,8 +205,10 @@ class MainActivity : ComponentActivity() {
             ready.uiSettings.compassGravity = Gravity.BOTTOM or Gravity.START
             val density = resources.displayMetrics.density
             ready.uiSettings.setCompassMargins((12 * density).toInt(), 0, 0, (42 * density).toInt())
-            if (savedInstanceState == null) ready.moveCamera(CameraUpdateFactory.newLatLngZoom(
-                LatLng(TecMap.NAMUR.latitude, TecMap.NAMUR.longitude), 13.4))
+            if (savedInstanceState == null) {
+                val (target, zoom) = initialCamera()
+                ready.moveCamera(CameraUpdateFactory.newLatLngZoom(target, zoom))
+            }
             ready.addOnMapLongClickListener { point ->
                 if (tec.isJourneyMapOpen) return@addOnMapLongClickListener true
                 destination = Destination(point.latitude, point.longitude)
@@ -310,6 +321,12 @@ class MainActivity : ComponentActivity() {
             },
             onDataInfo = tec::showDataInfo,
             onDataSource = tec::openSource,
+            appAutoUpdate = AppUpdates.autoInstall(this),
+            onAppAutoUpdateChanged = { enabled ->
+                AppUpdates.preferences(this).edit().putBoolean(AppUpdates.AUTO, enabled).apply()
+                AppUpdateJob.schedule(this)
+            },
+            onCheckAppUpdate = { checkAppUpdate(manual = true) },
         ).also { page ->
             page.setOnDismissListener { settingsPage = null }
             page.show()
@@ -338,6 +355,118 @@ class MainActivity : ComponentActivity() {
 
     private fun showLocationStatus(message: Int, settings: Int = 0) {
         screen.showLocationStatus(getString(message), settings)
+    }
+
+    /**
+     * Opens the map where the user last was: Android's last known fix when location is allowed, else the last
+     * position this app saw, else Namur.
+     */
+    @SuppressLint("MissingPermission")
+    private fun initialCamera(): Pair<LatLng, Double> {
+        val fix = if (hasLocationPermission()) runCatching {
+            listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
+                .filter { manager.allProviders.contains(it) }
+                .mapNotNull { manager.getLastKnownLocation(it) }
+                .maxByOrNull { it.elapsedRealtimeNanos }
+        }.getOrNull() else null
+        if (fix != null) return LatLng(fix.latitude, fix.longitude) to 15.0
+        val saved = getPreferences(MODE_PRIVATE)
+        if (saved.contains(LAST_LATITUDE) && saved.contains(LAST_LONGITUDE)) {
+            return LatLng(saved.getFloat(LAST_LATITUDE, 0f).toDouble(), saved.getFloat(LAST_LONGITUDE, 0f).toDouble()) to 15.0
+        }
+        return LatLng(TecMap.NAMUR.latitude, TecMap.NAMUR.longitude) to 13.4
+    }
+
+    private var positionSavedAt = 0L
+
+    private fun rememberPosition(location: Location) {
+        val now = SystemClock.elapsedRealtime()
+        if (positionSavedAt != 0L && now - positionSavedAt < 60_000) return
+        positionSavedAt = now
+        getPreferences(MODE_PRIVATE).edit()
+            .putFloat(LAST_LATITUDE, location.latitude.toFloat())
+            .putFloat(LAST_LONGITUDE, location.longitude.toFloat())
+            .apply()
+    }
+
+    private var appUpdateDialog: AlertDialog? = null
+
+    /** Looks for a newer signed version on GitHub; [manual] also reports "up to date" and errors. */
+    private fun checkAppUpdate(manual: Boolean) {
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { AppUpdates.check() } }
+            AppUpdates.checked(this@MainActivity)
+            if (isFinishing || appUpdateDialog?.isShowing == true) return@launch
+            val release = result.getOrNull()
+            when {
+                release != null && (manual || !AppUpdates.snoozed(this@MainActivity, release)) -> offerAppUpdate(release)
+                !manual -> Unit
+                result.isFailure -> appUpdateMessage(getString(R.string.app_update_check_failed))
+                else -> appUpdateMessage(getString(R.string.app_update_none, BuildConfig.VERSION_NAME))
+            }
+        }
+    }
+
+    private fun appUpdateMessage(text: String) {
+        appUpdateDialog = AlertDialog.Builder(this).setTitle(R.string.app_update_title)
+            .setMessage(text).setPositiveButton(R.string.tec_close, null).show()
+    }
+
+    private fun offerAppUpdate(release: AppRelease) {
+        val size = "%.1f".format(java.util.Locale.FRANCE, release.size / 1e6)
+        val text = buildString {
+            append(getString(R.string.app_update_message, BuildConfig.VERSION_NAME, release.versionName, size))
+            if (release.notes.isNotBlank()) append("\n\n").append(release.notes)
+        }
+        appUpdateDialog = AlertDialog.Builder(this)
+            .setTitle(getString(R.string.app_update_available_title, release.versionName))
+            .setMessage(text)
+            .setPositiveButton(R.string.app_update_install) { _, _ -> startAppUpdate(release) }
+            .setNegativeButton(R.string.tec_schedule_stale_later) { _, _ -> AppUpdates.snooze(this, release) }
+            .show()
+    }
+
+    private fun startAppUpdate(release: AppRelease) {
+        if (!AppUpdates.canInstall(this)) {
+            appUpdateDialog = AlertDialog.Builder(this).setTitle(R.string.app_update_title)
+                .setMessage(R.string.app_update_permission_text)
+                .setPositiveButton(R.string.app_update_permission_open) { _, _ ->
+                    runCatching { startActivity(AppUpdates.installPermissionIntent(this)) }
+                }
+                .setNegativeButton(R.string.tec_close, null).show()
+            return
+        }
+        val label = TextView(this).apply { setText(R.string.app_update_downloading) }
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000 }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad, 0)
+            addView(label)
+            addView(bar)
+        }
+        val progress = AlertDialog.Builder(this).setTitle(getString(R.string.app_update_available_title, release.versionName))
+            .setView(box).setCancelable(false).show()
+        appUpdateDialog = progress
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    var shown = -1
+                    val apk = AppUpdates.download(this@MainActivity, release) { done, total ->
+                        val step = (1000 * done / total.coerceAtLeast(1)).toInt()
+                        if (step / 5 != shown / 5) {
+                            shown = step
+                            runOnUiThread { bar.progress = step }
+                        }
+                    }
+                    AppUpdates.install(this@MainActivity, apk)
+                }
+            }
+            progress.dismiss()
+            result.exceptionOrNull()?.let { error ->
+                appUpdateMessage(getString(R.string.app_update_failed_text) + "\n\n" + error.message.orEmpty())
+            }
+        }
     }
 
     private fun hasLocationPermission() =
@@ -447,10 +576,13 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         mapView.onResume()
         tec.start()
+        AppUpdates.foreground = true
+        if (AppUpdates.shouldCheck(this)) checkAppUpdate(manual = false)
         if (tec.isJourneyFollowActive && hasLocationPermission()) JourneyLocationService.start(this)
         if (hasLocationPermission()) startLocation()
     }
     override fun onPause() {
+        AppUpdates.foreground = false
         tec.stop()
         mapView.onPause()
         super.onPause()

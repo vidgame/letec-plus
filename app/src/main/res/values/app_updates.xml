@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_update_section">Application</string>
+    <string name="app_update_auto">Mises à jour automatiques</string>
+    <string name="app_update_auto_detail">Sur Wi-Fi, LETEC+ télécharge ses nouvelles versions depuis GitHub, vérifie leur signature et les installe quand l’application n’est pas ouverte.</string>
+    <string name="app_update_check">Rechercher une mise à jour</string>
+    <string name="app_update_title">Mise à jour de LETEC+</string>
+    <string name="app_update_available_title">LETEC+ %1$s disponible</string>
+    <string name="app_update_message">Version installée : %1$s. Nouvelle version : %2$s (%3$s Mo).</string>
+    <string name="app_update_install">Mettre à jour</string>
+    <string name="app_update_downloading">Téléchargement et vérification de la signature…</string>
+    <string name="app_update_none">LETEC+ est à jour (version %1$s).</string>
+    <string name="app_update_check_failed">Impossible de vérifier les mises à jour. Réessaie plus tard.</string>
+    <string name="app_update_permission_text">Pour se mettre à jour, LETEC+ doit être autorisée à installer des applications. Active l’option, puis relance la mise à jour.</string>
+    <string name="app_update_permission_open">Ouvrir le réglage</string>
+    <string name="app_update_ready_title">Mise à jour de LETEC+ prête</string>
+    <string name="app_update_ready_text">Touchez pour l’installer.</string>
+    <string name="app_update_failed_title">Mise à jour de LETEC+ impossible</string>
+    <string name="app_update_failed_text">La nouvelle version n’a pas pu être installée.</string>
+    <string name="app_update_channel">Mises à jour de l’application</string>
+</resources>

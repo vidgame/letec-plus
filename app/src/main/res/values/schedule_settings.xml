@@ -12,6 +12,10 @@
     <string name="tec_schedule_progress_download">Téléchargement des horaires… %1$d %%</string>
     <string name="tec_schedule_progress_install">Installation des horaires… %1$d %%</string>
     <string name="tec_schedule_progress_download_unknown">Téléchargement des horaires…</string>
+    <string name="tec_schedule_initial_title">Télécharger les horaires ?</string>
+    <string name="tec_schedule_initial_message">Les horaires hors ligne ne sont pas encore installés. Le premier téléchargement fait environ 60 Mo. Sans votre accord, il attend une connexion Wi-Fi.</string>
+    <string name="tec_schedule_initial_mobile">Utiliser les données mobiles</string>
+    <string name="tec_schedule_initial_wait">Attendre le Wi-Fi</string>
     <string name="tec_schedule_updating">Mise à jour des horaires…</string>
     <string name="tec_schedule_updated">Horaires du %1$s installés.</string>
     <string name="tec_schedule_update_failed">La mise à jour des horaires a échoué. Réessaie plus tard.</string>

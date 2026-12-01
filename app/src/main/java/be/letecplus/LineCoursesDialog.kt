@@ -33,6 +33,7 @@ import androidx.core.view.isVisible
 import be.letecplus.tec.TecLineCourse
 import be.letecplus.tec.TecLineDay
 import be.letecplus.tec.TecTripKey
+import be.letecplus.tec.cancelledTripNumbers
 import be.letecplus.tec.TecTripStop
 import be.letecplus.tec.normalizeTecSearch
 import be.letecplus.tec.tecZone
@@ -54,6 +55,8 @@ internal class LineCoursesDialog(
     initialDay: LocalDate,
     private val load: suspend (LocalDate) -> TecLineDay?,
     private val loadAlerts: suspend (LocalDate) -> List<String>?,
+    /** Trips of the day the live feed reports as cancelled. */
+    private val loadCancelled: suspend (LocalDate) -> Set<TecTripKey> = { emptySet() },
     private val loadStops: suspend (TecTripKey) -> List<TecTripStop>,
     private val dayChanged: (LocalDate) -> Unit,
     private val select: (TecLineCourse, TecTripStop?) -> Unit,
@@ -72,6 +75,7 @@ internal class LineCoursesDialog(
     private var loading: Job? = null
     private var stopsLoading: Job? = null
     private var alertMessages = emptyList<String>()
+    private var cancelledKeys = emptySet<TecTripKey>()
     private var day = initialDay
     private var firstDay: LocalDate? = null
     private var lastDay: LocalDate? = null
@@ -267,8 +271,69 @@ internal class LineCoursesDialog(
         isSelected = favorite
     }
 
+    /** Courses of the shown day that are cancelled, in departure order. */
+    private class AlertSummary(val cancelled: Set<TecTripKey>, val messages: List<String>)
+
+    /**
+     * TEC alerts like "Annulation voyage 22 - ligne 60" name the trip by its number, which riders do not know:
+     * when every number matches a course of the day, the alert becomes a struck-through course instead.
+     */
+    private fun alertSummary(): AlertSummary {
+        val courses = dayCourses.map(DirectedCourse::course)
+        val cancelled = mutableSetOf<TecTripKey>()
+        val messages = mutableListOf<String>()
+        for (message in alertMessages) {
+            val numbers = cancelledTripNumbers(message)
+            val matches = numbers.map { number -> courses.filter { it.shortName?.trimStart('0') == number } }
+            if (numbers.isNotEmpty() && matches.all(List<TecLineCourse>::isNotEmpty)) {
+                matches.flatten().mapTo(cancelled) { it.key }
+            } else messages += message
+        }
+        return AlertSummary(cancelled, messages)
+    }
+
+    private fun allCancelled() = cancelledKeys + alertSummary().cancelled
+
+    private fun cancelledCourses(): List<TecLineCourse> {
+        val keys = allCancelled()
+        return dayCourses.map(DirectedCourse::course).filter { it.key in keys }.distinctBy { it.key }.sortedBy { it.departure }
+    }
+
+    private fun cancelledSummary(courses: List<TecLineCourse>): String {
+        val times = courses.map { lineCourseTime(activity, it.departure, day) }
+        val shown = times.take(4).joinToString(", ") + if (times.size > 4) "…" else ""
+        return activity.resources.getQuantityString(R.plurals.line_courses_cancelled, courses.size, shown)
+    }
+
+    private fun updateAlertsButton() {
+        val cancelled = cancelledCourses()
+        val messages = alertSummary().messages
+        alertsButton.isVisible = messages.isNotEmpty() || cancelled.isNotEmpty()
+        alertsButton.text = when {
+            cancelled.isNotEmpty() -> cancelledSummary(cancelled)
+            messages.size == 1 -> messages.first().lineSequence().first()
+            else -> activity.resources.getQuantityString(R.plurals.line_courses_alert_count, messages.size, messages.size)
+        }
+    }
+
+    /** Strikes through the departure chips of cancelled courses. */
+    private fun markCancelled() {
+        val keys = allCancelled()
+        for (index in 0 until departureChips.childCount) {
+            val chip = departureChips.getChildAt(index) as? Button ?: continue
+            val cancelled = chip.tag in keys
+            chip.paintFlags = if (cancelled) chip.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+                else chip.paintFlags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
+            val base = chip.getTag(R.id.line_course_description) as? String ?: continue
+            chip.contentDescription = if (cancelled) activity.getString(R.string.line_courses_cancelled_one, base) else base
+            chip.tooltipText = chip.contentDescription
+        }
+    }
+
     private fun showAlerts() {
-        if (alertMessages.isEmpty()) return
+        val cancelled = cancelledCourses()
+        val messages = alertSummary().messages
+        if (messages.isEmpty() && cancelled.isEmpty()) return
         val panel = Dialog(activity, R.style.AppTheme)
         val surface = 0xFFF3F5F9.toInt()
         val yellow = 0xFFFFDB62.toInt()
@@ -310,7 +375,12 @@ internal class LineCoursesDialog(
                 addView(LinearLayout(activity).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(16), 0, dp(16), dp(18))
-                    alertMessages.forEach { addView(alertCard(it, yellow)) }
+                    if (cancelled.isNotEmpty()) {
+                        addView(alertCard(cancelled.joinToString("\n", activity.getString(R.string.line_courses_cancelled_title) + "\n") {
+                            lineCourseTime(activity, it.departure, day) + " → " + it.destination
+                        }, yellow))
+                    }
+                    messages.forEach { addView(alertCard(it, yellow)) }
                 })
             }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         }
@@ -382,6 +452,7 @@ internal class LineCoursesDialog(
         departureStrip.isVisible = false
         tripActions.isVisible = false
         alertMessages = emptyList()
+        cancelledKeys = emptySet()
         alertsButton.isVisible = false
         day = target
         dayChanged(day)
@@ -395,10 +466,12 @@ internal class LineCoursesDialog(
         loading = scope.launch {
             launch {
                 alertMessages = loadAlerts(target).orEmpty()
-                alertsButton.isVisible = alertMessages.isNotEmpty()
-                val count = alertMessages.size
-                alertsButton.text = if (count == 1) alertMessages.first().lineSequence().first()
-                    else activity.resources.getQuantityString(R.plurals.line_courses_alert_count, count, count)
+                updateAlertsButton()
+            }
+            launch {
+                cancelledKeys = loadCancelled(target)
+                markCancelled()
+                updateAlertsButton()
             }
             val data = load(target)
             if (data == null) {
@@ -555,15 +628,18 @@ internal class LineCoursesDialog(
             return
         }
 
-        val showDestination = courses.map { normalizeTecSearch(it.destination) }.distinct().size > 1
+        // The direction header names the usual destination: only other destinations are shown on the chips.
+        val usual = courses.groupingBy { normalizeTecSearch(it.destination) }.eachCount().maxByOrNull { it.value }?.key
         val times = courses.groupingBy { lineCourseTime(activity, it.departure, day) }.eachCount()
         var activeChip: Button? = null
         courses.forEach { course ->
             val time = lineCourseTime(activity, course.departure, day)
-            val chip = departureChip(course, time, showDestination, times.getValue(time) > 1)
+            val chip = departureChip(course, time, normalizeTecSearch(course.destination) != usual, times.getValue(time) > 1)
             departureChips.addView(chip, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT).apply { marginEnd = dp(8) })
             if (course.key == current.key) activeChip = chip
         }
+        markCancelled()
+        updateAlertsButton()
         selectDeparture(current, checkNotNull(activeChip), alignStart = true)
     }
 
@@ -577,13 +653,21 @@ internal class LineCoursesDialog(
 
     private fun departureChip(course: TecLineCourse, time: String, showDestination: Boolean, showOrigin: Boolean): Button {
         return actionButton(ink).apply {
-            text = buildList {
-                add(time)
-                if (showDestination && course.destination.isNotBlank()) add(course.destination)
+            val details = buildList {
+                if (showDestination && course.destination.isNotBlank()) add("→ " + course.destination)
                 if (showOrigin && course.origin.isNotBlank()) add(activity.getString(R.string.line_courses_origin, course.origin))
-            }.joinToString("\n")
-            maxLines = 3
-            maxWidth = dp(176)
+            }
+            text = android.text.SpannableStringBuilder(time).apply {
+                for (detail in details) {
+                    append("\n")
+                    val start = length
+                    append(detail)
+                    setSpan(android.text.style.AbsoluteSizeSpan(12, true), start, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
+            maxLines = 1 + details.size
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            maxWidth = dp(128)
             textSize = 15f
             minWidth = dp(70)
             setPaddingRelative(dp(12), dp(8), dp(12), dp(8))
@@ -591,6 +675,8 @@ internal class LineCoursesDialog(
                 activity.getString(R.string.line_courses_origin, it)
             }).filterNotNull().filter(String::isNotBlank).joinToString(", ")
             tooltipText = contentDescription
+            tag = course.key
+            setTag(R.id.line_course_description, contentDescription.toString())
             setOnClickListener { selectDeparture(course, this) }
         }
     }
