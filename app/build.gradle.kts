@@ -20,7 +20,7 @@ val normalizedApiBaseUrl = if (apiBaseUrl.isEmpty()) "" else {
 }
 
 // Release signing key: kept outside the repository (default ~/.letec/release.properties, or the path in
-// LETEC_RELEASE_PROPERTIES) with storeFile, storePassword, keyAlias and keyPassword. See tools/release.ps1.
+// LETEC_RELEASE_PROPERTIES) with storeFile, storePassword, keyAlias and keyPassword. See tools/LetecPublisher.ps1.
 val releaseSigning = Properties().apply {
     val path = providers.environmentVariable("LETEC_RELEASE_PROPERTIES").orNull
         ?: File(System.getProperty("user.home"), ".letec/release.properties").path

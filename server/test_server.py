@@ -92,6 +92,19 @@ class RelayIntegrationTest(unittest.TestCase):
         self.assertEqual((status, body), (304, b""))
         self.assertEqual(self.upstream_calls, [("vehicle-position", INITIAL_KEY)])
 
+    def test_alert_cache_duration_is_a_setting(self):
+        status, _, _ = self.update_settings(alert_cache_seconds=0, min_interval_seconds=0, max_calls_per_minute=600)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.request("/v1/tec/alert")[0], 200)
+        self.assertEqual(self.request("/v1/tec/alert")[0], 200)
+        self.assertEqual([endpoint for endpoint, _ in self.upstream_calls], ["alert", "alert"])
+        self.assertEqual(json.loads(self.config_path.read_text())["alert_cache_seconds"], 0)
+
+        # With a longer duration the last alert response is served again without a new upstream call.
+        self.update_settings(alert_cache_seconds=600)
+        self.assertEqual(self.request("/v1/tec/alert")[0], 200)
+        self.assertEqual(len(self.upstream_calls), 2)
+
     def test_simultaneous_cache_misses_share_one_upstream_request(self):
         status, _, _ = self.update_settings(cache_ttl_seconds=0)
         self.assertEqual(status, 200)

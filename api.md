@@ -9,7 +9,7 @@ Le dépôt public [vidgame/letec-horaires](https://github.com/vidgame/letec-hora
 Deux catalogues sont publiés :
 
 - `schedule/v1` : blocs gzip, pour les anciennes versions de l’app.
-- `schedule/v2` : blocs xz identifiés par l’empreinte de leurs lignes, et correctifs par lignes entre publications successives, conservés 30 jours. Une app en retard de plusieurs versions enchaîne les correctifs à partir d’un bloc qu’elle possède déjà. Sans chaîne utilisable, ou si un correctif échoue, elle télécharge le bloc complet. Une app sans horaires télécharge l’instantané complet.
+- `schedule/v2` : blocs xz identifiés par l’empreinte de leurs lignes, et correctifs par lignes entre publications successives, conservés 30 jours. Une app en retard de plusieurs versions enchaîne les correctifs à partir d’un bloc qu’elle possède déjà. Sans chaîne utilisable, ou si un correctif échoue, elle télécharge le bloc complet. Quand il manque la majeure partie du catalogue (première installation, longue absence), elle télécharge en une requête le paquet `packs/<empreinte>.xz`, qui met tous les blocs bout à bout. L’instantané v2 reste publié pour les versions de l’app qui le lisaient encore.
 
 Les blocs des trajets sont regroupés par service, pour qu’un service terminé retire des blocs entiers. Chaque publication relit la précédente sur GitHub Pages (`--previous`) pour produire les correctifs.
 
@@ -33,9 +33,9 @@ Tu peux aussi fournir la première clé dans la variable d’environnement `BMC_
 
 ## Gérer les appels et la clé
 
-Sur `/admin`, règle l’intervalle minimal entre deux appels, le plafond par minute et la durée du cache. L’intervalle et le plafond sont communs aux deux flux. Le cache est propre à chaque flux. Tu peux couper les appels, remplacer la clé ou repasser en accès public depuis la même page. Les compteurs indiquent les appels fournisseur, les réponses du cache, les appels limités et les erreurs fournisseur.
+Sur `/admin`, règle l’intervalle minimal entre deux appels, le plafond par minute, la durée du cache du direct (positions et prévisions) et celle des alertes. L’intervalle et le plafond sont communs aux trois flux. Le cache est propre à chaque flux. Tu peux couper les appels, remplacer la clé ou repasser en accès public depuis la même page. Les compteurs indiquent les appels fournisseur, les réponses du cache, les appels limités et les erreurs fournisseur.
 
-Par défaut, le cache dure 30 secondes, l’intervalle minimal est de 5 secondes et le plafond est de 4 appels par minute glissante. L’accès public est limité à 80 appels par instance sur 24 heures glissantes. Si le fournisseur signale un quota abonné épuisé, le relais utilise temporairement l’accès public. Le cache, les compteurs et les fenêtres de quota repartent à zéro au redémarrage. Les réglages et la clé sont conservés sur disque.
+Par défaut, le cache du direct dure 30 secondes, celui des alertes 600 secondes, l’intervalle minimal est de 5 secondes et le plafond est de 4 appels par minute glissante. L’accès public est limité à 80 appels par instance sur 24 heures glissantes. Si le fournisseur signale un quota abonné épuisé, le relais utilise temporairement l’accès public. Le cache, les compteurs et les fenêtres de quota repartent à zéro au redémarrage. Les réglages et la clé sont conservés sur disque.
 
 La durée du cache agit sur les appels du serveur vers Belgian Mobility. Le téléphone garde sa cadence de consultation et respecte les délais de reprise annoncés par le relais. Un cache long économise des appels et retarde les nouvelles positions. L’application ignore les positions de plus de 90 secondes.
 
@@ -72,4 +72,4 @@ Sans URL configurée, Android utilise directement le flux anonyme. Une rotation 
 python -m unittest server.test_server
 ```
 
-Les routes publiques sont `GET /v1/tec/vehicle-position` et `GET /v1/tec/trip-update`. Elles répondent en Protobuf et acceptent `If-None-Match`. Les limites renvoient un en-tête `Retry-After`.
+Les routes publiques sont `GET /v1/tec/vehicle-position`, `GET /v1/tec/trip-update` et `GET /v1/tec/alert`. Elles répondent en Protobuf et acceptent `If-None-Match`. Les limites renvoient un en-tête `Retry-After`.
