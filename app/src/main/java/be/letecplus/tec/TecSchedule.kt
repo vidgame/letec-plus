@@ -6,6 +6,7 @@ import android.net.Network
 import android.util.Log
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
@@ -789,10 +790,8 @@ internal class TecSchedule(context: Context) {
                 Log.i("TecSchedule", "Blocs prêts (${elapsed()})")
                 preparationState.value = SchedulePreparation.IMPORTING
                 directory.mkdirs()
-                updates.assemble(manifest, archive)
-                Log.i("TecSchedule", "Archive assemblée (${elapsed()})")
                 SQLiteDatabase.deleteDatabase(staging)
-                importSchedule(archive, staging, manifest.published)
+                importSchedule({ name -> updates.openTable(manifest, name) }, staging, manifest.published)
                 Log.i("TecSchedule", "Horaires importés (${elapsed()})")
                 Files.move(staging.toPath(), database.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
                 updates.prune(manifest)
@@ -962,93 +961,128 @@ internal class TecSchedule(context: Context) {
     private data class CourseStop(val sequence: Int, val number: Int, val arrival: Int, val departure: Int, val access: Int = 0)
 }
 
-private fun importSchedule(archive: File, target: File, published: LocalDate) {
-    ZipFile(archive).use { zip ->
-        SQLiteDatabase.openOrCreateDatabase(target, null).use { db ->
-            db.beginTransaction()
-            try {
-                db.execSQL("CREATE TABLE feed (published INTEGER, first_day INTEGER, last_day INTEGER)")
-                db.execSQL("CREATE TABLE routes (id TEXT PRIMARY KEY, label TEXT, bus INTEGER) WITHOUT ROWID")
-                db.execSQL("CREATE TABLE stops (number INTEGER PRIMARY KEY, id TEXT UNIQUE, name TEXT, lat REAL, lon REAL)")
-                db.execSQL(
-                    """CREATE TABLE trips (number INTEGER PRIMARY KEY, route TEXT, service TEXT,
-                        headsign TEXT, id TEXT UNIQUE, shape TEXT, direction_id INTEGER CHECK(direction_id IN (0, 1)))"""
-                )
-                db.execSQL("CREATE TABLE trip_stops (trip INTEGER, part INTEGER, data BLOB, PRIMARY KEY (trip, part)) WITHOUT ROWID")
-                db.execSQL(
-                    """CREATE TABLE trip_time_bounds (
-                        trip INTEGER PRIMARY KEY, first_departure INTEGER, last_arrival INTEGER)"""
-                )
-                db.execSQL("CREATE TABLE shapes (id TEXT, part INTEGER, data BLOB, PRIMARY KEY (id, part)) WITHOUT ROWID")
-                db.execSQL(
-                    """CREATE TABLE service_days (day INTEGER, service TEXT,
-                        PRIMARY KEY (day, service)) WITHOUT ROWID"""
-                )
-                val days = serviceDays(zip)
-                val dates = days.values.flatten()
-                val first = dates.minOrNull() ?: throw IOException("Calendrier TEC vide")
-                val last = dates.maxOrNull() ?: throw IOException("Calendrier TEC vide")
-                db.execSQL("INSERT INTO feed VALUES (?, ?, ?)", arrayOf(published.toEpochDay(), first.toEpochDay(), last.toEpochDay()))
-                db.compileStatement("INSERT INTO service_days VALUES (?, ?)").use { insert ->
-                    days.forEach { (service, datesForService) ->
-                        insert.bindString(2, service)
-                        datesForService.forEach { date ->
-                            insert.bindLong(1, date.toEpochDay())
-                            insert.execute()
-                        }
+private fun importSchedule(archive: File, target: File, published: LocalDate) = ZipFile(archive).use { zip ->
+    importSchedule({ name -> zip.getEntry(name)?.let(zip::getInputStream) }, target, published)
+}
+
+/**
+ * Builds the schedule database from GTFS tables. [open] returns a table's CSV stream, or null when it is absent.
+ * Rows are read as bytes (see [GtfsCsvReader]): stop_times and shapes hold millions of rows.
+ */
+internal fun importSchedule(open: (String) -> InputStream?, target: File, published: LocalDate) {
+    fun table(name: String, optional: Boolean = false, read: (GtfsCsvReader) -> Unit) {
+        val input = open(name) ?: if (optional) return else throw IOException("Table GTFS absente : $name")
+        GtfsCsvReader(input.buffered(64 * 1024), name).use(read)
+    }
+    SQLiteDatabase.openOrCreateDatabase(target, null).use { db ->
+        db.beginTransaction()
+        try {
+            db.execSQL("CREATE TABLE feed (published INTEGER, first_day INTEGER, last_day INTEGER)")
+            db.execSQL("CREATE TABLE routes (id TEXT PRIMARY KEY, label TEXT, bus INTEGER) WITHOUT ROWID")
+            db.execSQL("CREATE TABLE stops (number INTEGER PRIMARY KEY, id TEXT UNIQUE, name TEXT, lat REAL, lon REAL)")
+            db.execSQL(
+                """CREATE TABLE trips (number INTEGER PRIMARY KEY, route TEXT, service TEXT,
+                    headsign TEXT, id TEXT UNIQUE, shape TEXT, direction_id INTEGER CHECK(direction_id IN (0, 1)))"""
+            )
+            db.execSQL("CREATE TABLE trip_stops (trip INTEGER, part INTEGER, data BLOB, PRIMARY KEY (trip, part)) WITHOUT ROWID")
+            db.execSQL(
+                """CREATE TABLE trip_time_bounds (
+                    trip INTEGER PRIMARY KEY, first_departure INTEGER, last_arrival INTEGER)"""
+            )
+            db.execSQL("CREATE TABLE shapes (id TEXT, part INTEGER, data BLOB, PRIMARY KEY (id, part)) WITHOUT ROWID")
+            db.execSQL(
+                """CREATE TABLE service_days (day INTEGER, service TEXT,
+                    PRIMARY KEY (day, service)) WITHOUT ROWID"""
+            )
+            val days = serviceDays(::table)
+            val dates = days.values.flatten()
+            val first = dates.minOrNull() ?: throw IOException("Calendrier TEC vide")
+            val last = dates.maxOrNull() ?: throw IOException("Calendrier TEC vide")
+            db.execSQL("INSERT INTO feed VALUES (?, ?, ?)", arrayOf(published.toEpochDay(), first.toEpochDay(), last.toEpochDay()))
+            db.compileStatement("INSERT INTO service_days VALUES (?, ?)").use { insert ->
+                days.forEach { (service, datesForService) ->
+                    insert.bindString(2, service)
+                    datesForService.forEach { date ->
+                        insert.bindLong(1, date.toEpochDay())
+                        insert.execute()
                     }
                 }
-                val supportedRoutes = mutableMapOf<String, String>()
-                db.compileStatement("INSERT INTO routes VALUES (?, ?, ?)").use { insert ->
-                    zip.rows("routes.txt") { row ->
-                        val id = row["route_id"]
-                        val label = row["route_short_name"].ifBlank { row["route_long_name"] }
-                        val mode = TecMode.fromGtfs(row["route_type"].toIntOrNull())
-                        if (mode != TecMode.OTHER) supportedRoutes[id] = row["route_long_name"]
-                        insert.bindString(1, id)
+            }
+            val supportedRoutes = mutableMapOf<String, String>()
+            db.compileStatement("INSERT INTO routes VALUES (?, ?, ?)").use { insert ->
+                table("routes.txt") { csv ->
+                    val id = csv.column("route_id")
+                    val short = csv.column("route_short_name")
+                    val long = csv.column("route_long_name")
+                    val type = csv.column("route_type")
+                    while (csv.next()) {
+                        val row = csv.line
+                        val routeId = row.string(id)
+                        val longName = row.string(long)
+                        val label = row.string(short).ifBlank { longName }
+                        val mode = TecMode.fromGtfs(row.string(type).toIntOrNull())
+                        if (mode != TecMode.OTHER) supportedRoutes[routeId] = longName
+                        insert.bindString(1, routeId)
                         insert.bindString(2, label)
                         insert.bindLong(3, mode.cacheCode)
                         insert.execute()
                     }
                 }
-                val stops = mutableMapOf<String, Long>()
-                db.compileStatement("INSERT INTO stops VALUES (?, ?, ?, ?, ?)").use { insert ->
-                    zip.rows("stops.txt") { row ->
-                        val type = row["location_type"]
-                        if (type.isNotEmpty() && type != "0") return@rows
-                        val latitude = row["stop_lat"].toDoubleOrNull() ?: return@rows
-                        val longitude = row["stop_lon"].toDoubleOrNull() ?: return@rows
-                        val id = row["stop_id"]
+            }
+            val stops = ByteKeyIndex()
+            db.compileStatement("INSERT INTO stops VALUES (?, ?, ?, ?, ?)").use { insert ->
+                table("stops.txt") { csv ->
+                    val type = csv.column("location_type")
+                    val lat = csv.column("stop_lat")
+                    val lon = csv.column("stop_lon")
+                    val id = csv.column("stop_id")
+                    val name = csv.column("stop_name")
+                    while (csv.next()) {
+                        val row = csv.line
+                        val locationType = row.string(type)
+                        if (locationType.isNotEmpty() && locationType != "0") continue
+                        val latitude = row.string(lat).toDoubleOrNull() ?: continue
+                        val longitude = row.string(lon).toDoubleOrNull() ?: continue
+                        val stopId = row.string(id)
                         val number = stops.size + 1L
-                        stops[id] = number
+                        stops[stopId.toByteArray(Charsets.UTF_8)] = number
                         insert.bindLong(1, number)
-                        insert.bindString(2, id)
-                        insert.bindString(3, row["stop_name"])
+                        insert.bindString(2, stopId)
+                        insert.bindString(3, row.string(name))
                         insert.bindDouble(4, latitude)
                         insert.bindDouble(5, longitude)
                         insert.execute()
                     }
                 }
-                val trips = mutableMapOf<String, Long>()
-                val shapes = mutableSetOf<String>()
-                db.compileStatement("INSERT INTO trips VALUES (?, ?, ?, ?, ?, ?, ?)").use { insert ->
-                    zip.rows("trips.txt") { row ->
-                        val route = row["route_id"]
-                        val service = row["service_id"]
-                        val longName = supportedRoutes[route] ?: return@rows
-                        if (days[service].isNullOrEmpty()) return@rows
+            }
+            val trips = ByteKeyIndex()
+            val shapes = mutableSetOf<String>()
+            db.compileStatement("INSERT INTO trips VALUES (?, ?, ?, ?, ?, ?, ?)").use { insert ->
+                table("trips.txt") { csv ->
+                    val routeColumn = csv.column("route_id")
+                    val serviceColumn = csv.column("service_id")
+                    val idColumn = csv.column("trip_id")
+                    val shapeColumn = csv.column("shape_id")
+                    val headsignColumn = csv.column("trip_headsign")
+                    val directionColumn = csv.column("direction_id")
+                    while (csv.next()) {
+                        val row = csv.line
+                        val route = row.string(routeColumn)
+                        val service = row.string(serviceColumn)
+                        val longName = supportedRoutes[route] ?: continue
+                        if (days[service].isNullOrEmpty()) continue
                         val number = trips.size + 1L
-                        val id = row["trip_id"]
-                        val shape = row["shape_id"]
-                        trips[id] = number
+                        val id = row.string(idColumn)
+                        val shape = row.string(shapeColumn)
+                        trips[id.toByteArray(Charsets.UTF_8)] = number
                         if (shape.isNotBlank()) shapes += shape
                         insert.bindLong(1, number)
                         insert.bindString(2, route)
                         insert.bindString(3, service)
-                        insert.bindString(4, row["trip_headsign"].ifBlank { longName })
+                        insert.bindString(4, row.string(headsignColumn).ifBlank { longName })
                         insert.bindString(5, id)
                         insert.bindString(6, shape)
-                        when (row["direction_id"].trim()) {
+                        when (row.string(directionColumn).trim()) {
                             "0" -> insert.bindLong(7, 0)
                             "1" -> insert.bindLong(7, 1)
                             else -> insert.bindNull(7)
@@ -1056,115 +1090,148 @@ private fun importSchedule(archive: File, target: File, published: LocalDate) {
                         insert.execute()
                     }
                 }
-                var stopTimeCount = 0
-                val timeBounds = mutableMapOf<Long, TripTimeBounds>()
-                db.compileStatement("INSERT INTO trip_stops VALUES (?, ?, ?)").use { insertChunk ->
-                    val chunks = GtfsChunks<Long>(5) { trip, part, bytes ->
-                        insertChunk.bindLong(1, trip)
-                        insertChunk.bindLong(2, part.toLong())
-                        insertChunk.bindBlob(3, bytes)
-                        insertChunk.execute()
-                    }
-                    zip.rows("stop_times.txt") { row ->
-                        val trip = trips[row["trip_id"]] ?: return@rows
-                        val stop = stops[row["stop_id"]] ?: return@rows
-                        val sequence = row["stop_sequence"].toIntOrNull() ?: return@rows
-                        val arrival = gtfsSeconds(row["arrival_time"])
-                        val departure = gtfsSeconds(row["departure_time"])
-                        val first = departure ?: arrival
-                        val last = arrival ?: departure
-                        if (first != null && last != null) {
-                            val bounds = timeBounds.getOrPut(trip) { TripTimeBounds(first, last) }
-                            bounds.firstDeparture = minOf(bounds.firstDeparture, first)
-                            bounds.lastArrival = maxOf(bounds.lastArrival, last)
+            }
+            var stopTimeCount = 0
+            // Trip numbers are dense (1..size): plain arrays instead of a map of boxed bounds.
+            val firstDeparture = IntArray(trips.size + 1) { Int.MAX_VALUE }
+            val lastArrival = IntArray(trips.size + 1) { Int.MIN_VALUE }
+            db.compileStatement("INSERT INTO trip_stops VALUES (?, ?, ?)").use { insertChunk ->
+                val chunks = GtfsChunks<Long>(5) { trip, part, bytes ->
+                    insertChunk.bindLong(1, trip)
+                    insertChunk.bindLong(2, part.toLong())
+                    insertChunk.bindBlob(3, bytes)
+                    insertChunk.execute()
+                }
+                table("stop_times.txt") { csv ->
+                    val tripColumn = csv.column("trip_id")
+                    val stopColumn = csv.column("stop_id")
+                    val sequenceColumn = csv.column("stop_sequence")
+                    val arrivalColumn = csv.column("arrival_time")
+                    val departureColumn = csv.column("departure_time")
+                    val pickupColumn = csv.column("pickup_type")
+                    val dropOffColumn = csv.column("drop_off_type")
+                    // Rows of a trip are usually consecutive: keep the last trip instead of looking it up each time.
+                    var lastTripId = ByteArray(64)
+                    var lastTripLength = -1
+                    var lastTrip = -1L
+                    while (csv.next()) {
+                        val row = csv.line
+                        if (lastTripLength < 0 || !row.sameBytes(tripColumn, lastTripId, lastTripLength)) {
+                            val (bytes, length) = row.copyBytes(tripColumn, lastTripId)
+                            lastTripId = bytes
+                            lastTripLength = length
+                            lastTrip = row.lookup(tripColumn, trips)
                         }
-                        val noPickup = row["pickup_type"].trim().let { it.isNotEmpty() && it != "0" }
-                        val noDropOff = row["drop_off_type"].trim().let { it.isNotEmpty() && it != "0" }
-                        val access = (if (noPickup) NO_PICKUP else 0) or (if (noDropOff) NO_DROP_OFF else 0)
+                        val trip = lastTrip.takeIf { it > 0 } ?: continue
+                        val stop = row.lookup(stopColumn, stops).takeIf { it > 0 } ?: continue
+                        val sequence = row.int(sequenceColumn) ?: continue
+                        val arrival = row.seconds(arrivalColumn)
+                        val departure = row.seconds(departureColumn)
+                        val start = departure ?: arrival
+                        val end = arrival ?: departure
+                        if (start != null && end != null) {
+                            val index = trip.toInt()
+                            if (start < firstDeparture[index]) firstDeparture[index] = start
+                            if (end > lastArrival[index]) lastArrival[index] = end
+                        }
+                        val access = (if (row.isFlagSet(pickupColumn)) NO_PICKUP else 0) or
+                            (if (row.isFlagSet(dropOffColumn)) NO_DROP_OFF else 0)
                         chunks.add(trip, sequence, stop.toInt(), arrival ?: -1, departure ?: -1, access)
                         stopTimeCount++
                     }
-                    chunks.flush()
                 }
-                db.compileStatement("INSERT INTO trip_time_bounds VALUES (?, ?, ?)").use { insert ->
-                    for ((trip, bounds) in timeBounds) {
-                        insert.bindLong(1, trip)
-                        insert.bindLong(2, bounds.firstDeparture.toLong())
-                        insert.bindLong(3, bounds.lastArrival.toLong())
-                        insert.execute()
+                chunks.flush()
+            }
+            db.compileStatement("INSERT INTO trip_time_bounds VALUES (?, ?, ?)").use { insert ->
+                for (trip in 1 until firstDeparture.size) {
+                    if (firstDeparture[trip] == Int.MAX_VALUE) continue
+                    insert.bindLong(1, trip.toLong())
+                    insert.bindLong(2, firstDeparture[trip].toLong())
+                    insert.bindLong(3, lastArrival[trip].toLong())
+                    insert.execute()
+                }
+            }
+            db.compileStatement("INSERT INTO shapes VALUES (?, ?, ?)").use { insert ->
+                val chunks = GtfsChunks<String>(3) { id, part, bytes ->
+                    insert.bindString(1, id)
+                    insert.bindLong(2, part.toLong())
+                    insert.bindBlob(3, bytes)
+                    insert.execute()
+                }
+                table("shapes.txt", optional = true) { csv ->
+                    val idColumn = csv.column("shape_id")
+                    val sequenceColumn = csv.column("shape_pt_sequence")
+                    val latColumn = csv.column("shape_pt_lat")
+                    val lonColumn = csv.column("shape_pt_lon")
+                    var lastId = ByteArray(64)
+                    var lastLength = -1
+                    var shape: String? = null
+                    while (csv.next()) {
+                        val row = csv.line
+                        if (lastLength < 0 || !row.sameBytes(idColumn, lastId, lastLength)) {
+                            val (bytes, length) = row.copyBytes(idColumn, lastId)
+                            lastId = bytes
+                            lastLength = length
+                            shape = row.string(idColumn).takeIf { it in shapes }
+                        }
+                        val id = shape ?: continue
+                        val sequence = row.int(sequenceColumn) ?: continue
+                        val latitude = row.microDegrees(latColumn) ?: continue
+                        val longitude = row.microDegrees(lonColumn) ?: continue
+                        if (latitude !in -90_000_000..90_000_000 || longitude !in -180_000_000..180_000_000) continue
+                        chunks.add(id, sequence, latitude, longitude)
                     }
                 }
-                db.compileStatement("INSERT INTO shapes VALUES (?, ?, ?)").use { insert ->
-                    val chunks = GtfsChunks<String>(3) { id, part, bytes ->
-                        insert.bindString(1, id)
-                        insert.bindLong(2, part.toLong())
-                        insert.bindBlob(3, bytes)
-                        insert.execute()
-                    }
-                    zip.rows("shapes.txt", optional = true) { row ->
-                        val id = row["shape_id"]
-                        if (id !in shapes) return@rows
-                        val sequence = row["shape_pt_sequence"].toIntOrNull() ?: return@rows
-                        val latitude = row["shape_pt_lat"].toDoubleOrNull() ?: return@rows
-                        val longitude = row["shape_pt_lon"].toDoubleOrNull() ?: return@rows
-                        if (latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return@rows
-                        chunks.add(id, sequence, (latitude * 1e6).roundToInt(), (longitude * 1e6).roundToInt())
-                    }
-                    chunks.flush()
-                }
-                if (stopTimeCount == 0) throw IOException("Aucun départ TEC trouvé")
-                db.version = SCHEDULE_CACHE_VERSION
-                db.setTransactionSuccessful()
-            } finally {
-                db.endTransaction()
+                chunks.flush()
+            }
+            if (stopTimeCount == 0) throw IOException("Aucun départ TEC trouvé")
+            db.version = SCHEDULE_CACHE_VERSION
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+}
+
+private fun serviceDays(
+    table: (String, Boolean, (GtfsCsvReader) -> Unit) -> Unit,
+): Map<String, Set<LocalDate>> {
+    val services = mutableMapOf<String, MutableSet<LocalDate>>()
+    val weekdays = DayOfWeek.entries
+    table("calendar.txt", true) { csv ->
+        val dayColumns = weekdays.associateWith { csv.column(it.name.lowercase()) }
+        val service = csv.column("service_id")
+        val startColumn = csv.column("start_date")
+        val endColumn = csv.column("end_date")
+        while (csv.next()) {
+            val row = csv.line
+            val start = LocalDate.parse(row.string(startColumn).trim(), DateTimeFormatter.BASIC_ISO_DATE)
+            val end = LocalDate.parse(row.string(endColumn).trim(), DateTimeFormatter.BASIC_ISO_DATE)
+            if (end < start || end > start.plusYears(2)) throw IOException("Période GTFS invalide")
+            val active = weekdays.filter { row.string(dayColumns.getValue(it)) == "1" }.toSet()
+            val dates = services.getOrPut(row.string(service)) { mutableSetOf() }
+            var day = start
+            while (day <= end) {
+                if (day.dayOfWeek in active) dates.add(day)
+                day = day.plusDays(1)
             }
         }
     }
-}
-
-private data class TripTimeBounds(var firstDeparture: Int, var lastArrival: Int)
-
-private fun serviceDays(zip: ZipFile): Map<String, Set<LocalDate>> {
-    val services = mutableMapOf<String, MutableSet<LocalDate>>()
-    val weekdays = DayOfWeek.entries
-    zip.rows("calendar.txt", optional = true) { row ->
-        val start = LocalDate.parse(row["start_date"].trim(), DateTimeFormatter.BASIC_ISO_DATE)
-        val end = LocalDate.parse(row["end_date"].trim(), DateTimeFormatter.BASIC_ISO_DATE)
-        if (end < start || end > start.plusYears(2)) throw IOException("Période GTFS invalide")
-        val active = weekdays.filter { row[it.name.lowercase()] == "1" }.toSet()
-        val dates = services.getOrPut(row["service_id"]) { mutableSetOf() }
-        var day = start
-        while (day <= end) {
-            if (day.dayOfWeek in active) dates.add(day)
-            day = day.plusDays(1)
-        }
-    }
-    zip.rows("calendar_dates.txt", optional = true) { row ->
-        val date = LocalDate.parse(row["date"].trim(), DateTimeFormatter.BASIC_ISO_DATE)
-        val dates = services.getOrPut(row["service_id"]) { mutableSetOf() }
-        when (row["exception_type"]) {
-            "1" -> dates.add(date)
-            "2" -> dates.remove(date)
+    table("calendar_dates.txt", true) { csv ->
+        val service = csv.column("service_id")
+        val dateColumn = csv.column("date")
+        val type = csv.column("exception_type")
+        while (csv.next()) {
+            val row = csv.line
+            val date = LocalDate.parse(row.string(dateColumn).trim(), DateTimeFormatter.BASIC_ISO_DATE)
+            val dates = services.getOrPut(row.string(service)) { mutableSetOf() }
+            when (row.string(type)) {
+                "1" -> dates.add(date)
+                "2" -> dates.remove(date)
+            }
         }
     }
     return services
-}
-
-private class GtfsRow(private val columns: Map<String, Int>, private val values: List<String>) {
-    operator fun get(name: String) = columns[name]?.let(values::getOrNull).orEmpty()
-}
-
-private fun ZipFile.rows(name: String, optional: Boolean = false, row: (GtfsRow) -> Unit) {
-    val entry = getEntry(name)
-    if (entry == null) {
-        if (optional) return
-        throw IOException("Table GTFS absente : $name")
-    }
-    getInputStream(entry).reader(Charsets.UTF_8).buffered(64 * 1024).use { reader ->
-        val header = reader.readLine()?.removePrefix("\uFEFF") ?: throw IOException("Table GTFS vide : $name")
-        val columns = csvFields(header).withIndex().associate { it.value to it.index }
-        reader.forEachLine { if (it.isNotBlank()) row(GtfsRow(columns, csvFields(it))) }
-    }
 }
 
 internal fun csvFields(line: String): List<String> {
