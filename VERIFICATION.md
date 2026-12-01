@@ -22,9 +22,9 @@ Le 22 novembre 2026, les compilations Android de développement et de distributi
 
 - Les 45 tests unitaires Android et les 11 tests Python du relais et de la publication des horaires ont réussi. Lint signale 26 avertissements et aucune erreur bloquante.
 - Sur le Pixel 9 virtuel sous Android 16, la liste des arrêts de Namur a présenté les distances par rapport au centre de la carte. La fiche de NAMUR Rue Rogier a regroupé deux points d’arrêt et affiché un départ prévu de la ligne 2 vers Saint-Servais.
-- Un arrêt ajouté aux favoris a été rouvert depuis **Favoris**. **Partir d’ici** a prérempli le départ du calculateur. Une recherche de la rue de la Gare Fleurie à Jambes a abouti à une proposition avec ses étapes et son tracé sur la carte.
+- Un arrêt ajouté aux favoris a été rouvert depuis **Favoris**. **Itinéraire depuis ici** a prérempli le départ du calculateur. Une recherche de la rue de la Gare Fleurie à Jambes a abouti à une proposition avec ses étapes et son tracé sur la carte.
 - Depuis NAMUR Pont de France, toucher le départ de la ligne 4 vers MONT CHU a ouvert la fiche de la course correspondante, avec le passage à Pont de France à la même heure.
-- Une installation de test vierge a téléchargé les horaires sur le Wi-Fi et terminé leur import. Depuis **Arrêts proches**, **Y aller** a renseigné NAMUR Rue Rogier comme destination. La sélection a été conservée en paysage avec la taille du texte à 130 %, puis au retour en portrait.
+- Une installation de test vierge a téléchargé les horaires sur le Wi-Fi et terminé leur import. Depuis **Arrêts proches**, **Itinéraire vers ici** a renseigné NAMUR Rue Rogier comme destination. La sélection a été conservée en paysage avec la taille du texte à 130 %, puis au retour en portrait.
 - La carte claire a été ouverte en plein écran. Le bouton Retour a rétabli l’accueil et sa barre de recherche. Le réglage **Fond de carte détaillé** a été activé puis désactivé depuis les paramètres.
 - L’APK de distribution est signé en v2 et v3 avec le même certificat que l’ancien APK du projet. Son manifeste cible Android 15 et accepte Android 8 ou ultérieur.
 
