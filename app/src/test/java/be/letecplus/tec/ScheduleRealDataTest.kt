@@ -40,13 +40,11 @@ class ScheduleRealDataTest {
         val cache = folder.newFolder("cache")
         val first = TecScheduleUpdates(cache, source("a"))
         val day1 = manifest(first, "a")
-        val snapshot = checkNotNull(day1.snapshot)
-        val archive = File(cache, "snapshot.xz")
-        timed("Instantané : vérification du téléchargement") { first.downloadSnapshot(BASE, null, snapshot, archive) }
-        timed("Instantané : décompression et import") {
-            archive.inputStream().buffered().use { first.installSnapshot(it, day1, first.plan(day1).blocks) }
+        timed("Premier téléchargement : vérification des blocs xz") {
+            for (step in first.plan(day1).steps) assertTrue(first.fetch(BASE, null, step))
         }
         assertTrue(first.plan(day1).steps.isEmpty())
+        println("Cache local : %.1f Mo".format(File(cache, "schedule-blocks-v3").listFiles()!!.sumOf { it.length() } / 1e6))
         val zip1 = File(cache, "day1.zip")
         timed("Assemblage de l'archive GTFS") { first.assemble(day1, zip1) }
         assertTables(day1, zip1)
