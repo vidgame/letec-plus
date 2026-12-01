@@ -123,8 +123,17 @@ internal object AppUpdates {
     private fun apkFile(context: Context, release: AppRelease) =
         File(File(context.noBackupFilesDir, "updates").apply { mkdirs() }, "letec-plus-${release.versionCode}.apk")
 
-    /** Downloads (or reuses) the APK of [release] and checks it completely. */
-    fun download(context: Context, release: AppRelease, progress: (Long, Long) -> Unit = { _, _ -> }): File {
+    /** Held while an APK is downloaded: the background job and the activity share the same files. */
+    private val downloadLock = Any()
+
+    /**
+     * Downloads (or reuses) the APK of [release] and checks it completely. Only one download runs at a time; a
+     * caller that waited for another one reuses its checked APK.
+     */
+    fun download(context: Context, release: AppRelease, progress: (Long, Long) -> Unit = { _, _ -> }): File =
+        synchronized(downloadLock) { downloadLocked(context, release, progress) }
+
+    private fun downloadLocked(context: Context, release: AppRelease, progress: (Long, Long) -> Unit): File {
         val target = apkFile(context, release)
         if (target.isFile && runCatching { verify(context, target, release) }.isSuccess) return target
         target.parentFile?.listFiles()?.forEach { it.delete() }
