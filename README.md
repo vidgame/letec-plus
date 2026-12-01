@@ -19,7 +19,30 @@ JDK 17 ou 21, SDK Android 35, Android 8.0 (API 26) minimum.
 ./gradlew installDebug
 ```
 
-L’adresse du relais temps réel se règle avec `-PLETEC_API_BASE_URL=…` (vide = flux publics directs). Voir [api.md](api.md) pour le relais.
+## Appels réseau
+
+| Usage | Adresse | Réglage |
+| --- | --- | --- |
+| Temps réel (positions, retards, perturbations) | Relais Letec+ : `<relais>/v1/tec/vehicle-position`, `/trip-update`, `/alert` | `LETEC_API_BASE_URL` |
+| Horaires (catalogue et blocs GTFS) | `https://vidgame.github.io/letec-horaires/schedule/v1` | `tecScheduleUpdateUrl` dans `tec/TecHttp.kt` |
+| Horaires, premier import de secours | Archive GTFS officielle Belgian Mobility | `TEC_STATIC_URL` dans `tec/TecHttp.kt` |
+| Fond de carte | `tiles.openfreemap.org` | `MainActivity.kt` |
+| Recherche d’adresses | `photon.komoot.io` | `tec/TecPlaceSearch.kt` |
+
+Les appels TEC n’envoient ni la position GPS ni le centre de la carte.
+
+### Utiliser son propre relais
+
+Par défaut, l’app appelle le relais défini dans `gradle.properties` (`LETEC_API_BASE_URL=https://letec-relay.zanoni-louis.workers.dev`). Ce relais garde la clé Belgian Mobility côté serveur et partage un cache entre les utilisateurs. Pour utiliser un autre serveur :
+
+1. Déployer le relais de `server/` (Cloudflare Worker, Python ou Docker), voir [api.md](api.md).
+2. Compiler avec son adresse en HTTPS. Les sources sont lues dans cet ordre de priorité :
+   - `./gradlew assembleDebug -PLETEC_API_BASE_URL=https://mon-relais.example`
+   - variable d’environnement `LETEC_API_BASE_URL` (et variable de dépôt du même nom pour GitHub Actions)
+   - valeur de `gradle.properties`
+3. Pour se passer de relais, compiler avec `-PLETEC_API_BASE_URL=` : l’app appelle alors directement les flux publics de Belgian Mobility, limités à 80 appels par installation sur 24 h.
+
+Pour publier ses propres horaires, voir la section GitHub Pages d’[api.md](api.md), puis modifier `tecScheduleUpdateUrl`.
 
 ## Structure
 
