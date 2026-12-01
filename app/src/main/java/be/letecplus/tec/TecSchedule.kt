@@ -715,7 +715,12 @@ internal class TecSchedule(context: Context) {
             }
             val alreadyImported = hasCurrentCache && manifest.version == preferences.getString("blocks_version", null)
             if (!alreadyImported) {
+                val started = System.nanoTime()
+                fun elapsed() = "%.1f s".format(java.util.Locale.ROOT, (System.nanoTime() - started) / 1e9)
                 val plan = updates.plan(manifest)
+                val chains = plan.steps.count { it is TecScheduleUpdates.Step.Chain }
+                Log.i("TecSchedule", "Plan ${manifest.published}: $chains correctifs, ${plan.steps.size - chains} blocs, " +
+                    "${plan.bytes} octets (${elapsed()})")
                 var mobileBytes = preferences.getLong("blocks_mobile_bytes", 0).takeIf {
                     preferences.getString("blocks_mobile_version", null) == manifest.version
                 } ?: 0L
@@ -755,6 +760,7 @@ internal class TecSchedule(context: Context) {
                         if (!reserveOnMobile(snapshot.size.toLong())) return BlockResult.WAIT_FOR_WIFI
                         updates.downloadSnapshot(base, network, snapshot, snapshotFile)
                         preparationState.value = SchedulePreparation.IMPORTING
+                        Log.i("TecSchedule", "Instantané téléchargé (${elapsed()})")
                         snapshotFile.inputStream().buffered().use { updates.installSnapshot(it, manifest, plan.blocks) }
                         true
                     } catch (_: IOException) {
@@ -780,11 +786,14 @@ internal class TecSchedule(context: Context) {
                         }
                     }
                 }
+                Log.i("TecSchedule", "Blocs prêts (${elapsed()})")
                 preparationState.value = SchedulePreparation.IMPORTING
                 directory.mkdirs()
                 updates.assemble(manifest, archive)
+                Log.i("TecSchedule", "Archive assemblée (${elapsed()})")
                 SQLiteDatabase.deleteDatabase(staging)
                 importSchedule(archive, staging, manifest.published)
+                Log.i("TecSchedule", "Horaires importés (${elapsed()})")
                 Files.move(staging.toPath(), database.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
                 updates.prune(manifest)
                 preferences.edit()

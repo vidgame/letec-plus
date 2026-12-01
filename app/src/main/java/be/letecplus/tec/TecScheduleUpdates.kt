@@ -48,7 +48,11 @@ internal fun canDownloadScheduleOnMobile(limit: Long, bytes: Long) = bytes in 0 
  * of an earlier publication into a newer one; an app several publications behind follows a chain of them, and any
  * block without a usable chain is downloaded in full (or all at once through the snapshot).
  */
-internal class TecScheduleUpdates(private val directory: File) {
+internal class TecScheduleUpdates(
+    private val directory: File,
+    /** Reads a published file instead of the network; used by tests and benchmarks. */
+    private val source: ((url: String) -> InputStream)? = null,
+) {
     private val blocks = File(directory, "schedule-blocks-v2")
 
     class Manifest(
@@ -184,7 +188,7 @@ internal class TecScheduleUpdates(private val directory: File) {
     }
 
     /** Runs [step]. A patch chain that fails leaves nothing behind and returns false: download the full block. */
-    fun fetch(base: String, network: Network, step: Step): Boolean = when (step) {
+    fun fetch(base: String, network: Network?, step: Step): Boolean = when (step) {
         is Step.Full -> {
             val target = blockFile(step.block.raw.hash)
             saveBlock(target) { partial ->
@@ -219,7 +223,7 @@ internal class TecScheduleUpdates(private val directory: File) {
         }
     }
 
-    fun downloadSnapshot(base: String, network: Network, snapshot: Content, archive: File) {
+    fun downloadSnapshot(base: String, network: Network?, snapshot: Content, archive: File) {
         downloadContent("$base/snapshots/${snapshot.hash}.xz", "application/x-xz", network, snapshot.size, snapshot.hash, archive)
     }
 
@@ -296,37 +300,44 @@ internal class TecScheduleUpdates(private val directory: File) {
     /** Copies exactly [content] from [input] into a gzip cache file, checking its size and hash. */
     private fun writeVerified(input: InputStream, content: Content, target: File, exact: Boolean = true) {
         val buffer = ByteArray(64 * 1024)
-        GZIPOutputStream(target.outputStream().buffered(), buffer.size).use { output ->
+        // The local cache favours speed: level 1 writes several times faster than the default level.
+        object : GZIPOutputStream(target.outputStream().buffered(), buffer.size) {
+            init { def.setLevel(java.util.zip.Deflater.BEST_SPEED) }
+        }.use { output ->
             input.copyVerified(content, buffer, output)
         }
         if (exact && input.read() != -1) throw IOException("Contenu GTFS trop volumineux")
     }
 
     private fun downloadContent(
-        url: String, accept: String, network: Network, size: Int, hash: String?, target: File?,
+        url: String, accept: String, network: Network?, size: Int, hash: String?, target: File?,
         memory: OutputStream? = null,
     ) {
+        val local = source
+        if (local != null) return local(url).use { copyDownload(it, size, hash, target, memory) }
         tecGet(url, accept, network = network, identityEncoding = true) { response, unchanged ->
             val length = response.getHeaderFieldLong("Content-Length", -1)
             if (unchanged || (length >= 0 && length != size.toLong())) {
                 throw IOException("Taille annoncée du contenu GTFS invalide")
             }
-            response.inputStream.use { input ->
-                (memory ?: checkNotNull(target).outputStream().buffered()).use { output ->
-                    val checksum = MessageDigest.getInstance("SHA-256")
-                    val buffer = ByteArray(64 * 1024)
-                    var remaining = size
-                    while (remaining > 0) {
-                        val count = input.read(buffer, 0, minOf(remaining, buffer.size))
-                        if (count <= 0) throw IOException("Contenu GTFS tronqué")
-                        checksum.update(buffer, 0, count)
-                        output.write(buffer, 0, count)
-                        remaining -= count
-                    }
-                    if (input.read() != -1) throw IOException("Contenu GTFS trop volumineux")
-                    if (hash != null && hex(checksum.digest()) != hash) throw IOException("Empreinte GTFS invalide")
-                }
+            response.inputStream.use { input -> copyDownload(input, size, hash, target, memory) }
+        }
+    }
+
+    private fun copyDownload(input: InputStream, size: Int, hash: String?, target: File?, memory: OutputStream?) {
+        (memory ?: checkNotNull(target).outputStream().buffered()).use { output ->
+            val checksum = MessageDigest.getInstance("SHA-256")
+            val buffer = ByteArray(64 * 1024)
+            var remaining = size
+            while (remaining > 0) {
+                val count = input.read(buffer, 0, minOf(remaining, buffer.size))
+                if (count <= 0) throw IOException("Contenu GTFS tronqué")
+                checksum.update(buffer, 0, count)
+                output.write(buffer, 0, count)
+                remaining -= count
             }
+            if (input.read() != -1) throw IOException("Contenu GTFS trop volumineux")
+            if (hash != null && hex(checksum.digest()) != hash) throw IOException("Empreinte GTFS invalide")
         }
     }
 
