@@ -38,6 +38,10 @@ TABLES = {
     "calendar.txt": ("service_id", None, 8),
     "calendar_dates.txt": ("service_id", "date", 64),
 }
+# Trips and their stop times are grouped by service first: TEC drops every trip of a service once it ends, so an
+# expired service removes whole blocks instead of touching hundreds of hashed ones. Large services are split into
+# a power-of-two number of sub-blocks of about this many trips, which only changes when a service doubles or halves.
+SERVICE_TRIPS_PER_BLOCK = {"trips.txt": 4000, "stop_times.txt": 400}
 REQUIRED = {"routes.txt", "stops.txt", "trips.txt", "stop_times.txt"}
 CALENDARS = {"calendar.txt", "calendar_dates.txt"}
 
@@ -95,11 +99,51 @@ def parse_fields(line: bytes):
     return next(csv.reader([line.decode("utf-8")], strict=True))
 
 
-def sorted_rows(lines, key_index, order_index, buckets):
+def owner_hash(owner: str) -> int:
+    return int.from_bytes(hashlib.sha256(owner.encode("utf-8")).digest()[:2], "big")
+
+
+def hashed_buckets(buckets: int):
     @lru_cache(maxsize=8192)
     def bucket_for(owner: str):
-        return int.from_bytes(hashlib.sha256(owner.encode("utf-8")).digest()[:2], "big") % buckets
+        return owner_hash(owner) % buckets
+    return bucket_for
 
+
+def service_buckets(services: dict, trips_per_block: int):
+    """Buckets a trip by its service, then by trip hash inside a large service."""
+    counts = {}
+    for service in services.values():
+        counts[service] = counts.get(service, 0) + 1
+
+    @lru_cache(maxsize=65536)
+    def bucket_for(trip_id: str):
+        service = services.get(trip_id, "")
+        parts = 1
+        while parts * trips_per_block < counts.get(service, 1):
+            parts *= 2
+        return f"{service}\x1f{owner_hash(trip_id) % parts:05d}"
+    return bucket_for
+
+
+def trip_services(archive: ZipFile) -> dict:
+    with archive.open("trips.txt") as stream:
+        lines = iter_lines(stream)
+        header = next(lines, None)
+        if header is None:
+            raise ValueError("Table GTFS vide : trips.txt")
+        columns = parse_fields(header.removeprefix(b"\xef\xbb\xbf"))
+        if "service_id" not in columns:
+            return {}
+        trip_index, service_index = columns.index("trip_id"), columns.index("service_id")
+        services = {}
+        for line in lines:
+            fields = parse_fields(line)
+            services[fields[trip_index]] = fields[service_index]
+        return services
+
+
+def sorted_rows(lines, key_index, order_index, bucket_for):
     for line in lines:
         fields = parse_fields(line)
         owner = fields[key_index]
@@ -109,8 +153,12 @@ def sorted_rows(lines, key_index, order_index, buckets):
         yield bucket_for(owner), owner, order, line
 
 
-def publish_table(archive: ZipFile, name: str, db: sqlite3.Connection, directory: Path, snapshot):
+def publish_table(archive: ZipFile, name: str, db: sqlite3.Connection, directory: Path, snapshot, services=None):
     owner, order, buckets = TABLES[name]
+    if services and name in SERVICE_TRIPS_PER_BLOCK:
+        bucket_for = service_buckets(services, SERVICE_TRIPS_PER_BLOCK[name])
+    else:
+        bucket_for = hashed_buckets(buckets)
     with archive.open(name) as stream:
         lines = iter_lines(stream)
         header = next(lines, None)
@@ -124,7 +172,7 @@ def publish_table(archive: ZipFile, name: str, db: sqlite3.Connection, directory
             db.execute("DELETE FROM rows")
             inserted = db.executemany(
                 "INSERT INTO rows VALUES (?, ?, ?, ?)",
-                sorted_rows(lines, key_index, order_index, buckets),
+                sorted_rows(lines, key_index, order_index, bucket_for),
             )
             if inserted.rowcount == 0 and name in REQUIRED:
                 raise ValueError(f"Table GTFS vide : {name}")
@@ -158,7 +206,8 @@ def _publish(archive_path: Path, root: Path, published: date, snapshot_path: Pat
             db.execute("PRAGMA temp_store=FILE")
             db.execute("CREATE TABLE rows (bucket INTEGER, owner TEXT, sequence INTEGER, line BLOB)")
             with BufferedWriter(lzma.open(snapshot_path, "wb", preset=1), buffer_size=1024**2) as snapshot:
-                files = [publish_table(archive, name, db, root / "blocks", snapshot) for name in entries]
+                services = trip_services(archive)
+                files = [publish_table(archive, name, db, root / "blocks", snapshot, services) for name in entries]
     blocks = [block for table in files for block in table["blocks"]]
     total = sum(block["size"] for block in blocks)
     expanded = sum(block["expanded"]["size"] for block in blocks)

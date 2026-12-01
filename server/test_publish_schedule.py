@@ -18,14 +18,14 @@ class SchedulePublisherTest(unittest.TestCase):
         self.tables = {
             "routes.txt": ["route_id,route_long_name", 'R,"Namur, gare"'],
             "stops.txt": ["stop_id,stop_name", 'A,"Rue ""Nord"""', "B,Parc"],
-            "trips.txt": ["trip_id,route_id,service_id", "t1,R,S", "t2,R,S"],
+            "trips.txt": ["trip_id,route_id,service_id", "t1,R,S", "t2,R,W"],
             "stop_times.txt": [
                 "trip_id,stop_sequence,stop_id,departure_time",
                 "t1,10,B,09:15:00",
                 "t1,2,A,09:00:00",
                 "t2,1,A,10:00:00",
             ],
-            "calendar_dates.txt": ["service_id,date,exception_type", "S,20261115,1"],
+            "calendar_dates.txt": ["service_id,date,exception_type", "S,20261115,1", "W,20261116,1"],
             "agency.txt": ["agency_id,agency_name", "TEC,LETEC"],
         }
 
@@ -74,13 +74,37 @@ class SchedulePublisherTest(unittest.TestCase):
         self.tables["trips.txt"].pop()
         self.tables["stop_times.txt"].pop()
         updated = self.publish()
-        self.assertNotIn("t2,R,S", self.decode(self.table(updated, "trips.txt")))
+        self.assertNotIn("t2,R,W", self.decode(self.table(updated, "trips.txt")))
         self.assertNotIn("t2,1,A,10:00:00", self.decode(self.table(updated, "stop_times.txt")))
         current = (self.output / "manifest.json").read_bytes()
         del self.tables["calendar_dates.txt"]
         with self.assertRaisesRegex(ValueError, "incomplète"):
             self.publish()
         self.assertEqual(current, (self.output / "manifest.json").read_bytes())
+
+    def test_expired_service_removes_whole_blocks(self):
+        trips = self.tables["trips.txt"]
+        stop_times = self.tables["stop_times.txt"]
+        for index in range(3, 40):
+            trips.append(f"x{index},R,{'S' if index % 2 else 'W'}")
+            stop_times.append(f"x{index},1,A,11:00:00")
+        trips.extend(f"e{index},R,E" for index in range(30))
+        stop_times.extend(f"e{index},1,B,12:00:00" for index in range(30))
+        before = self.publish()
+        trips[:] = [row for row in trips if not row.endswith(",E")]
+        stop_times[:] = [row for row in stop_times if not row.startswith("e")]
+        after = self.publish()
+        for name in ("trips.txt", "stop_times.txt"):
+            old = {block["sha256"] for block in self.table(before, name)["blocks"]}
+            new = [block["sha256"] for block in self.table(after, name)["blocks"]]
+            self.assertTrue(set(new) < old, name)
+            self.assertEqual(len(old) - 1, len(new), name)
+
+    def test_large_service_is_split_in_power_of_two_blocks(self):
+        from server.publish_schedule import service_buckets
+        services = {f"t{index}": "BIG" for index in range(1000)}
+        bucket_for = service_buckets(services, 400)
+        self.assertEqual(4, len({bucket_for(trip) for trip in services}))
 
     def test_snapshot_matches_every_individual_block(self):
         manifest = self.publish()
