@@ -248,6 +248,16 @@ internal class TecScheduleUpdates(
         File(directory, "schedule-blocks-v1").deleteRecursively()
     }
 
+    /** A table's rows read straight from the cached blocks, or null when the catalogue has no such table. */
+    fun openTable(manifest: Manifest, name: String): InputStream? {
+        val table = manifest.tables.firstOrNull { it.name == name } ?: return null
+        val files = table.blocks.map { blockFile(it.raw.hash) }.iterator()
+        return java.io.SequenceInputStream(object : java.util.Enumeration<InputStream> {
+            override fun hasMoreElements() = files.hasNext()
+            override fun nextElement(): InputStream = GZIPInputStream(files.next().inputStream(), 64 * 1024)
+        })
+    }
+
     fun assemble(manifest: Manifest, archive: File) {
         var expanded = 0L
         val buffer = ByteArray(64 * 1024)
