@@ -34,47 +34,78 @@ class TecScheduleUpdatesTest {
         assertTrue(canDownloadScheduleOnMobile(ScheduleMobileData.limitBytes(true, 100), 99_999_999))
     }
 
-    @Test fun snapshotInstallsMissingBlocksAndAssemblesTables() {
-        val updates = TecScheduleUpdates(folder.root)
-        val header = block("trip_id,stop_id\n")
-        val rows = block("t1,A\n")
+    @Test fun downloadedBlocksAreKeptAsXzAndReadBack() {
+        val published = mapOf("trip_id,stop_id\n" to xz("trip_id,stop_id\n"), "t1,A\n" to xz("t1,A\n"))
+        val files = published.values.associateBy { content(it).hash }
+        val byHash = published.entries.associate { (text, data) -> content(text.toByteArray()).hash to data }
+        val updates = TecScheduleUpdates(folder.root) { url -> byHash.getValue(url.substringAfterLast('/').removeSuffix(".xz")).inputStream() }
+        val header = Block(content("trip_id,stop_id\n".toByteArray()), published.getValue("trip_id,stop_id\n").size)
+        val rows = Block(content("t1,A\n".toByteArray()), published.getValue("t1,A\n").size)
         val first = manifest(header, rows)
 
-        assertEquals(listOf(header, rows), updates.plan(first).blocks)
-        updates.installSnapshot(xz("trip_id,stop_id\nt1,A\n").inputStream(), first, listOf(header, rows))
+        val plan = updates.plan(first)
+        assertEquals(listOf(header, rows), plan.blocks)
+        for (step in plan.steps) assertTrue(updates.fetch("https://example.test", null, step))
         assertTrue(updates.plan(first).steps.isEmpty())
+        // Stored byte for byte as downloaded: no recompression.
+        val stored = File(folder.root, "schedule-blocks-v3").listFiles()!!.map { it.readBytes().toList() }.toSet()
+        assertEquals(files.values.map { it.toList() }.toSet(), stored)
+        assertEquals("trip_id,stop_id\nt1,A\n", updates.openTable(first, "stop_times.txt")!!.readBytes().decodeToString())
         val archive = folder.newFile("timetable.zip")
         updates.assemble(first, archive)
         assertEquals("trip_id,stop_id\nt1,A\n", stopTimes(archive))
     }
 
-    @Test fun corruptSnapshotKeepsOnlyTheBlocksItHasVerified() {
+    @Test fun packIsSplitIntoBlockFiles() {
+        val texts = listOf("h\n", "t1,A\n", "t2,B\n")
+        val files = texts.map(::xz)
+        val blocks = texts.zip(files) { text, data -> Block(content(text.toByteArray()), data.size) }
+        val pack = folder.newFile("pack.xz").apply { writeBytes(files.reduce(ByteArray::plus)) }
         val updates = TecScheduleUpdates(folder.root)
-        val first = block("t1,A\n")
-        val second = block("t2,B\n")
-        val manifest = manifest(first, second)
+        val manifest = manifest(*blocks.toTypedArray())
+        updates.installPack(pack, manifest, listOf(blocks[0], blocks[2]))
+        assertEquals(listOf(blocks[1]), updates.plan(manifest, verify = true).blocks)
 
-        assertThrows(IOException::class.java) {
-            updates.installSnapshot(xz("t1,A\nt2,C\n").inputStream(), manifest, manifest.blocks)
-        }
-        assertEquals(listOf(second), updates.plan(manifest).blocks)
-        updates.installSnapshot(xz("t1,A\nt2,B\n").inputStream(), manifest, listOf(second))
-        assertTrue(updates.plan(manifest).steps.isEmpty())
+        pack.writeBytes(files.reduce(ByteArray::plus) + byteArrayOf(0))
+        assertThrows(IOException::class.java) { updates.installPack(pack, manifest, listOf(blocks[1])) }
     }
 
-    @Test fun corruptCachedBlockIsDownloadedAgain() {
+    @Test fun downloadNotMatchingTheCatalogueIsRejected() {
+        val wrong = xz("t1,B\n")
+        val updates = TecScheduleUpdates(folder.root) { wrong.inputStream() }
+        val block = Block(content("t1,A\n".toByteArray()), wrong.size)
+        assertThrows(IOException::class.java) { updates.fetch("https://example.test", null, Step.Full(block)) }
+        assertEquals(listOf(block), updates.plan(manifest(block)).blocks)
+    }
+
+    @Test fun corruptCachedBlockIsDownloadedAgainAfterVerification() {
         val updates = TecScheduleUpdates(folder.root)
         val block = block("t1,A\n")
         val manifest = manifest(block)
-        updates.installSnapshot(xz("t1,A\n").inputStream(), manifest, manifest.blocks)
-        File(folder.root, "schedule-blocks-v2").listFiles()!!.single().writeBytes(byteArrayOf(1, 2, 3))
-        assertTrue(updates.plan(manifest).steps.single() is Step.Full)
+        updates.store(block.raw, "t1,A\n".toByteArray())
+        File(folder.root, "schedule-blocks-v3").listFiles()!!.single().writeBytes(byteArrayOf(1, 2, 3))
+        assertTrue(updates.plan(manifest).steps.isEmpty())
+        assertTrue(updates.plan(manifest, verify = true).steps.single() is Step.Full)
+    }
+
+    @Test fun patchChainRebuildsTheBlockAndStoresIt() {
+        val oldText = "h\n1\n2\n3\n"
+        val newText = "h\nx\ny\n2\n3\nz\n"
+        val patchXz = xz("LETEC-PATCH 1\n=1\n-1\n+2\nx\ny\n=2\n+1\nz\n")
+        val updates = TecScheduleUpdates(folder.root) { patchXz.inputStream() }
+        val v1 = block(oldText)
+        val v2 = block(newText, xzSize = 10_000)
+        updates.store(v1.raw, oldText.toByteArray())
+        val step = updates.plan(manifest(v2, patches = listOf(Patch(v1.raw.hash, v2.raw.hash, content(patchXz)))))
+            .steps.single() as Step.Chain
+        assertTrue(updates.fetch("https://example.test", null, step))
+        assertEquals(newText, updates.openTable(manifest(v2), "stop_times.txt")!!.readBytes().decodeToString())
     }
 
     @Test fun appSeveralVersionsBehindFollowsThePatchChain() {
         val updates = TecScheduleUpdates(folder.root)
         val v1 = block("a\nb\nc\n")
-        updates.installSnapshot(xz("a\nb\nc\n").inputStream(), manifest(v1), listOf(v1))
+        updates.store(v1.raw, "a\nb\nc\n".toByteArray())
         val v2 = block("a\nB\nc\n")
         val v3 = block("a\nB\nc\nd\n", xzSize = 10_000)
         val unrelated = patch(block("x\n"), block("y\n"))
@@ -88,7 +119,7 @@ class TecScheduleUpdatesTest {
     @Test fun chainLargerThanTheBlockOrWithoutCachedBaseFallsBackToFullDownload() {
         val updates = TecScheduleUpdates(folder.root)
         val v1 = block("a\n")
-        updates.installSnapshot(xz("a\n").inputStream(), manifest(v1), listOf(v1))
+        updates.store(v1.raw, "a\n".toByteArray())
         val small = block("b\n", xzSize = 10)
         assertTrue(updates.plan(manifest(small, patches = listOf(patch(v1, small, size = 50)))).steps.single() is Step.Full)
         val orphan = block("c\n", xzSize = 10_000)

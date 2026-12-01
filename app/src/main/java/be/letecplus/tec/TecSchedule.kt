@@ -23,7 +23,10 @@ private const val TRIP_CACHE_VERSION = 2
 private const val JOURNEY_CACHE_VERSION = 4
 private const val TRIP_TIME_BOUNDS_VERSION = 5
 private const val TRIP_DIRECTION_VERSION = 6
-private const val SCHEDULE_CACHE_VERSION = TRIP_DIRECTION_VERSION
+// Trip patterns, numbered services, routes and shapes, simplified shapes.
+private const val COMPACT_VERSION = 7
+private const val SCHEDULE_CACHE_VERSION = COMPACT_VERSION
+private const val SHAPE_TOLERANCE_METRES = 1.0
 private const val NO_PICKUP = 1
 private const val NO_DROP_OFF = 2
 
@@ -50,17 +53,44 @@ internal enum class SchedulePreparation { IDLE, WAITING_FOR_WIFI, DOWNLOADING, I
 
 // Catalogue checks are cheap; publication time drifts by hours, so look again several times a day.
 private const val BLOCK_CHECK_SECONDS = 6 * 3_600L
-// Below this size a first install from blocks is preferred over the official archive.
-private const val LEGACY_BOOTSTRAP_BYTES = 10_000_000L
 private const val LATEST_PUBLISHED = "latest_published"
 private const val LATEST_CHECKED = "latest_checked"
-// Share of the progress bar for unpacking the snapshot; the database import takes the rest (measured ~1:2.5).
-private const val SNAPSHOT_SHARE = 0.3f
+private const val VERIFY_BLOCKS = "blocks_verify"
 private const val STALE_PROMPT_AT = "stale_prompt_at"
 internal const val SCHEDULE_STALE_DAYS = 7L
 
 internal fun isScheduleStale(installed: LocalDate, latest: LocalDate?, today: LocalDate) =
     !installed.isAfter(today.minusDays(SCHEDULE_STALE_DAYS)) && (latest == null || latest.isAfter(installed))
+
+/**
+ * SQL pieces and stop decoding for the database at hand: the app keeps reading an older database until the new
+ * one is installed. Columns `route`, `service` and `shape` of trips hold numbers from [COMPACT_VERSION] on and
+ * texts before; comparisons work the same way in SQL.
+ */
+private class TripTables(db: SQLiteDatabase) {
+    val compact = db.version >= COMPACT_VERSION
+    val width = if (db.version >= JOURNEY_CACHE_VERSION) 5 else 4
+    /** Routes column matched by `t.route`. */
+    val route = if (compact) "r.number" else "r.id"
+    /** Join clause giving `s.data` (and `s.part`) for trip `t`. */
+    val stops = if (compact) "patterns s ON s.id = t.pattern" else "trip_stops s ON s.trip = t.number"
+    /** Expression giving the start time `stops` are relative to. */
+    val start = if (compact) "t.start" else "0"
+    private val row = IntArray(5)
+
+    /** Decodes stop rows (sequence, stop, arrival, departure[, access]) with absolute times, -1 when missing. */
+    fun read(blob: ByteArray, start: Int, action: (IntArray) -> Unit) {
+        if (!compact) return readGtfsChunk(blob, width, action)
+        readGtfsChunk(blob, 5) { fields ->
+            row[0] = fields[0]
+            row[1] = fields[1]
+            row[2] = if (fields[2] == NO_TIME) -1 else fields[2] + start
+            row[3] = if (fields[3] == NO_TIME) -1 else fields[3] + start
+            row[4] = fields[4]
+            action(row)
+        }
+    }
+}
 
 internal class TecSchedule(context: Context) {
     private val preferences = context.getSharedPreferences("tec_schedule", Context.MODE_PRIVATE)
@@ -128,10 +158,11 @@ internal class TecSchedule(context: Context) {
     }
 
     fun searchCatalog(): TecSearchCatalog? = read { db ->
+        val tables = TripTables(db)
         val directions = mutableMapOf<Triple<String, String, TecMode>, MutableList<String>>()
         db.rawQuery(
             """SELECT r.id, r.label, r.bus, t.headsign, COUNT(*) AS frequency
-                FROM trips t JOIN routes r ON r.id = t.route
+                FROM trips t JOIN routes r ON ${tables.route} = t.route
                 WHERE r.bus <> 0 AND r.label <> ''
                 GROUP BY r.id, r.label, r.bus, t.headsign ORDER BY frequency DESC, t.headsign""",
             null,
@@ -179,7 +210,8 @@ internal class TecSchedule(context: Context) {
         if (numbers.isEmpty()) return@read null
         val end = now.plusSeconds(3 * 3600)
         val departures = mutableSetOf<StopDeparture>()
-        val width = if (db.version >= JOURNEY_CACHE_VERSION) 5 else 4
+        val tables = TripTables(db)
+        val width = tables.width
         val hasBounds = db.version >= TRIP_TIME_BOUNDS_VERSION
         val join = if (hasBounds) "JOIN trip_time_bounds b ON b.trip = t.number" else ""
         val timeFilter = if (hasBounds) "AND b.first_departure <= ? AND b.last_arrival >= ?" else ""
@@ -192,8 +224,8 @@ internal class TecSchedule(context: Context) {
             val args = mutableListOf(day.toEpochDay().toString())
             if (hasBounds) args.addAll(listOf(last.toString(), first.toString()))
             db.rawQuery(
-                """SELECT t.number, t.id, r.id, r.label, r.bus, t.headsign, s.data
-                   FROM trips t $join JOIN routes r ON r.id = t.route CROSS JOIN trip_stops s ON s.trip = t.number
+                """SELECT t.number, t.id, r.id, r.label, r.bus, t.headsign, s.data, ${tables.start}
+                   FROM trips t $join JOIN routes r ON ${tables.route} = t.route CROSS JOIN ${tables.stops}
                    WHERE r.bus <> 0 AND EXISTS (SELECT 1 FROM service_days d WHERE d.day = ? AND d.service = t.service)
                    $timeFilter ORDER BY t.number, s.part""", args.toTypedArray(),
             ).use { cursor ->
@@ -212,7 +244,7 @@ internal class TecSchedule(context: Context) {
                         finishTrip()
                         tripNumber = number
                     }
-                    readGtfsChunk(cursor.getBlob(6), width) { row ->
+                    tables.read(cursor.getBlob(6), cursor.getInt(7)) { row ->
                         lastSequence = maxOf(lastSequence, row[0])
                         val seconds = row[3].toLong()
                         if (seconds >= 0 && seconds in first..last && row[1] in numbers &&
@@ -234,7 +266,7 @@ internal class TecSchedule(context: Context) {
 
     fun lineMap(line: String, checkCancelled: () -> Unit): TecLineMap? = read { db ->
         if (db.version < TRIP_CACHE_VERSION) return@read null
-        val width = if (db.version >= JOURNEY_CACHE_VERSION) 5 else 4
+        val tables = TripTables(db)
         val numbers = mutableSetOf<Int>()
         val metroNumbers = mutableSetOf<Int>()
         val shapes = mutableMapOf<String, List<TecPoint>>()
@@ -253,8 +285,8 @@ internal class TecSchedule(context: Context) {
             }
         }
         db.rawQuery(
-            """SELECT t.number, s.data, r.bus, t.shape
-                FROM routes r JOIN trips t ON t.route = r.id JOIN trip_stops s ON s.trip = t.number
+            """SELECT t.number, s.data, r.bus, t.shape, ${tables.start}
+                FROM routes r JOIN trips t ON t.route = ${tables.route} JOIN ${tables.stops}
                 WHERE r.id = ? AND r.bus <> 0 ORDER BY t.number, s.part""",
             arrayOf(line),
         ).use { cursor ->
@@ -274,7 +306,7 @@ internal class TecSchedule(context: Context) {
                         traces += TecLineTrace(shape, mode, approximate = false)
                     }
                 }
-                readGtfsChunk(cursor.getBlob(1), width) {
+                tables.read(cursor.getBlob(1), cursor.getInt(4)) {
                     numbers += it[1]
                     if (mode == TecMode.METRO) metroNumbers += it[1]
                     pattern += it[0] to it[1]
@@ -309,15 +341,15 @@ internal class TecSchedule(context: Context) {
             if (!cursor.moveToFirst()) return@read emptyList()
             cursor.getInt(0)
         }
-        val width = if (db.version >= JOURNEY_CACHE_VERSION) 5 else 4
+        val tables = TripTables(db)
         val passages = mutableSetOf<TecStopPassage>()
         val today = now.atZone(tecZone).toLocalDate()
         var day = today.minusDays(1)
         while (day <= today.plusDays(7)) {
             val midnight = gtfsInstant(day, 0)
             db.rawQuery(
-                """SELECT t.headsign, s.data
-                    FROM routes r JOIN trips t ON t.route = r.id JOIN trip_stops s ON s.trip = t.number
+                """SELECT t.headsign, s.data, ${tables.start}
+                    FROM routes r JOIN trips t ON t.route = ${tables.route} JOIN ${tables.stops}
                     WHERE r.id = ? AND r.bus <> 0 AND
                         EXISTS (SELECT 1 FROM service_days d WHERE d.day = ? AND d.service = t.service)""",
                 arrayOf(line, day.toEpochDay().toString()),
@@ -325,7 +357,7 @@ internal class TecSchedule(context: Context) {
                 while (cursor.moveToNext()) {
                     checkCancelled()
                     val direction = cursor.getString(0)
-                    readGtfsChunk(cursor.getBlob(1), width) { fields ->
+                    tables.read(cursor.getBlob(1), cursor.getInt(2)) { fields ->
                         val seconds = fields[3].takeIf { it >= 0 } ?: fields[2]
                         if (fields[1] == stop && seconds >= 0) {
                             val time = midnight.plusSeconds(seconds.toLong())
@@ -349,7 +381,7 @@ internal class TecSchedule(context: Context) {
         val stops = readStops(db)
         val nearby = stops.filterValues { center.distanceKm(it.point) <= TEC_LIVE_RADIUS_KM * 2 }.keys
         if (nearby.isEmpty()) return@read emptyList()
-        val width = if (db.version >= JOURNEY_CACHE_VERSION) 5 else 4
+        val tables = TripTables(db)
         val shapes = mutableMapOf<String, List<TecPoint>>()
         buildList {
             var day = start.atZone(tecZone).toLocalDate().minusDays(1)
@@ -397,8 +429,8 @@ internal class TecSchedule(context: Context) {
                     if (legs.isNotEmpty()) add(TecScheduledVehicle(TecTripKey(id, day), route, legs))
                 }
                 db.rawQuery(
-                    """SELECT t.id, t.route, t.shape, s.data
-                        FROM $trips JOIN routes r ON r.id = t.route $stopJoin trip_stops s ON s.trip = t.number
+                    """SELECT t.id, r.id, t.shape, s.data, ${tables.start}
+                        FROM $trips JOIN routes r ON ${tables.route} = t.route $stopJoin ${tables.stops}
                         WHERE r.bus IN (?, ?) AND EXISTS (SELECT 1 FROM service_days d WHERE d.day = ? AND d.service = t.service)
                         $timeFilter
                         ORDER BY t.number, s.part""",
@@ -414,7 +446,7 @@ internal class TecSchedule(context: Context) {
                             route = cursor.getString(1)
                             shape = cursor.getString(2)
                         }
-                        readGtfsChunk(cursor.getBlob(3), width) { rows += CourseStop(it[0], it[1], it[2], it[3]) }
+                        tables.read(cursor.getBlob(3), cursor.getInt(4)) { rows += CourseStop(it[0], it[1], it[2], it[3]) }
                     }
                     finishTrip()
                 }
@@ -495,6 +527,7 @@ internal class TecSchedule(context: Context) {
             "AND ((b.first_departure <= ? AND b.last_arrival >= ?)$liveFilter)"
         } else ""
         val boundsJoin = if (filterByTime) "LEFT JOIN trip_time_bounds b ON b.trip = t.number" else ""
+        val tables = TripTables(db)
         val rows = mutableListOf<CourseStop>()
         var id = ""
         var line = ""
@@ -550,9 +583,9 @@ internal class TecSchedule(context: Context) {
             }
         }
         db.rawQuery(
-            """SELECT t.id, r.label, t.headsign, r.bus, s.data, t.shape, r.id
-                FROM trips t $boundsJoin JOIN routes r ON r.id = t.route
-                CROSS JOIN trip_stops s ON s.trip = t.number
+            """SELECT t.id, r.label, t.headsign, r.bus, s.data, t.shape, r.id, ${tables.start}
+                FROM trips t $boundsJoin JOIN routes r ON ${tables.route} = t.route
+                CROSS JOIN ${tables.stops}
                 WHERE EXISTS (SELECT 1 FROM service_days d WHERE d.day = ? AND d.service = t.service)
                 $timeFilter
                 ORDER BY t.number, s.part""",
@@ -571,7 +604,7 @@ internal class TecSchedule(context: Context) {
                     shape = cursor.getString(5)
                     routeId = cursor.getString(6)
                 }
-                readGtfsChunk(cursor.getBlob(4), 5) { rows += CourseStop(it[0], it[1], it[2], it[3], it[4]) }
+                tables.read(cursor.getBlob(4), cursor.getInt(7)) { rows += CourseStop(it[0], it[1], it[2], it[3], it[4]) }
             }
             finishTrip()
         }
@@ -724,6 +757,7 @@ internal class TecSchedule(context: Context) {
     ): BlockResult {
         val archive = File(directory, "schedule-block-update.zip")
         val snapshotFile = File(directory, "schedule-snapshot.xz")
+        val packFile = File(directory, "schedule-pack.xz")
         val staging = File(directory, "schedule-block-staging.db")
         return try {
             val startedOnMobile = downloadNetwork() != network
@@ -739,11 +773,11 @@ internal class TecSchedule(context: Context) {
                 return BlockResult.FALLBACK
             }
             val alreadyImported = hasCurrentCache && manifest.version == preferences.getString("blocks_version", null)
-            var snapshotUsed = false
             if (!alreadyImported) {
                 val started = System.nanoTime()
                 fun elapsed() = "%.1f s".format(java.util.Locale.ROOT, (System.nanoTime() - started) / 1e9)
-                val plan = updates.plan(manifest)
+                // After a failed import, decode every cached block again so a damaged one is downloaded anew.
+                val plan = updates.plan(manifest, verify = preferences.getBoolean(VERIFY_BLOCKS, false))
                 val chains = plan.steps.count { it is TecScheduleUpdates.Step.Chain }
                 Log.i("TecSchedule", "Plan ${manifest.published}: $chains correctifs, ${plan.steps.size - chains} blocs, " +
                     "${plan.bytes} octets (${elapsed()})")
@@ -751,14 +785,7 @@ internal class TecSchedule(context: Context) {
                     preferences.getString("blocks_mobile_version", null) == manifest.version
                 } ?: 0L
                 if (plan.steps.isNotEmpty()) {
-                    val missingBytes = plan.bytes
-                    val snapshot = manifest.snapshot?.takeIf { it.size < missingBytes }
-                    val onWifi = downloadNetwork() == network
-                    if (!allowLegacyBootstrap && onWifi && manifest.snapshot == null &&
-                        plan.steps.size == manifest.blocks.size && missingBytes + manifest.size >= LEGACY_BOOTSTRAP_BYTES
-                    ) return BlockResult.LEGACY_BOOTSTRAP
-
-                    var remaining = snapshot?.size?.toLong() ?: missingBytes
+                    var remaining = plan.bytes
                     var catalogueAllowance = manifest.size.toLong()
                     if (downloadNetwork() != network &&
                         !canDownloadScheduleOnMobile(mobileLimit(), mobileBytes + catalogueAllowance + remaining)
@@ -782,39 +809,35 @@ internal class TecSchedule(context: Context) {
 
                     directory.mkdirs()
                     preparationState.value = SchedulePreparation.DOWNLOADING
-                    val snapshotInstalled = if (snapshot == null) false else try {
-                        if (!reserveOnMobile(snapshot.size.toLong())) return BlockResult.WAIT_FOR_WIFI
-                        updates.transferred = progressStage(snapshot.size.toLong())
-                        updates.downloadSnapshot(base, network, snapshot, snapshotFile)
-                        Log.i("TecSchedule", "Instantané téléchargé (${elapsed()})")
-                        preparationState.value = SchedulePreparation.IMPORTING
-                        val installed = progressStage(snapshot.size.toLong(), to = SNAPSHOT_SHARE)
-                        CountingInputStream(snapshotFile.inputStream(), installed).buffered().use {
-                            updates.installSnapshot(it, manifest, plan.blocks)
+                    // Most of the catalogue missing (first install, long absence): one request for everything.
+                    val fullBytes = plan.steps.sumOf { if (it is TecScheduleUpdates.Step.Full) it.bytes else 0L }
+                    val pack = manifest.pack?.takeIf { fullBytes * 2 > it.size }
+                    var todo = plan
+                    if (pack != null) {
+                        remaining = pack.size.toLong()
+                        if (!reserveOnMobile(pack.size.toLong())) return BlockResult.WAIT_FOR_WIFI
+                        updates.transferred = progressStage(pack.size.toLong())
+                        try {
+                            updates.downloadPack(base, network, pack, packFile)
+                            updates.installPack(packFile, manifest, plan.blocks)
+                        } finally {
+                            packFile.delete()
                         }
-                        snapshotUsed = true
-                        true
-                    } catch (_: IOException) {
-                        false
-                    } finally {
-                        snapshotFile.delete()
-                    }
-                    if (!snapshotInstalled) {
-                        val todo = if (snapshot == null) plan else updates.plan(manifest)
+                        Log.i("TecSchedule", "Paquet installé (${elapsed()})")
+                        todo = updates.plan(manifest)
                         remaining = todo.bytes
-                        preparationState.value = SchedulePreparation.DOWNLOADING
-                        updates.transferred = progressStage(todo.bytes)
-                        for (step in todo.steps) {
-                            if (!reserveOnMobile(step.bytes)) return BlockResult.WAIT_FOR_WIFI
-                            remaining -= step.bytes
-                            if (!updates.fetch(base, network, step)) {
-                                // The patch chain could not be applied: fetch the whole block instead.
-                                val full = TecScheduleUpdates.Step.Full(step.block)
-                                remaining += full.bytes
-                                if (!reserveOnMobile(full.bytes)) return BlockResult.WAIT_FOR_WIFI
-                                remaining -= full.bytes
-                                updates.fetch(base, network, full)
-                            }
+                    }
+                    updates.transferred = progressStage(todo.bytes)
+                    for (step in todo.steps) {
+                        if (!reserveOnMobile(step.bytes)) return BlockResult.WAIT_FOR_WIFI
+                        remaining -= step.bytes
+                        if (!updates.fetch(base, network, step)) {
+                            // The patch chain could not be applied: fetch the whole block instead.
+                            val full = TecScheduleUpdates.Step.Full(step.block)
+                            remaining += full.bytes
+                            if (!reserveOnMobile(full.bytes)) return BlockResult.WAIT_FOR_WIFI
+                            remaining -= full.bytes
+                            updates.fetch(base, network, full)
                         }
                     }
                 }
@@ -822,14 +845,22 @@ internal class TecSchedule(context: Context) {
                 preparationState.value = SchedulePreparation.IMPORTING
                 directory.mkdirs()
                 SQLiteDatabase.deleteDatabase(staging)
-                val imported = progressStage(manifest.blocks.sumOf { it.raw.size.toLong() },
-                    from = if (snapshotUsed) SNAPSHOT_SHARE else 0f)
-                importSchedule({ name -> updates.openTable(manifest, name) }, staging, manifest.published, imported)
+                val imported = progressStage(manifest.blocks.sumOf { it.raw.size.toLong() })
+                try {
+                    importSchedule({ name -> updates.openTable(manifest, name) }, staging, manifest.published, imported)
+                } catch (error: Exception) {
+                    preferences.edit().putBoolean(VERIFY_BLOCKS, true).apply()
+                    throw error
+                }
                 Log.i("TecSchedule", "Horaires importés (${elapsed()})")
                 Files.move(staging.toPath(), database.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
                 updates.prune(manifest)
+                // Leftovers of an interrupted fallback to the official archive.
+                File(directory, "download.zip").delete()
+                SQLiteDatabase.deleteDatabase(File(directory, "schedule-staging.db"))
                 preferences.edit()
                     .putString("blocks_version", manifest.version)
+                    .remove(VERIFY_BLOCKS)
                     .remove("etag")
                     .remove("modified")
                     .remove("blocks_mobile_version")
@@ -846,6 +877,7 @@ internal class TecSchedule(context: Context) {
         } finally {
             archive.delete()
             snapshotFile.delete()
+            packFile.delete()
             SQLiteDatabase.deleteDatabase(staging)
             preparationState.value = SchedulePreparation.IDLE
             progressState.value = null
@@ -861,7 +893,7 @@ internal class TecSchedule(context: Context) {
         if (day < firstDay || day > lastDay) return@read TecLineDay(firstDay, lastDay, emptyList())
         val from = day.atStartOfDay(tecZone).toInstant()
         val until = day.plusDays(1).atStartOfDay(tecZone).toInstant()
-        val width = if (db.version >= JOURNEY_CACHE_VERSION) 5 else 4
+        val tables = TripTables(db)
         val endpoints = mutableListOf<LineCourseEndpoints>()
         var key: TecTripKey? = null
         var route = ""
@@ -885,10 +917,10 @@ internal class TecSchedule(context: Context) {
 
         val directionColumn = if (db.version >= TRIP_DIRECTION_VERSION) "t.direction_id" else "NULL"
         db.rawQuery(
-            """SELECT d.day, t.id, r.id, r.bus, t.headsign, s.data, $directionColumn
-                FROM routes r JOIN trips t ON t.route = r.id
+            """SELECT d.day, t.id, r.id, r.bus, t.headsign, s.data, $directionColumn, ${tables.start}
+                FROM routes r JOIN trips t ON t.route = ${tables.route}
                 JOIN service_days d ON d.service = t.service
-                JOIN trip_stops s ON s.trip = t.number
+                JOIN ${tables.stops}
                 WHERE r.id = ? AND r.bus <> 0 AND d.day BETWEEN ? AND ?
                 ORDER BY d.day, t.number, s.part""",
             arrayOf(routeId, day.minusDays(1).toEpochDay().toString(), day.plusDays(1).toEpochDay().toString()),
@@ -906,7 +938,7 @@ internal class TecSchedule(context: Context) {
                     first = null
                     last = null
                 }
-                readGtfsChunk(cursor.getBlob(5), width) { fields ->
+                tables.read(cursor.getBlob(5), cursor.getInt(7)) { fields ->
                     if (fields[2] >= 0 || fields[3] >= 0) {
                         if (fields[0] < (first?.sequence ?: Int.MAX_VALUE)) {
                             first = CourseStop(fields[0], fields[1], fields[2], fields[3])
@@ -934,20 +966,27 @@ internal class TecSchedule(context: Context) {
 
     fun trip(key: TecTripKey): TecTripSchedule? = read { db ->
         if (db.version < TRIP_CACHE_VERSION) return@read null
+        val tables = TripTables(db)
+        val pattern = if (tables.compact) "t.pattern" else "t.number"
+        var start = 0
+        var stopsKey = 0L
         val trip = db.rawQuery(
-            """SELECT t.number, r.label, t.headsign, t.shape, f.published, r.bus
-                FROM trips t JOIN routes r ON r.id = t.route CROSS JOIN feed f
+            """SELECT t.number, r.label, t.headsign, t.shape, f.published, r.bus, $pattern, ${tables.start}
+                FROM trips t JOIN routes r ON ${tables.route} = t.route CROSS JOIN feed f
                 WHERE t.id = ? AND EXISTS (SELECT 1 FROM service_days d WHERE d.day = ? AND d.service = t.service)""",
             arrayOf(key.id, key.day.toEpochDay().toString()),
         ).use { cursor ->
             if (!cursor.moveToFirst()) return@read null
+            stopsKey = cursor.getLong(6)
+            start = cursor.getInt(7)
             Course(cursor.getLong(0), cursor.getString(1), cursor.getString(2), cursor.getString(3),
                 LocalDate.ofEpochDay(cursor.getLong(4)), TecMode.fromCache(cursor.getLong(5)))
         }
         val schedule = mutableListOf<CourseStop>()
-        db.rawQuery("SELECT data FROM trip_stops WHERE trip = ?", arrayOf(trip.number.toString())).use { cursor ->
-            val width = if (db.version >= JOURNEY_CACHE_VERSION) 5 else 4
-            while (cursor.moveToNext()) readGtfsChunk(cursor.getBlob(0), width) { fields ->
+        val stopsQuery = if (tables.compact) "SELECT data FROM patterns WHERE id = ? ORDER BY part"
+            else "SELECT data FROM trip_stops WHERE trip = ? ORDER BY part"
+        db.rawQuery(stopsQuery, arrayOf(stopsKey.toString())).use { cursor ->
+            while (cursor.moveToNext()) tables.read(cursor.getBlob(0), start) { fields ->
                 schedule += CourseStop(fields[0], fields[1], fields[2], fields[3])
             }
         }
@@ -1003,6 +1042,10 @@ private fun importSchedule(archive: File, target: File, published: LocalDate, pr
 /**
  * Builds the schedule database from GTFS tables. [open] returns a table's CSV stream, or null when it is absent.
  * Rows are read as bytes (see [GtfsCsvReader]): stop_times and shapes hold millions of rows.
+ *
+ * Storage (version [COMPACT_VERSION]): trips sharing the same stops, time offsets and access rules share one
+ * pattern, and keep their own start time; services, routes and shapes are referred to by number; shapes are
+ * simplified to [SHAPE_TOLERANCE_METRES].
  */
 internal fun importSchedule(
     open: (String) -> InputStream?, target: File, published: LocalDate, progress: (Long) -> Unit = {},
@@ -1015,20 +1058,21 @@ internal fun importSchedule(
         db.beginTransaction()
         try {
             db.execSQL("CREATE TABLE feed (published INTEGER, first_day INTEGER, last_day INTEGER)")
-            db.execSQL("CREATE TABLE routes (id TEXT PRIMARY KEY, label TEXT, bus INTEGER) WITHOUT ROWID")
+            db.execSQL("CREATE TABLE routes (id TEXT PRIMARY KEY, label TEXT, bus INTEGER, number INTEGER UNIQUE) WITHOUT ROWID")
             db.execSQL("CREATE TABLE stops (number INTEGER PRIMARY KEY, id TEXT UNIQUE, name TEXT, lat REAL, lon REAL)")
             db.execSQL(
-                """CREATE TABLE trips (number INTEGER PRIMARY KEY, route TEXT, service TEXT,
-                    headsign TEXT, id TEXT UNIQUE, shape TEXT, direction_id INTEGER CHECK(direction_id IN (0, 1)))"""
+                """CREATE TABLE trips (number INTEGER PRIMARY KEY, route INTEGER, service INTEGER,
+                    headsign TEXT, id TEXT UNIQUE, shape INTEGER, direction_id INTEGER CHECK(direction_id IN (0, 1)),
+                    pattern INTEGER, start INTEGER)"""
             )
-            db.execSQL("CREATE TABLE trip_stops (trip INTEGER, part INTEGER, data BLOB, PRIMARY KEY (trip, part)) WITHOUT ROWID")
+            db.execSQL("CREATE TABLE patterns (id INTEGER, part INTEGER, data BLOB, PRIMARY KEY (id, part)) WITHOUT ROWID")
             db.execSQL(
                 """CREATE TABLE trip_time_bounds (
                     trip INTEGER PRIMARY KEY, first_departure INTEGER, last_arrival INTEGER)"""
             )
-            db.execSQL("CREATE TABLE shapes (id TEXT, part INTEGER, data BLOB, PRIMARY KEY (id, part)) WITHOUT ROWID")
+            db.execSQL("CREATE TABLE shapes (id INTEGER, part INTEGER, data BLOB, PRIMARY KEY (id, part)) WITHOUT ROWID")
             db.execSQL(
-                """CREATE TABLE service_days (day INTEGER, service TEXT,
+                """CREATE TABLE service_days (day INTEGER, service INTEGER,
                     PRIMARY KEY (day, service)) WITHOUT ROWID"""
             )
             val days = serviceDays(::table)
@@ -1036,9 +1080,12 @@ internal fun importSchedule(
             val first = dates.minOrNull() ?: throw IOException("Calendrier TEC vide")
             val last = dates.maxOrNull() ?: throw IOException("Calendrier TEC vide")
             db.execSQL("INSERT INTO feed VALUES (?, ?, ?)", arrayOf(published.toEpochDay(), first.toEpochDay(), last.toEpochDay()))
+            val services = mutableMapOf<String, Long>()
             db.compileStatement("INSERT INTO service_days VALUES (?, ?)").use { insert ->
                 days.forEach { (service, datesForService) ->
-                    insert.bindString(2, service)
+                    val number = services.size + 1L
+                    services[service] = number
+                    insert.bindLong(2, number)
                     datesForService.forEach { date ->
                         insert.bindLong(1, date.toEpochDay())
                         insert.execute()
@@ -1046,7 +1093,8 @@ internal fun importSchedule(
                 }
             }
             val supportedRoutes = mutableMapOf<String, String>()
-            db.compileStatement("INSERT INTO routes VALUES (?, ?, ?)").use { insert ->
+            val routeNumbers = mutableMapOf<String, Long>()
+            db.compileStatement("INSERT INTO routes VALUES (?, ?, ?, ?)").use { insert ->
                 table("routes.txt") { csv ->
                     val id = csv.column("route_id")
                     val short = csv.column("route_short_name")
@@ -1055,13 +1103,17 @@ internal fun importSchedule(
                     while (csv.next()) {
                         val row = csv.line
                         val routeId = row.string(id)
+                        if (routeId in routeNumbers) continue
                         val longName = row.string(long)
                         val label = row.string(short).ifBlank { longName }
                         val mode = TecMode.fromGtfs(row.string(type).toIntOrNull())
                         if (mode != TecMode.OTHER) supportedRoutes[routeId] = longName
+                        val number = routeNumbers.size + 1L
+                        routeNumbers[routeId] = number
                         insert.bindString(1, routeId)
                         insert.bindString(2, label)
                         insert.bindLong(3, mode.cacheCode)
+                        insert.bindLong(4, number)
                         insert.execute()
                     }
                 }
@@ -1093,8 +1145,9 @@ internal fun importSchedule(
                 }
             }
             val trips = ByteKeyIndex()
-            val shapes = mutableSetOf<String>()
-            db.compileStatement("INSERT INTO trips VALUES (?, ?, ?, ?, ?, ?, ?)").use { insert ->
+            // Shape numbers start at 1; 0 means "no shape".
+            val shapeNumbers = mutableMapOf<String, Int>()
+            db.compileStatement("INSERT INTO trips VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0)").use { insert ->
                 table("trips.txt") { csv ->
                     val routeColumn = csv.column("route_id")
                     val serviceColumn = csv.column("service_id")
@@ -1112,13 +1165,12 @@ internal fun importSchedule(
                         val id = row.string(idColumn)
                         val shape = row.string(shapeColumn)
                         trips[id.toByteArray(Charsets.UTF_8)] = number
-                        if (shape.isNotBlank()) shapes += shape
                         insert.bindLong(1, number)
-                        insert.bindString(2, route)
-                        insert.bindString(3, service)
+                        insert.bindLong(2, routeNumbers.getValue(route))
+                        insert.bindLong(3, services.getValue(service))
                         insert.bindString(4, row.string(headsignColumn).ifBlank { longName })
                         insert.bindString(5, id)
-                        insert.bindString(6, shape)
+                        insert.bindLong(6, if (shape.isBlank()) 0L else shapeNumbers.getOrPut(shape) { shapeNumbers.size + 1 }.toLong())
                         when (row.string(directionColumn).trim()) {
                             "0" -> insert.bindLong(7, 0)
                             "1" -> insert.bindLong(7, 1)
@@ -1132,12 +1184,12 @@ internal fun importSchedule(
             // Trip numbers are dense (1..size): plain arrays instead of a map of boxed bounds.
             val firstDeparture = IntArray(trips.size + 1) { Int.MAX_VALUE }
             val lastArrival = IntArray(trips.size + 1) { Int.MIN_VALUE }
-            db.compileStatement("INSERT INTO trip_stops VALUES (?, ?, ?)").use { insertChunk ->
-                val chunks = GtfsChunks<Long>(5) { trip, part, bytes ->
-                    insertChunk.bindLong(1, trip)
-                    insertChunk.bindLong(2, part.toLong())
-                    insertChunk.bindBlob(3, bytes)
-                    insertChunk.execute()
+            db.compileStatement("INSERT INTO patterns VALUES (?, ?, ?)").use { insertPattern ->
+                val patterns = TripPatterns(trips.size) { id, part, bytes ->
+                    insertPattern.bindLong(1, id.toLong())
+                    insertPattern.bindLong(2, part.toLong())
+                    insertPattern.bindBlob(3, bytes)
+                    insertPattern.execute()
                 }
                 table("stop_times.txt") { csv ->
                     val tripColumn = csv.column("trip_id")
@@ -1173,11 +1225,64 @@ internal fun importSchedule(
                         }
                         val access = (if (row.isFlagSet(pickupColumn)) NO_PICKUP else 0) or
                             (if (row.isFlagSet(dropOffColumn)) NO_DROP_OFF else 0)
-                        chunks.add(trip, sequence, stop.toInt(), arrival ?: -1, departure ?: -1, access)
+                        patterns.add(trip.toInt(), sequence, stop.toInt(), arrival ?: -1, departure ?: -1, access)
                         stopTimeCount++
                     }
                 }
-                chunks.flush()
+                patterns.finish()
+                if (patterns.interleaved) {
+                    // Rows of some trip were not consecutive (official archive): sort them through SQLite.
+                    db.execSQL("DELETE FROM patterns")
+                    db.execSQL(
+                        "CREATE TEMP TABLE stop_rows (trip INTEGER, sequence INTEGER, stop INTEGER, arrival INTEGER, " +
+                            "departure INTEGER, access INTEGER)"
+                    )
+                    db.compileStatement("INSERT INTO stop_rows VALUES (?, ?, ?, ?, ?, ?)").use { insert ->
+                        table("stop_times.txt") { csv ->
+                            val tripColumn = csv.column("trip_id")
+                            val stopColumn = csv.column("stop_id")
+                            val sequenceColumn = csv.column("stop_sequence")
+                            val arrivalColumn = csv.column("arrival_time")
+                            val departureColumn = csv.column("departure_time")
+                            val pickupColumn = csv.column("pickup_type")
+                            val dropOffColumn = csv.column("drop_off_type")
+                            while (csv.next()) {
+                                val row = csv.line
+                                val trip = row.lookup(tripColumn, trips).takeIf { it > 0 } ?: continue
+                                val stop = row.lookup(stopColumn, stops).takeIf { it > 0 } ?: continue
+                                val sequence = row.int(sequenceColumn) ?: continue
+                                val access = (if (row.isFlagSet(pickupColumn)) NO_PICKUP else 0) or
+                                    (if (row.isFlagSet(dropOffColumn)) NO_DROP_OFF else 0)
+                                insert.bindLong(1, trip)
+                                insert.bindLong(2, sequence.toLong())
+                                insert.bindLong(3, stop)
+                                insert.bindLong(4, (row.seconds(arrivalColumn) ?: -1).toLong())
+                                insert.bindLong(5, (row.seconds(departureColumn) ?: -1).toLong())
+                                insert.bindLong(6, access.toLong())
+                                insert.execute()
+                            }
+                        }
+                    }
+                    patterns.reset()
+                    db.rawQuery("SELECT * FROM stop_rows ORDER BY trip, sequence", null).use { cursor ->
+                        while (cursor.moveToNext()) {
+                            patterns.add(cursor.getInt(0), cursor.getInt(1), cursor.getInt(2), cursor.getInt(3),
+                                cursor.getInt(4), cursor.getInt(5))
+                        }
+                    }
+                    patterns.finish()
+                    db.execSQL("DROP TABLE stop_rows")
+                }
+                db.compileStatement("UPDATE trips SET pattern = ?, start = ? WHERE number = ?").use { update ->
+                    for (trip in 1..trips.size) {
+                        val pattern = patterns.patternOf[trip]
+                        if (pattern == 0) continue
+                        update.bindLong(1, pattern.toLong())
+                        update.bindLong(2, patterns.startOf[trip].toLong())
+                        update.bindLong(3, trip.toLong())
+                        update.execute()
+                    }
+                }
             }
             db.compileStatement("INSERT INTO trip_time_bounds VALUES (?, ?, ?)").use { insert ->
                 for (trip in 1 until firstDeparture.size) {
@@ -1189,11 +1294,19 @@ internal fun importSchedule(
                 }
             }
             db.compileStatement("INSERT INTO shapes VALUES (?, ?, ?)").use { insert ->
-                val chunks = GtfsChunks<String>(3) { id, part, bytes ->
-                    insert.bindString(1, id)
+                val chunks = GtfsChunks<Int>(3) { id, part, bytes ->
+                    insert.bindLong(1, id.toLong())
                     insert.bindLong(2, part.toLong())
                     insert.bindBlob(3, bytes)
                     insert.execute()
+                }
+                val points = ShapePoints()
+                var shape = 0
+                fun finishShape() {
+                    if (shape != 0) points.simplified(SHAPE_TOLERANCE_METRES) { sequence, latitude, longitude ->
+                        chunks.add(shape, sequence, latitude, longitude)
+                    }
+                    points.clear()
                 }
                 table("shapes.txt", optional = true) { csv ->
                     val idColumn = csv.column("shape_id")
@@ -1202,23 +1315,24 @@ internal fun importSchedule(
                     val lonColumn = csv.column("shape_pt_lon")
                     var lastId = ByteArray(64)
                     var lastLength = -1
-                    var shape: String? = null
                     while (csv.next()) {
                         val row = csv.line
                         if (lastLength < 0 || !row.sameBytes(idColumn, lastId, lastLength)) {
+                            finishShape()
                             val (bytes, length) = row.copyBytes(idColumn, lastId)
                             lastId = bytes
                             lastLength = length
-                            shape = row.string(idColumn).takeIf { it in shapes }
+                            shape = shapeNumbers[row.string(idColumn)] ?: 0
                         }
-                        val id = shape ?: continue
+                        if (shape == 0) continue
                         val sequence = row.int(sequenceColumn) ?: continue
                         val latitude = row.microDegrees(latColumn) ?: continue
                         val longitude = row.microDegrees(lonColumn) ?: continue
                         if (latitude !in -90_000_000..90_000_000 || longitude !in -180_000_000..180_000_000) continue
-                        chunks.add(id, sequence, latitude, longitude)
+                        points.add(sequence, latitude, longitude)
                     }
                 }
+                finishShape()
                 chunks.flush()
             }
             if (stopTimeCount == 0) throw IOException("Aucun départ TEC trouvé")

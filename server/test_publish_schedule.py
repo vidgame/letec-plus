@@ -144,6 +144,24 @@ class SchedulePublisherTest(unittest.TestCase):
                 self.assertEqual(block["expanded"], {"sha256": entry["sha256"], "size": entry["size"]})
                 self.assertEqual(hashlib.sha256(raw).hexdigest(), entry["sha256"])
 
+    def test_pack_is_every_block_back_to_back(self):
+        self.publish()
+        manifest = self.v2()
+        pack = manifest["pack"]
+        data = (self.root / "schedule" / "v2" / "packs" / f"{pack['sha256']}.xz").read_bytes()
+        self.assertEqual(pack["size"], len(data))
+        self.assertEqual(pack["sha256"], hashlib.sha256(data).hexdigest())
+        offset, seen = 0, set()
+        for table in manifest["files"]:
+            for block in table["blocks"]:
+                if block["sha256"] in seen:
+                    continue
+                seen.add(block["sha256"])
+                piece = data[offset:offset + block["xz"]]
+                offset += block["xz"]
+                self.assertEqual(block["sha256"], hashlib.sha256(schedule_v2.unxz(piece)).hexdigest())
+        self.assertEqual(len(data), offset)
+
     def test_patches_chain_across_publications_and_expire(self):
         stops = self.tables["stops.txt"]
         stops.extend(f"S{index},Arrêt {index}" for index in range(400))

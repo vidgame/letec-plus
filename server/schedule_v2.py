@@ -149,6 +149,35 @@ def write_block(directory: Path, raw: bytes) -> int:
     return len(data)
 
 
+def write_pack(root: Path, tables) -> dict:
+    """All block files back to back (tables in order, each block once), so a full download is one request.
+
+    The app splits it with the blocks' xz sizes and keeps each block file as is.
+    """
+    packs = root / "packs"
+    packs.mkdir(parents=True, exist_ok=True)
+    seen = set()
+    digest = hashlib.sha256()
+    size = 0
+    temporary = packs / ".pack.tmp"
+    with temporary.open("wb") as output:
+        for _, blocks in tables:
+            for _, block, _, _ in blocks:
+                if block in seen:
+                    continue
+                seen.add(block)
+                data = (root / "blocks" / f"{block}.xz").read_bytes()
+                output.write(data)
+                digest.update(data)
+                size += len(data)
+    name = digest.hexdigest()
+    for old in packs.glob("*.xz"):
+        if old.stem != name:
+            old.unlink()
+    temporary.replace(packs / f"{name}.xz")
+    return {"sha256": name, "size": size}
+
+
 def publish_v2(root: Path, published: date, tables, snapshot: dict, previous: PreviousPublication, write_atomic):
     """tables: [(name, [(bucket_key, raw_hash, raw_size, xz_size)])]. Blocks are already in root/blocks."""
     patches_dir = root / "patches"
@@ -194,6 +223,7 @@ def publish_v2(root: Path, published: date, tables, snapshot: dict, previous: Pr
         "files": [{"name": name, "blocks": [{"sha256": d, "size": s, "xz": x} for _, d, s, x in blocks]}
                   for name, blocks in tables],
         "snapshot": snapshot,
+        "pack": write_pack(root, tables),
         "patches": patches,
     }
     encoded = json.dumps(manifest, separators=(",", ":")).encode("utf-8")
