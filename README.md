@@ -1,64 +1,66 @@
 # LETEC+
 
-Application Android pour le réseau TEC en Wallonie : carte, horaires hors ligne, véhicules en direct, calcul d’itinéraire et suivi de trajet.
+Android app for the TEC public transport network in Wallonia, Belgium: map, offline timetables, live vehicles, journey planning and step-by-step journey tracking.
 
-## Fonctionnalités
+The app itself is in French.
 
-- Carte MapLibre (OpenStreetMap / OpenFreeMap), position GPS et arrêts proches
-- Horaires des bus et du métro de Charleroi, disponibles hors ligne
-- Positions et retards en direct (GTFS-RT), perturbations
-- Itinéraires avec alternatives, suivi étape par étape et alerte avant la descente
-- Favoris (arrêts, lignes, trajets) et rappels de départ
-- Mise à jour des horaires en arrière-plan, en Wi-Fi par défaut. Les données mobiles s’activent dans **Paramètres → Données et horaires**, avec une taille maximale. Si les horaires ont plus de 7 jours de retard, l’app propose de les mettre à jour.
+## Features
 
-## Compiler
+- MapLibre map (OpenStreetMap / OpenFreeMap), GPS position and nearby stops
+- Bus and Charleroi metro timetables, available offline
+- Live positions and delays (GTFS-RT), service disruptions
+- Journey planning with alternatives, step-by-step tracking and an alert before your stop
+- Favourites (stops, lines, journeys) and departure reminders
+- Background timetable updates, on Wi-Fi by default. Mobile data can be enabled in **Paramètres → Données et horaires** (Settings → Data and timetables), with a size limit. When the installed timetables are more than 7 days behind, the app offers to update them.
 
-JDK 17 ou 21, SDK Android 35, Android 8.0 (API 26) minimum.
+## Build
+
+JDK 17 or 21, Android SDK 35, Android 8.0 (API 26) minimum.
 
 ```sh
 ./gradlew testDebugUnitTest assembleDebug
 ./gradlew installDebug
 ```
 
-## Appels réseau
+## Network calls
 
-| Usage | Adresse | Réglage |
+| Purpose | Address | Setting |
 | --- | --- | --- |
-| Temps réel (positions, retards, perturbations) | Relais Letec+ : `<relais>/v1/tec/vehicle-position`, `/trip-update`, `/alert` | `LETEC_API_BASE_URL` |
-| Horaires (catalogue et blocs GTFS) | `https://vidgame.github.io/letec-horaires/schedule/v1` | `tecScheduleUpdateUrl` dans `tec/TecHttp.kt` |
-| Horaires, premier import de secours | Archive GTFS officielle Belgian Mobility | `TEC_STATIC_URL` dans `tec/TecHttp.kt` |
-| Fond de carte | `tiles.openfreemap.org` | `MainActivity.kt` |
-| Recherche d’adresses | `photon.komoot.io` | `tec/TecPlaceSearch.kt` |
+| Live data (positions, delays, disruptions) | Letec+ relay: `<relay>/v1/tec/vehicle-position`, `/trip-update`, `/alert` | `LETEC_API_BASE_URL` |
+| Timetables (catalogue and GTFS blocks) | `https://vidgame.github.io/letec-horaires/schedule/v2` | `tecScheduleUpdateUrl` in `tec/TecHttp.kt` |
+| Timetables, fallback for the first import | Official Belgian Mobility GTFS archive | `TEC_STATIC_URL` in `tec/TecHttp.kt` |
+| Base map | `tiles.openfreemap.org` | `MainActivity.kt` |
+| Address search | `photon.komoot.io` | `tec/TecPlaceSearch.kt` |
 
-Les appels TEC n’envoient ni la position GPS ni le centre de la carte.
+TEC requests never send the GPS position or the map centre.
 
-### Utiliser son propre relais
+### Using your own relay
 
-Par défaut, l’app appelle le relais défini dans `gradle.properties` (`LETEC_API_BASE_URL=https://letec-relay.zanoni-louis.workers.dev`). Ce relais garde la clé Belgian Mobility côté serveur et partage un cache entre les utilisateurs. Pour utiliser un autre serveur :
+By default, the app calls the relay set in `gradle.properties` (`LETEC_API_BASE_URL=https://letec-relay.zanoni-louis.workers.dev`). The relay keeps the Belgian Mobility key on the server and shares one cache between all users. To use another server:
 
-1. Déployer le relais de `server/` (Cloudflare Worker, Python ou Docker), voir [api.md](api.md).
-2. Compiler avec son adresse en HTTPS. Les sources sont lues dans cet ordre de priorité :
-   - `./gradlew assembleDebug -PLETEC_API_BASE_URL=https://mon-relais.example`
-   - variable d’environnement `LETEC_API_BASE_URL` (et variable de dépôt du même nom pour GitHub Actions)
-   - valeur de `gradle.properties`
-3. Pour se passer de relais, compiler avec `-PLETEC_API_BASE_URL=` : l’app appelle alors directement les flux publics de Belgian Mobility, limités à 80 appels par installation sur 24 h.
+1. Deploy the relay from `server/` (Cloudflare Worker, Python or Docker), see [api.md](api.md).
+2. Build with its HTTPS address. Sources are read in this order of priority:
+   - `./gradlew assembleDebug -PLETEC_API_BASE_URL=https://my-relay.example`
+   - the `LETEC_API_BASE_URL` environment variable (and the repository variable of the same name for GitHub Actions)
+   - the value in `gradle.properties`
+3. To run without a relay, build with `-PLETEC_API_BASE_URL=`: the app then calls the public Belgian Mobility feeds directly, limited to 80 calls per installation over 24 hours.
 
-Pour publier ses propres horaires, voir la section GitHub Pages d’[api.md](api.md), puis modifier `tecScheduleUpdateUrl`.
+To publish your own timetables, see the GitHub Pages section of [api.md](api.md), then change `tecScheduleUpdateUrl`.
 
-## Mises à jour de l’application
+## App updates
 
-LETEC+ se met à jour depuis les [releases GitHub](https://github.com/vidgame/letec-plus/releases). L’app lit `update.json` de la dernière release, télécharge l’APK et vérifie sa taille, son empreinte SHA-256, son nom de paquet, sa version et son certificat (identique à celui de l’app installée) avant de l’installer. La recherche se fait au lancement, chaque jour sur Wi-Fi en arrière-plan, et depuis **Paramètres → Application**.
+LETEC+ updates itself from [GitHub releases](https://github.com/vidgame/letec-plus/releases). The app reads `update.json` from the latest release, downloads the APK and checks its size, SHA-256 hash, package name, version and certificate (which must match the installed app) before installing it. It checks for updates at launch, daily in the background on Wi-Fi, and from **Paramètres → Application** (Settings → App).
 
-Pour publier une version, double-cliquer sur **`Publier-LETEC.cmd`** : glisser une APK de release (ou cliquer sur « Compiler depuis le projet », qui augmente la version tout seul), écrire les notes de version, puis « Signer et publier ». L’outil lit la dernière version publiée sur GitHub et refuse toute version inférieure ou égale. Il vérifie l’APK (paquet, pas de version de debug), la signe avec la clé de release, génère `update.json`, crée la release en brouillon, envoie les fichiers avec une barre de progression, la rend publique, vérifie ce que voient les apps, puis supprime les anciennes releases. Il fonctionne aussi en console : `tools\LetecPublisher.ps1 -Build -Notes "…" -Publish`.
+To publish a version, double-click **`Publier-LETEC.cmd`**: drop a release APK (or click « Compiler depuis le projet », which builds from the project and raises the version automatically), write the release notes, then click « Signer et publier » (sign and publish). The tool reads the latest version published on GitHub and refuses any version that is lower or equal. It checks the APK (package, not a debug build), signs it with the release key, generates `update.json`, creates a draft release, uploads the files with a progress bar, publishes the release, checks what the apps see, then deletes older releases. It also runs from the console: `tools\LetecPublisher.ps1 -Build -Notes "…" -Publish`.
 
-La clé de signature reste sur le PC de publication (`%USERPROFILE%\.letec`) : la sauvegarder, sans elle les apps installées ne peuvent plus être mises à jour.
+The signing key stays on the publishing PC (`%USERPROFILE%\.letec`). Back it up: without it, installed apps can no longer be updated.
 
-## Structure
+## Project layout
 
-- `app/` : application Android (Kotlin)
-- `app/src/main/java/be/letecplus/tec/` : données TEC, GTFS en SQLite, temps réel, calcul de trajet
-- `server/` : relais temps réel (Python ou Cloudflare Worker) et publication des horaires sur GitHub Pages
+- `app/`: Android app (Kotlin)
+- `app/src/main/java/be/letecplus/tec/`: TEC data, GTFS in SQLite, live data, journey planning
+- `server/`: live data relay (Python or Cloudflare Worker) and timetable publication on GitHub Pages
 
-## Données
+## Data
 
-Horaires et positions : [LETEC – Open Data via Belgian Mobility](https://data.belgianmobility.io/fr/data.html?agency=tec) ([conditions](https://data.belgianmobility.io/en/terms.html)). Fond de carte : [OpenFreeMap](https://openfreemap.org/), © [contributeurs OpenStreetMap](https://www.openstreetmap.org/copyright). La recherche d’adresses utilise [Photon](https://github.com/komoot/photon).
+Timetables and positions: [LETEC – Open Data via Belgian Mobility](https://data.belgianmobility.io/fr/data.html?agency=tec) ([terms](https://data.belgianmobility.io/en/terms.html)). Base map: [OpenFreeMap](https://openfreemap.org/), © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Address search uses [Photon](https://github.com/komoot/photon).
