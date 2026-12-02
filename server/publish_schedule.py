@@ -6,14 +6,12 @@ import csv
 from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
 from functools import lru_cache
-import gzip
 import hashlib
 from io import BufferedWriter, BytesIO
 from itertools import groupby
 import json
 import lzma
 from pathlib import Path
-import shutil
 import sqlite3
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
@@ -28,7 +26,6 @@ MAX_ARCHIVE = 256 * 1024**2
 MAX_BLOCK = 32 * 1024**2
 MAX_TABLES = 2 * 1024**3
 MAX_LINE = 1024**2
-MAX_MANIFEST = 512 * 1024
 
 # Keep all rows of a trip or shape together. A stable bucket assignment
 # avoids replacing subsequent blocks when a trip is added or removed.
@@ -52,32 +49,16 @@ CALENDARS = {"calendar.txt", "calendar_dates.txt"}
 write_atomic = schedule_v2.write_atomic
 
 
-def store_block(directory: Path, rows, snapshot, v2_directory: Path):
-    buffer = BytesIO()
+def store_block(rows, snapshot, directory: Path):
+    """Writes one xz block and returns (sha256 of its rows, size of its rows, xz size)."""
     raw = BytesIO()
-    expanded = hashlib.sha256()
-    expanded_size = 0
-    with gzip.GzipFile(fileobj=buffer, mode="wb", compresslevel=6, mtime=0) as compressed:
-        for row in rows:
-            compressed.write(row)
-            raw.write(row)
-            snapshot.write(row)
-            expanded.update(row)
-            expanded_size += len(row)
-            if buffer.tell() > MAX_BLOCK:
-                raise ValueError("Bloc d’horaires trop volumineux")
-    data = buffer.getvalue()
-    if len(data) > MAX_BLOCK:
-        raise ValueError("Bloc d’horaires trop volumineux")
-    digest = hashlib.sha256(data).hexdigest()
-    path = directory / f"{digest}.gz"
-    if not path.is_file() or path.read_bytes() != data:
-        write_atomic(path, data)
-    xz_size = schedule_v2.write_block(v2_directory, raw.getvalue())
-    return {
-        "sha256": digest, "size": len(data),
-        "expanded": {"sha256": expanded.hexdigest(), "size": expanded_size},
-    }, xz_size
+    for row in rows:
+        raw.write(row)
+        snapshot.write(row)
+        if raw.tell() > MAX_BLOCK:
+            raise ValueError("Bloc d’horaires trop volumineux")
+    data = raw.getvalue()
+    return hashlib.sha256(data).hexdigest(), len(data), schedule_v2.write_block(directory, data)
 
 
 def iter_lines(stream):
@@ -149,8 +130,7 @@ def sorted_rows(lines, key_index, order_index, bucket_for):
         yield bucket_for(owner), owner, order, line
 
 
-def publish_table(archive: ZipFile, name: str, db: sqlite3.Connection, directory: Path, snapshot, v2_directory: Path,
-                  services=None):
+def publish_table(archive: ZipFile, name: str, db: sqlite3.Connection, directory: Path, snapshot, services=None):
     owner, order, buckets = TABLES[name]
     if services and name in SERVICE_TRIPS_PER_BLOCK:
         bucket_for = service_buckets(services, SERVICE_TRIPS_PER_BLOCK[name])
@@ -173,29 +153,25 @@ def publish_table(archive: ZipFile, name: str, db: sqlite3.Connection, directory
             )
             if inserted.rowcount == 0 and name in REQUIRED:
                 raise ValueError(f"Table GTFS vide : {name}")
-    stored = [("header", store_block(directory, (header,), snapshot, v2_directory))]
+    blocks = [("header", *store_block((header,), snapshot, directory))]
     rows = db.execute("SELECT bucket, line FROM rows ORDER BY bucket, owner, sequence, line")
     for bucket, group in groupby(rows, key=lambda row: row[0]):
-        stored.append((str(bucket), store_block(directory, (line for _, line in group), snapshot, v2_directory)))
-    v2_blocks = [(key, entry["expanded"]["sha256"], entry["expanded"]["size"], xz_size)
-                 for key, (entry, xz_size) in stored]
-    return {"name": name, "blocks": [entry for _, (entry, _) in stored]}, v2_blocks
+        blocks.append((str(bucket), *store_block((line for _, line in group), snapshot, directory)))
+    return name, blocks
 
 
 def publish(archive_path: Path, output: Path, published: date, previous=None):
-    """Writes catalogue v1 (gzip blocks, for older apps) and v2 (xz blocks and patches).
+    """Writes catalogue v2 (xz blocks, patches, pack and snapshot) under output/schedule/v2.
 
     previous loads files of the last publication (relative paths); by default it reads them from output.
     """
     output.mkdir(parents=True, exist_ok=True)
     before = schedule_v2.PreviousPublication(previous or schedule_v2.directory_loader(output))
     with TemporaryDirectory(dir=output, prefix=".letec-schedule-") as work:
-        return _publish(archive_path, output / "schedule", published, Path(work) / "schedule.xz", before)
+        return _publish(archive_path, output / "schedule" / "v2", published, Path(work) / "schedule.xz", before)
 
 
-def _publish(archive_path: Path, schedule: Path, published: date, snapshot_path: Path, before):
-    root = schedule / "v1"
-    v2_root = schedule / "v2"
+def _publish(archive_path: Path, root: Path, published: date, snapshot_path: Path, before):
     with ZipFile(archive_path) as archive, TemporaryDirectory(prefix="letec-schedule-sort-") as scratch:
         names = archive.namelist()
         entries = [name for name in TABLES if name in names]
@@ -213,35 +189,20 @@ def _publish(archive_path: Path, schedule: Path, published: date, snapshot_path:
             # Preset 6 keeps an 8 MiB dictionary: older apps decode with a 16 MiB memory limit.
             with BufferedWriter(lzma.open(snapshot_path, "wb", preset=6), buffer_size=1024**2) as snapshot:
                 services = trip_services(archive)
-                published_tables = [
-                    publish_table(archive, name, db, root / "blocks", snapshot, v2_root / "blocks", services)
-                    for name in entries
-                ]
-    files = [table for table, _ in published_tables]
-    v2_tables = [(table["name"], v2_blocks) for table, v2_blocks in published_tables]
-    blocks = [block for table in files for block in table["blocks"]]
-    total = sum(block["size"] for block in blocks)
-    expanded = sum(block["expanded"]["size"] for block in blocks)
+                tables = [publish_table(archive, name, db, root / "blocks", snapshot, services) for name in entries]
+    blocks = [block for _, table in tables for block in table]
+    total = sum(xz_size for _, _, _, xz_size in blocks)
+    expanded = sum(size for _, _, size, _ in blocks)
     snapshot_size = snapshot_path.stat().st_size
+    if max(total, snapshot_size) > MAX_ARCHIVE or expanded > MAX_TABLES:
+        raise ValueError("Publication GTFS trop volumineuse")
     with snapshot_path.open("rb") as source:
         snapshot_hash = hashlib.file_digest(source, "sha256").hexdigest()
-    manifest = {
-        "version": 1, "published": published.isoformat(), "files": files,
-        "snapshot": {"sha256": snapshot_hash, "size": snapshot_size},
-    }
-    encoded = json.dumps(manifest, separators=(",", ":")).encode("utf-8")
-    if len(encoded) > MAX_MANIFEST or max(total, snapshot_size) > MAX_ARCHIVE or expanded > MAX_TABLES:
-        raise ValueError("Publication GTFS trop volumineuse")
     snapshots = root / "snapshots"
     snapshots.mkdir(parents=True, exist_ok=True)
-    v2_snapshots = v2_root / "snapshots"
-    v2_snapshots.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(snapshot_path, v2_snapshots / f"{snapshot_hash}.xz")
     snapshot_path.replace(snapshots / f"{snapshot_hash}.xz")
-    schedule_v2.publish_v2(v2_root, published, v2_tables, {"sha256": snapshot_hash, "size": snapshot_size}, before,
-                           write_atomic)
-    write_atomic(root / "manifest.json", encoded)
-    return manifest
+    return schedule_v2.publish_v2(root, published, tables, {"sha256": snapshot_hash, "size": snapshot_size}, before,
+                                  write_atomic)
 
 
 def download_archive(archive: Path, validators):
@@ -283,7 +244,7 @@ def main():
         manifest = publish(args.archive, args.output, published, previous)
     else:
         validators = {}
-        manifest_path = args.output / "schedule" / "v1" / "manifest.json"
+        manifest_path = args.output / "schedule" / "v2" / "manifest.json"
         if args.state and args.state.is_file() and manifest_path.is_file():
             validators = json.loads(args.state.read_text(encoding="utf-8"))
         with TemporaryDirectory(prefix="letec-schedule-download-") as work:
