@@ -50,7 +50,7 @@ Le relais se lance comme service Python ou comme conteneur. Pour utiliser Docker
 docker build -f server/Dockerfile -t letec-relay .
 ```
 
-- Configure `LETEC_ADMIN_PASSWORD` comme secret de l’hébergeur, avec un mot de passe long et unique. Sers l’API et l’administration en HTTPS via le proxy de l’hébergeur. Le serveur Python écoute en HTTP derrière ce proxy.
+- Configure `LETEC_ADMIN_PASSWORD` comme secret de l’hébergeur, avec un mot de passe long et unique. Sers l’API et l’administration en HTTPS via le proxy de l’hébergeur. Le serveur Python écoute en HTTP derrière ce proxy : n’expose jamais son port (8080) directement sur Internet, car `/admin` utilise l’authentification Basic, qui transmet le mot de passe en clair sans HTTPS.
 - En mode Python, définis `HOST=0.0.0.0` et utilise le `PORT` de l’hébergeur, ou 8080. La commande de démarrage est `python -m server.main`. La route `/healthz` sert de contrôle de disponibilité.
 - Garde une seule instance pour partager les quotas et le cache. Monte un volume persistant accessible en écriture. En Docker, monte-le sous `/app/data` et donne l’accès à l’UID 10001. En mode Python, pointe `LETEC_CONFIG_PATH` vers un fichier sur le volume. Ce fichier privé contient la clé. Sans volume persistant, les modifications depuis `/admin` peuvent disparaître lors d’un redéploiement.
 - Vérifie que l’offre gratuite retenue fournit le stockage persistant et autorise les requêtes HTTPS sortantes. Une offre qui met le service en veille peut retarder le premier accès.

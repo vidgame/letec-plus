@@ -112,6 +112,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         ScheduleUpdateJob.schedule(this)
         AppUpdateJob.schedule(this)
+        lifecycleScope.launch(Dispatchers.IO) { AppUpdates.cleanup(applicationContext) }
         val barStyle = SystemBarStyle.light(Color.TRANSPARENT, getColor(R.color.explorer_background))
         enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
         MapLibre.getInstance(this)

@@ -16,7 +16,8 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import BoundedSemaphore, Event, Lock
+import socket
+from threading import BoundedSemaphore, Event, Lock, Timer
 
 from .admin import handle_admin
 
@@ -262,21 +263,45 @@ class RelayState:
 
 
 class RelayHandler(BaseHTTPRequestHandler):
+    # Whole-connection limit: the socket timeout only bounds each read, so a client sending one byte at a time
+    # could otherwise hold one of the server's 32 slots indefinitely.
+    CONNECTION_SECONDS = 60
+
     def setup(self):
         self.request.settimeout(15)
+        self._deadline = Timer(self.CONNECTION_SECONDS, self._expire)
+        self._deadline.daemon = True
+        self._deadline.start()
         super().setup()
+
+    def finish(self):
+        try:
+            super().finish()
+        finally:
+            self._deadline.cancel()
+
+    def _expire(self):
+        try:
+            self.request.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+    def _route(self):
+        # Like the Cloudflare Worker, routes ignore the query string.
+        return self.path.split("?", 1)[0]
 
     def log_message(self, format, *args):
         # Les chemins et en-têtes fournis par le client ne sont pas journalisés.
         pass
 
     def do_GET(self):
-        if self.path == "/healthz":
+        path = self._route()
+        if path == "/healthz":
             self._send(200, b"ok\n")
             return
         prefix = "/v1/tec/"
-        endpoint = self.path.removeprefix(prefix)
-        if self.path.startswith(prefix) and endpoint in FEED_LIMITS:
+        endpoint = path.removeprefix(prefix)
+        if path.startswith(prefix) and endpoint in FEED_LIMITS:
             result = self.server.state.get_feed(endpoint)
             if result.status != 200:
                 self._send(result.status, b"Flux TEC indisponible\n", result.retry_after)
@@ -285,11 +310,11 @@ class RelayHandler(BaseHTTPRequestHandler):
             unchanged = any(tag.strip().removeprefix("W/") in (result.etag, "*") for tag in validators)
             self._send(304 if unchanged else 200, b"" if unchanged else result.body, feed=result)
             return
-        if not handle_admin(self, self.server.state, self.path):
+        if not handle_admin(self, self.server.state, path):
             self._send(404, b"Introuvable\n")
 
     def do_POST(self):
-        if not handle_admin(self, self.server.state, self.path):
+        if not handle_admin(self, self.server.state, self._route()):
             self._send(404, b"Introuvable\n")
 
     def _send(self, status, body, retry_after=None, feed=None):
