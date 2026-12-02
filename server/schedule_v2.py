@@ -10,6 +10,7 @@ import hashlib
 import json
 import lzma
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
@@ -20,6 +21,20 @@ PATCH_DAYS = 30
 PATCH_MAX_RATIO = 0.6
 MAX_MANIFEST_V2 = 2 * 1024**2
 MAX_RAW_BLOCK = 32 * 1024**2
+
+
+def write_atomic(path: Path, data: bytes):
+    """Writes through a temporary file: an interrupted run never leaves a truncated file under the final name."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = None
+    try:
+        with NamedTemporaryFile(dir=path.parent, delete=False) as temporary:
+            temporary_path = Path(temporary.name)
+            temporary.write(data)
+        temporary_path.replace(path)
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
 
 
 def sha256(data: bytes) -> str:
@@ -139,20 +154,30 @@ class PreviousPublication:
         return data if data is not None and sha256(data) == entry["sha256"] else None
 
 
+def block_matches(path: Path, digest: str) -> bool:
+    """True when the xz file at path holds exactly the rows whose SHA-256 is digest."""
+    try:
+        return sha256(unxz(path.read_bytes())) == digest
+    except (OSError, ValueError, lzma.LZMAError):
+        return False
+
+
 def write_block(directory: Path, raw: bytes) -> int:
-    path = directory / f"{sha256(raw)}.xz"
-    if path.is_file():
+    digest = sha256(raw)
+    path = directory / f"{digest}.xz"
+    # A file left by an interrupted run can carry the right name with damaged content: reuse it only once checked.
+    if path.is_file() and block_matches(path, digest):
         return path.stat().st_size
     data = xz(raw)
-    directory.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
+    write_atomic(path, data)
     return len(data)
 
 
 def write_pack(root: Path, tables) -> dict:
     """All block files back to back (tables in order, each block once), so a full download is one request.
 
-    The app splits it with the blocks' xz sizes and keeps each block file as is.
+    The app splits it with the blocks' xz sizes and keeps each block file as is. Older packs are removed by
+    publish_v2 once the new manifest is written.
     """
     packs = root / "packs"
     packs.mkdir(parents=True, exist_ok=True)
@@ -171,9 +196,6 @@ def write_pack(root: Path, tables) -> dict:
                 digest.update(data)
                 size += len(data)
     name = digest.hexdigest()
-    for old in packs.glob("*.xz"):
-        if old.stem != name:
-            old.unlink()
     temporary.replace(packs / f"{name}.xz")
     return {"sha256": name, "size": size}
 
@@ -189,7 +211,7 @@ def publish_v2(root: Path, published: date, tables, snapshot: dict, previous: Pr
         if key in seen or entry["from"] == entry["to"]:
             return
         seen.add(key)
-        (patches_dir / f"{entry['sha256']}.xz").write_bytes(data)
+        write_atomic(patches_dir / f"{entry['sha256']}.xz", data)
         patches.append(entry)
 
     for name, blocks in tables:
@@ -231,11 +253,15 @@ def publish_v2(root: Path, published: date, tables, snapshot: dict, previous: Pr
         manifest["patches"].sort(key=lambda entry: entry["published"])
         del manifest["patches"][: max(1, len(manifest["patches"]) // 10)]
         encoded = json.dumps(manifest, separators=(",", ":")).encode("utf-8")
+    buckets = {name: {key: d for key, d, _, _ in blocks} for name, blocks in tables}
+    write_atomic(root / "buckets.json", json.dumps(buckets, separators=(",", ":")).encode("utf-8"))
+    write_atomic(root / "manifest.json", encoded)
+    # Files only the previous manifest named go once the new one is in place.
     kept = {entry["sha256"] for entry in manifest["patches"]}
     for file in patches_dir.iterdir():
         if file.name.removesuffix(".xz") not in kept:
             file.unlink()
-    buckets = {name: {key: d for key, d, _, _ in blocks} for name, blocks in tables}
-    write_atomic(root / "buckets.json", json.dumps(buckets, separators=(",", ":")).encode("utf-8"))
-    write_atomic(root / "manifest.json", encoded)
+    for old in (root / "packs").glob("*.xz"):
+        if old.stem != manifest["pack"]["sha256"]:
+            old.unlink()
     return manifest

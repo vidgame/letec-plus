@@ -28,6 +28,7 @@ DEFAULT_SETTINGS = {
     "enabled": True,
     "min_interval_seconds": 5,
     "cache_ttl_seconds": 30,
+    "alert_cache_seconds": 600,
     "max_calls_per_minute": 4,
     "api_key": "",
 }
@@ -195,7 +196,7 @@ class RelayState:
             if not self.settings["enabled"]:
                 return FeedResponse(503, retry_after=60)
             cached = self.cache.get(endpoint)
-            ttl = 600 if endpoint == "alert" else self.settings["cache_ttl_seconds"]
+            ttl = self.settings["alert_cache_seconds" if endpoint == "alert" else "cache_ttl_seconds"]
             if cached and now - cached[0] < ttl:
                 self.stats["cache_hits"] += 1
                 return cached[1]

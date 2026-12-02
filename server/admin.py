@@ -177,6 +177,7 @@ for (const form of document.querySelectorAll('form')) {{
             enabled: fields.enabled.checked,
             min_interval_seconds: fields.min_interval_seconds.valueAsNumber,
             cache_ttl_seconds: fields.cache_ttl_seconds.valueAsNumber,
+            alert_cache_seconds: fields.alert_cache_seconds.valueAsNumber,
             max_calls_per_minute: fields.max_calls_per_minute.valueAsNumber
         }};
         if (fields.remove_key.checked) changes.api_key = '';
@@ -219,6 +220,7 @@ def provider_form(provider, values):
     )
     min_interval = escape(str(values["min_interval_seconds"]))
     cache_ttl = escape(str(values["cache_ttl_seconds"]))
+    alert_cache = escape(str(values["alert_cache_seconds"]))
     max_calls = escape(str(values["max_calls_per_minute"]))
     return f"""<section>
 <div class="provider-heading"><h2>{name}</h2><span class="key-state">{key_state}</span></div>
@@ -232,9 +234,13 @@ def provider_form(provider, values):
         <input type="number" name="min_interval_seconds" min="0" max="86400" value="{min_interval}" required>
         <small>Temps entre deux appels, de 0 à 86 400 s.</small>
       </label>
-      <label class="field">Durée du cache (s)
+      <label class="field">Cache du direct (s)
         <input type="number" name="cache_ttl_seconds" min="0" max="86400" value="{cache_ttl}" required>
-        <small>De 0 à 86 400 s. Zéro désactive le cache.</small>
+        <small>Positions et prévisions, de 0 à 86 400 s. Zéro désactive le cache.</small>
+      </label>
+      <label class="field">Cache des alertes (s)
+        <input type="number" name="alert_cache_seconds" min="0" max="86400" value="{alert_cache}" required>
+        <small>Perturbations, 600 s par défaut.</small>
       </label>
       <label class="field">Plafond par minute
         <input type="number" name="max_calls_per_minute" min="1" max="600" value="{max_calls}" required>

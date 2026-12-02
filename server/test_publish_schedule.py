@@ -162,6 +162,27 @@ class SchedulePublisherTest(unittest.TestCase):
                 self.assertEqual(block["sha256"], hashlib.sha256(schedule_v2.unxz(piece)).hexdigest())
         self.assertEqual(len(data), offset)
 
+    def test_truncated_block_left_by_an_interrupted_run_is_written_again(self):
+        self.publish()
+        blocks = self.root / "schedule" / "v2" / "blocks"
+        entry = self.table(self.v2(), "stop_times.txt")["blocks"][-1]
+        damaged = blocks / f"{entry['sha256']}.xz"
+        damaged.write_bytes(damaged.read_bytes()[:-8])
+        self.publish()
+        self.assertEqual(entry["sha256"], hashlib.sha256(self.v2_raw(entry["sha256"])).hexdigest())
+        self.assertEqual(entry["xz"], damaged.stat().st_size)
+        self.assertEqual([], [path.name for path in blocks.iterdir() if not path.name.endswith(".xz")])
+
+    def test_previous_pack_is_removed_once_the_new_manifest_is_written(self):
+        self.publish()
+        packs = self.root / "schedule" / "v2" / "packs"
+        first = self.v2()["pack"]["sha256"]
+        self.tables["stops.txt"].append("C,Gare")
+        self.publish()
+        second = self.v2()["pack"]["sha256"]
+        self.assertNotEqual(first, second)
+        self.assertEqual([f"{second}.xz"], sorted(path.name for path in packs.glob("*.xz")))
+
     def test_patches_chain_across_publications_and_expire(self):
         stops = self.tables["stops.txt"]
         stops.extend(f"S{index},Arrêt {index}" for index in range(400))

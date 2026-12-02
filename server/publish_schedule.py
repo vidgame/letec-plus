@@ -15,7 +15,7 @@ import lzma
 from pathlib import Path
 import shutil
 import sqlite3
-from tempfile import NamedTemporaryFile, TemporaryDirectory
+from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
@@ -49,17 +49,7 @@ REQUIRED = {"routes.txt", "stops.txt", "trips.txt", "stop_times.txt"}
 CALENDARS = {"calendar.txt", "calendar_dates.txt"}
 
 
-def write_atomic(path: Path, data: bytes):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = None
-    try:
-        with NamedTemporaryFile(dir=path.parent, delete=False) as temporary:
-            temporary_path = Path(temporary.name)
-            temporary.write(data)
-        temporary_path.replace(path)
-    finally:
-        if temporary_path is not None:
-            temporary_path.unlink(missing_ok=True)
+write_atomic = schedule_v2.write_atomic
 
 
 def store_block(directory: Path, rows, snapshot, v2_directory: Path):
