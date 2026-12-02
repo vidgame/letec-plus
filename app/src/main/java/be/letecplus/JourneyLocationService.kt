@@ -39,10 +39,8 @@ internal class JourneyLocationService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (tracking) return START_NOT_STICKY
-        if (!hasLocationPermission(this)) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
+        // startForegroundService() requires startForeground() even when the service stops at once: Android 8.0
+        // kills the app otherwise. A permission withdrawn since start() is therefore checked only afterwards.
         try {
             val notification = trackingNotification()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -50,7 +48,7 @@ internal class JourneyLocationService : Service() {
             } else {
                 startForeground(TRACKING_ID, notification)
             }
-            tracking = requestLocations()
+            tracking = hasLocationPermission(this) && requestLocations()
             if (!tracking) stopSelf()
         } catch (error: SecurityException) {
             Log.w(TAG, "Impossible de démarrer le suivi de position", error)

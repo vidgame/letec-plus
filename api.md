@@ -42,7 +42,7 @@ La durée du cache agit sur les appels du serveur vers Belgian Mobility. Le tél
 
 ## Déployer sur l’hébergeur de ton choix
 
-Le relais Cloudflare utilise le fichier `server/cloudflare/wrangler.toml` et un Durable Object SQLite pour conserver les réglages et les quotas. Depuis la racine du projet, lance `npx wrangler deploy --config server/cloudflare/wrangler.toml` avec un compte Cloudflare authentifié. Configure le mot de passe via `npx wrangler secret put LETEC_ADMIN_PASSWORD --config server/cloudflare/wrangler.toml`, puis ajoute la clé Belgian Mobility depuis `/admin`. Le cache des flux et les compteurs d’affichage repartent à zéro quand Cloudflare redémarre le Durable Object.
+Le relais Cloudflare utilise le fichier `server/cloudflare/wrangler.toml` et un Durable Object SQLite pour conserver les réglages et les quotas. Depuis la racine du projet, lance `npx wrangler deploy --config server/cloudflare/wrangler.toml` avec un compte Cloudflare authentifié. Configure le mot de passe via `npx wrangler secret put LETEC_ADMIN_PASSWORD --config server/cloudflare/wrangler.toml`, puis ajoute la clé Belgian Mobility depuis `/admin` ou avec `npx wrangler secret put BMC_API_KEY --config server/cloudflare/wrangler.toml`. Une clé saisie dans `/admin` (ou retirée) remplace le secret jusqu’à ce que le secret change : un nouveau secret `BMC_API_KEY` reprend alors la main. Enregistrer d’autres réglages ne touche pas à la clé. Le cache des flux et les compteurs d’affichage repartent à zéro quand Cloudflare redémarre le Durable Object.
 
 Le relais se lance comme service Python ou comme conteneur. Pour utiliser Docker, prends la racine du dépôt comme contexte et indique `server/Dockerfile` comme fichier de construction.
 
