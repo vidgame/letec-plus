@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 root = Path("publication")
-with (root / "schedule/v1/manifest.json").open(encoding="utf-8") as source:
+with (root / "schedule/v2/manifest.json").open(encoding="utf-8") as source:
     published = date.fromisoformat(json.load(source)["published"])
 (root / "index.html").write_text(
     f"""<!doctype html>
@@ -18,7 +18,7 @@ with (root / "schedule/v1/manifest.json").open(encoding="utf-8") as source:
 <p>Données publiées par LETEC et découpées en blocs compressés par LETEC+.</p>
 <p><a href="https://data.belgianmobility.io/fr/data.html?agency=tec">Source officielle</a> ·
 <a href="https://creativecommons.org/licenses/by/4.0/">Licence CC BY 4.0</a> ·
-<a href="schedule/v1/manifest.json">Catalogue des blocs</a></p>
+<a href="schedule/v2/manifest.json">Catalogue des blocs</a></p>
 </html>
 """,
     encoding="utf-8",

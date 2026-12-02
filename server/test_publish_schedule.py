@@ -1,5 +1,4 @@
 from datetime import date
-import gzip
 import hashlib
 import lzma
 from pathlib import Path
@@ -16,7 +15,7 @@ from datetime import timedelta
 class SchedulePublisherTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
-        self.output = self.root / "schedule" / "v1"
+        self.output = self.root / "schedule" / "v2"
         self.date = date(2026, 11, 14)
         self.tables = {
             "routes.txt": ["route_id,route_long_name", 'R,"Namur, gare"'],
@@ -56,10 +55,12 @@ class SchedulePublisherTest(unittest.TestCase):
     def decode(self, table):
         data = []
         for block in table["blocks"]:
-            payload = (self.output / "blocks" / f"{block['sha256']}.gz").read_bytes()
-            self.assertEqual(len(payload), block["size"])
-            self.assertEqual(hashlib.sha256(payload).hexdigest(), block["sha256"])
-            data.append(gzip.decompress(payload))
+            payload = (self.output / "blocks" / f"{block['sha256']}.xz").read_bytes()
+            self.assertEqual(len(payload), block["xz"])
+            raw = schedule_v2.unxz(payload)
+            self.assertEqual(len(raw), block["size"])
+            self.assertEqual(hashlib.sha256(raw).hexdigest(), block["sha256"])
+            data.append(raw)
         return b"".join(data).decode("utf-8").splitlines()
 
     def test_same_blocks_after_reordering_and_only_changed_bucket_after_edit(self):
@@ -133,16 +134,11 @@ class SchedulePublisherTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             schedule_v2.apply_patch(b"x\n", schedule_v2.make_patch(b"a\nb\n", b"a\n"))
 
-    def test_v2_blocks_match_v1_content(self):
-        v1 = self.publish()
-        v2 = self.v2()
-        self.assertEqual(v1["snapshot"], v2["snapshot"])
-        for old, new in zip(v1["files"], v2["files"]):
-            self.assertEqual(old["name"], new["name"])
-            for block, entry in zip(old["blocks"], new["blocks"]):
-                raw = self.v2_raw(entry["sha256"])
-                self.assertEqual(block["expanded"], {"sha256": entry["sha256"], "size": entry["size"]})
-                self.assertEqual(hashlib.sha256(raw).hexdigest(), entry["sha256"])
+    def test_publish_returns_the_written_manifest_and_no_v1_catalogue(self):
+        manifest = self.publish()
+        self.assertEqual(2, manifest["version"])
+        self.assertEqual(manifest, self.v2())
+        self.assertFalse((self.root / "schedule" / "v1").exists())
 
     def test_pack_is_every_block_back_to_back(self):
         self.publish()
@@ -225,10 +221,8 @@ class SchedulePublisherTest(unittest.TestCase):
         with lzma.open(path, "rb") as decoded:
             for table in manifest["files"]:
                 for block in table["blocks"]:
-                    expanded = block["expanded"]
-                    block_path = self.output / "blocks" / f"{block['sha256']}.gz"
-                    raw = decoded.read(expanded["size"])
-                    self.assertEqual(len(raw), expanded["size"])
-                    self.assertEqual(hashlib.sha256(raw).hexdigest(), expanded["sha256"])
-                    self.assertEqual(raw, gzip.decompress(block_path.read_bytes()))
+                    raw = decoded.read(block["size"])
+                    self.assertEqual(len(raw), block["size"])
+                    self.assertEqual(hashlib.sha256(raw).hexdigest(), block["sha256"])
+                    self.assertEqual(raw, self.v2_raw(block["sha256"]))
             self.assertEqual(decoded.read(1), b"")
