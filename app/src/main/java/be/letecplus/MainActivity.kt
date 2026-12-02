@@ -391,6 +391,9 @@ class MainActivity : ComponentActivity() {
 
     private var appUpdateDialog: AlertDialog? = null
 
+    /** The release whose install waits for the "install unknown apps" permission the user was sent to grant. */
+    private var appUpdateAwaitingPermission: AppRelease? = null
+
     /** Looks for a newer signed version on GitHub; [manual] also reports "up to date" and errors. */
     private fun checkAppUpdate(manual: Boolean) {
         lifecycleScope.launch {
@@ -432,6 +435,7 @@ class MainActivity : ComponentActivity() {
                 .setMessage(R.string.app_update_permission_text)
                 .setPositiveButton(R.string.app_update_permission_open) { _, _ ->
                     runCatching { startActivity(AppUpdates.installPermissionIntent(this)) }
+                        .onSuccess { appUpdateAwaitingPermission = release }
                 }
                 .setNegativeButton(R.string.tec_close, null).show()
             return
@@ -577,7 +581,13 @@ class MainActivity : ComponentActivity() {
         mapView.onResume()
         tec.start()
         AppUpdates.foreground = true
-        if (AppUpdates.shouldCheck(this)) checkAppUpdate(manual = false)
+        val awaiting = appUpdateAwaitingPermission
+        appUpdateAwaitingPermission = null
+        when {
+            // Back from the permission screen: carry on with the install the user already asked for.
+            awaiting != null && AppUpdates.canInstall(this) && appUpdateDialog?.isShowing != true -> startAppUpdate(awaiting)
+            AppUpdates.shouldCheck(this) -> checkAppUpdate(manual = false)
+        }
         if (tec.isJourneyFollowActive && hasLocationPermission()) JourneyLocationService.start(this)
         if (hasLocationPermission()) startLocation()
     }

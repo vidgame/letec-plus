@@ -109,6 +109,11 @@ internal object AppUpdates {
         preferences(context).edit().putLong(CHECKED_AT, System.currentTimeMillis()).apply()
     }
 
+    /** Forgets the last check, so that the next time the app comes to the front it checks and offers the update. */
+    fun checkAgainOnResume(context: Context) {
+        preferences(context).edit().remove(CHECKED_AT).apply()
+    }
+
     /** The prompt for [release] was dismissed less than a day ago. */
     fun snoozed(context: Context, release: AppRelease): Boolean {
         val prefs = preferences(context)
@@ -223,6 +228,8 @@ internal object AppUpdates {
      */
     fun install(context: Context, apk: File) {
         val installer = context.packageManager.packageInstaller
+        // A confirmation the user never answered leaves its session open: drop it rather than pile up a new one.
+        installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
             setSize(apk.length())
@@ -313,6 +320,8 @@ internal class AppUpdateReceiver : BroadcastReceiver() {
                     context.getString(R.string.app_update_ready_text), confirm)
             }
             PackageInstaller.STATUS_SUCCESS -> Unit
+            // The user declined Android's confirmation: a choice, not a failure. The update is offered again later.
+            PackageInstaller.STATUS_FAILURE_ABORTED -> Log.i("AppUpdates", "Installation annulée par l’utilisateur")
             else -> {
                 val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
                 Log.w("AppUpdates", "Installation refusée : $message")
@@ -336,7 +345,7 @@ internal class AppUpdateJob : JobService() {
                 if (release != null && AppUpdates.autoInstall(applicationContext)) {
                     val apk = AppUpdates.download(applicationContext, release)
                     // Never replace the app under the user's fingers: the next launch offers the update instead.
-                    if (AppUpdates.foreground) Unit
+                    if (AppUpdates.foreground) AppUpdates.checkAgainOnResume(applicationContext)
                     else if (AppUpdates.canInstall(applicationContext)) AppUpdates.install(applicationContext, apk)
                     else AppUpdates.notify(applicationContext, getString(R.string.app_update_available_title, release.versionName),
                         getString(R.string.app_update_permission_text), AppUpdates.installPermissionIntent(applicationContext))
