@@ -20,4 +20,12 @@ class ScheduleStaleTest {
     @Test fun oldScheduleIsNotStaleWhenItIsTheLatestPublished() {
         assertFalse(isScheduleStale(today.minusDays(10), today.minusDays(10), today))
     }
+
+    /** Issue #22: an installed date in the future is not trusted and must be replaced. */
+    @Test fun scheduleDatedInTheFutureIsStaleAndNotTrusted() {
+        assertTrue(isScheduleStale(LocalDate.of(2099, 12, 31), null, today))
+        assertFalse(isScheduleStale(today.plusDays(2), null, today))
+        assertTrue(isTrustedPublication(today.plusDays(2), today))
+        assertFalse(isTrustedPublication(today.plusDays(3), today))
+    }
 }

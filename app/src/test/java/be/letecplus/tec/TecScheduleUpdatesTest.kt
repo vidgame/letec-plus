@@ -139,6 +139,41 @@ class TecScheduleUpdatesTest {
         }
     }
 
+    /** Issue #23: counts large enough to overflow an Int must be refused as an IOException, not crash. */
+    @Test fun hugeCountsInAPatchAreRefusedWithoutOverflow() {
+        val base = "a\nb\nc\n".toByteArray()
+        for (ops in listOf("=1\n=2147483647\n", "=1\n-2147483647\n", "+1\nx\n+2147483647\n")) {
+            assertThrows(IOException::class.java) { TecScheduleUpdates.applyPatch(base, "LETEC-PATCH 1\n$ops".toByteArray()) }
+        }
+    }
+
+    @Test fun patchChainWithAnOverflowingCountFallsBackToTheFullBlock() {
+        val patchXz = xz("LETEC-PATCH 1\n=1\n=2147483647\n")
+        val updates = TecScheduleUpdates(folder.root) { patchXz.inputStream() }
+        val old = block("a\nb\nc\n")
+        val target = block("a\nb\n", xzSize = 10_000)
+        updates.store(old.raw, "a\nb\nc\n".toByteArray())
+        val step = updates.plan(manifest(target, patches = listOf(Patch(old.raw.hash, target.raw.hash, content(patchXz)))))
+            .steps.single() as Step.Chain
+        assertFalse(updates.fetch("https://example.test", null, step))
+    }
+
+    /** Issue #22: a catalogue dated in the future would block every later update. */
+    @Test fun catalogueDatedInTheFutureIsRefused() {
+        val today = LocalDate.of(2026, 12, 2)
+        val hash = "a".repeat(64)
+        fun catalogue(published: LocalDate): ByteArray {
+            val files = listOf("routes.txt", "stops.txt", "trips.txt", "stop_times.txt", "calendar_dates.txt")
+                .joinToString(",") { """{"name":"$it","blocks":[{"sha256":"$hash","size":10,"xz":8}]}""" }
+            return """{"version":2,"published":"$published","files":[$files]}""".toByteArray()
+        }
+        val updates = TecScheduleUpdates(folder.root)
+        assertEquals(today, updates.parseManifest(catalogue(today), today).published)
+        assertEquals(today.plusDays(2), updates.parseManifest(catalogue(today.plusDays(2)), today).published)
+        assertThrows(IOException::class.java) { updates.parseManifest(catalogue(today.plusDays(3)), today) }
+        assertThrows(IOException::class.java) { updates.parseManifest(catalogue(LocalDate.of(2099, 12, 31)), today) }
+    }
+
     /** Fixture written by server/schedule_v2.make_patch: the app must rebuild exactly the same bytes. */
     @Test fun appliesPatchesProducedByThePublisher() {
         fun resource(name: String) = checkNotNull(javaClass.classLoader!!.getResourceAsStream("patch/$name")).readBytes()

@@ -102,10 +102,12 @@ internal class TecScheduleUpdates(
         return parseManifest(contents)
     }
 
-    fun parseManifest(contents: ByteArray): Manifest {
+    fun parseManifest(contents: ByteArray, today: LocalDate = LocalDate.now(tecZone)): Manifest {
         val json = JSONObject(contents.toString(Charsets.UTF_8))
         if (json.getInt("version") != 2) throw IOException("Version du catalogue GTFS inconnue")
         val published = LocalDate.parse(json.getString("published"))
+        // A future date would become the installed one and make every later publication look older.
+        if (!isTrustedPublication(published, today)) throw IOException("Catalogue GTFS daté dans le futur")
         val files = json.getJSONArray("files")
         val names = mutableSetOf<String>()
         val mandatory = setOf("routes.txt", "stops.txt", "trips.txt", "stop_times.txt")
@@ -446,7 +448,8 @@ internal class TecScheduleUpdates(
                 val count = text.drop(1).toIntOrNull()?.takeIf { it >= 0 } ?: throw IOException("Correctif GTFS invalide")
                 when (text.firstOrNull()) {
                     '=' -> {
-                        if (position + count > baseLines.size - 1) throw IOException("Correctif GTFS hors du bloc")
+                        // Compared without adding: a huge count must not wrap around to a negative index.
+                        if (count > baseLines.size - 1 - position) throw IOException("Correctif GTFS hors du bloc")
                         if (count > 0) {
                             val start = baseLines[position]
                             output.write(base, start, baseLines[position + count] - start)
@@ -454,11 +457,12 @@ internal class TecScheduleUpdates(
                         position += count
                     }
                     '-' -> {
-                        if (position + count > baseLines.size - 1) throw IOException("Correctif GTFS hors du bloc")
+                        // Compared without adding: a huge count must not wrap around to a negative index.
+                        if (count > baseLines.size - 1 - position) throw IOException("Correctif GTFS hors du bloc")
                         position += count
                     }
                     '+' -> {
-                        if (index + count > ops.size - 1) throw IOException("Correctif GTFS tronqué")
+                        if (count > ops.size - 1 - index) throw IOException("Correctif GTFS tronqué")
                         if (count > 0) {
                             val start = ops[index]
                             output.write(patch, start, ops[index + count] - start)
