@@ -466,7 +466,8 @@ function Publish-Release($Signed, [string]$UpdateJson, $Info, [string]$ReleaseNo
 
 # Supprime les releases (et leurs tags) autres que celle qui vient d'être publiée.
 function Remove-OldReleases($Keep) {
-    $all = @(Invoke-GhApi @("repos/$Repo/releases?per_page=100") 'La lecture des releases')
+    # Windows PowerShell 5.1 : ConvertFrom-Json rend un tableau JSON comme un seul objet ; ForEach-Object l'énumère.
+    $all = @(Invoke-GhApi @("repos/$Repo/releases?per_page=100") 'La lecture des releases' | ForEach-Object { $_ })
     $old = @($all | Where-Object { $_.id -ne $Keep.id })
     $index = 0
     foreach ($release in $old) {
