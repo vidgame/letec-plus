@@ -38,7 +38,7 @@ class ScheduleRealDataTest {
     @Test fun firstInstallThenDailyPatches() {
         assumeTrue(publications.isNotEmpty())
         val cache = folder.newFolder("cache")
-        val first = TecScheduleUpdates(cache, source("a"))
+        val first = TecScheduleUpdates(cache, source = source("a"))
         val day1 = manifest(first, "a")
         timed("Premier téléchargement : vérification des blocs xz") {
             for (step in first.plan(day1).steps) assertTrue(first.fetch(BASE, null, step))
@@ -49,7 +49,7 @@ class ScheduleRealDataTest {
         timed("Assemblage de l'archive GTFS") { first.assemble(day1, zip1) }
         assertTables(day1, zip1)
 
-        val next = TecScheduleUpdates(cache, source("b"))
+        val next = TecScheduleUpdates(cache, source = source("b"))
         val day2 = manifest(next, "b")
         val plan = timed("Plan de mise à jour (vérifie le cache)") { next.plan(day2) }
         val chains = plan.steps.filterIsInstance<Step.Chain>()
@@ -68,7 +68,7 @@ class ScheduleRealDataTest {
 
     @Test fun everyBlockDownloadedInFull() {
         assumeTrue(publications.isNotEmpty())
-        val updates = TecScheduleUpdates(folder.newFolder("full"), source("b"))
+        val updates = TecScheduleUpdates(folder.newFolder("full"), source = source("b"))
         val manifest = manifest(updates, "b")
         val plan = updates.plan(manifest)
         assertEquals(manifest.blocks.size, plan.steps.size)

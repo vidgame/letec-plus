@@ -11,6 +11,7 @@ from io import BufferedWriter, BytesIO
 from itertools import groupby
 import json
 import lzma
+import os
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
@@ -160,18 +161,20 @@ def publish_table(archive: ZipFile, name: str, db: sqlite3.Connection, directory
     return name, blocks
 
 
-def publish(archive_path: Path, output: Path, published: date, previous=None):
+def publish(archive_path: Path, output: Path, published: date, previous=None, signing_key: bytes | None = None):
     """Writes catalogue v2 (xz blocks, patches, pack and snapshot) under output/schedule/v2.
 
     previous loads files of the last publication (relative paths); by default it reads them from output.
+    signing_key (PEM, EC P-256) signs the manifest; without it the apps that check signatures ignore the publication.
     """
     output.mkdir(parents=True, exist_ok=True)
     before = schedule_v2.PreviousPublication(previous or schedule_v2.directory_loader(output))
     with TemporaryDirectory(dir=output, prefix=".letec-schedule-") as work:
-        return _publish(archive_path, output / "schedule" / "v2", published, Path(work) / "schedule.xz", before)
+        return _publish(archive_path, output / "schedule" / "v2", published, Path(work) / "schedule.xz", before,
+                        signing_key)
 
 
-def _publish(archive_path: Path, root: Path, published: date, snapshot_path: Path, before):
+def _publish(archive_path: Path, root: Path, published: date, snapshot_path: Path, before, signing_key):
     with ZipFile(archive_path) as archive, TemporaryDirectory(prefix="letec-schedule-sort-") as scratch:
         names = archive.namelist()
         entries = [name for name in TABLES if name in names]
@@ -202,7 +205,7 @@ def _publish(archive_path: Path, root: Path, published: date, snapshot_path: Pat
     snapshots.mkdir(parents=True, exist_ok=True)
     snapshot_path.replace(snapshots / f"{snapshot_hash}.xz")
     return schedule_v2.publish_v2(root, published, tables, {"sha256": snapshot_hash, "size": snapshot_size}, before,
-                                  write_atomic)
+                                  write_atomic, signing_key)
 
 
 def download_archive(archive: Path, validators):
@@ -237,11 +240,20 @@ def main():
     parser.add_argument("--published", type=date.fromisoformat, help="Date de publication YYYY-MM-DD")
     parser.add_argument("--previous", help="Adresse de la publication précédente, pour les correctifs v2")
     parser.add_argument("--state", type=Path, help="Fichier privé pour mémoriser les validateurs HTTP")
+    parser.add_argument("--signing-key", type=Path,
+                        help="Clé privée EC P-256 (PEM) qui signe le catalogue. Sinon : variable LETEC_SCHEDULE_SIGNING_KEY.")
+    parser.add_argument("--unsigned", action="store_true", help="Publier sans signature (essais locaux uniquement)")
     args = parser.parse_args()
+    if args.signing_key:
+        signing_key = args.signing_key.read_bytes()
+    else:
+        signing_key = os.environ.get("LETEC_SCHEDULE_SIGNING_KEY", "").encode("utf-8") or None
+    if signing_key is None and not args.unsigned:
+        parser.error("clé de signature absente : --signing-key, LETEC_SCHEDULE_SIGNING_KEY ou --unsigned")
     previous = schedule_v2.url_loader(args.previous) if args.previous else None
     if args.archive:
         published = args.published or datetime.fromtimestamp(args.archive.stat().st_mtime, timezone.utc).date()
-        manifest = publish(args.archive, args.output, published, previous)
+        manifest = publish(args.archive, args.output, published, previous, signing_key)
     else:
         validators = {}
         manifest_path = args.output / "schedule" / "v2" / "manifest.json"
@@ -254,7 +266,7 @@ def main():
                 print("Archive GTFS inchangée")
                 return
             published, validators = fetched
-            manifest = publish(archive, args.output, args.published or published, previous)
+            manifest = publish(archive, args.output, args.published or published, previous, signing_key)
         if args.state:
             write_atomic(args.state, json.dumps(validators).encode("utf-8"))
     print(f"Horaires du {manifest['published']} publiés, {len(manifest['files'])} tables")
