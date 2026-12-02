@@ -60,6 +60,8 @@ private const val BLOCK_CHECK_SECONDS = 6 * 3_600L
 private const val LATEST_PUBLISHED = "latest_published"
 private const val LATEST_CHECKED = "latest_checked"
 private const val VERIFY_BLOCKS = "blocks_verify"
+/** Part of the progress bar given to downloading the whole-catalogue pack; the rest covers checking its blocks. */
+private const val PACK_DOWNLOAD_SHARE = 0.3f
 private const val STALE_PROMPT_AT = "stale_prompt_at"
 internal const val SCHEDULE_STALE_DAYS = 7L
 /** Margin for clocks and time zones: a publication dated further ahead than this is refused. */
@@ -831,10 +833,14 @@ internal class TecSchedule(context: Context) {
                     if (pack != null) {
                         remaining = pack.size.toLong()
                         if (!reserveOnMobile(pack.size.toLong())) return BlockResult.WAIT_FOR_WIFI
-                        updates.transferred = progressStage(pack.size.toLong())
+                        // Decoding and checking every block takes longer than fetching the pack on a fast
+                        // network: give it most of the bar instead of sitting at 100 % meanwhile.
+                        updates.transferred = progressStage(pack.size.toLong(), 0f, PACK_DOWNLOAD_SHARE)
                         try {
                             updates.downloadPack(base, network, pack, packFile)
-                            updates.installPack(packFile, manifest, plan.blocks)
+                            val checkedBytes = plan.blocks.distinctBy { it.raw.hash }.sumOf { it.raw.size.toLong() }
+                            updates.installPack(packFile, manifest, plan.blocks,
+                                progressStage(checkedBytes, PACK_DOWNLOAD_SHARE, 1f))
                         } finally {
                             packFile.delete()
                         }

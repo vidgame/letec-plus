@@ -1,4 +1,4 @@
-﻿param([string]$Avd = 'Letec_Pixel_9')
+﻿param([string]$Avd = 'Letec_Pixel_9_Android17')
 
 $ErrorActionPreference = 'Stop'
 $sdk = $env:ANDROID_HOME
@@ -13,12 +13,16 @@ if ($Avd -notmatch '^[\w.-]+$' -or !((& $emulator -list-avds) -contains $Avd)) {
 }
 
 $projectDir = Split-Path -Parent $PSScriptRoot
-$apkPath = Join-Path $projectDir 'LETEC-plus-0.2.3.apk'
-if (!(Test-Path -LiteralPath $apkPath -PathType Leaf)) {
+# La version la plus haute parmi les LETEC-plus-X.Y.Z.apk du dossier (les variantes comme -test sont ignorées).
+$apkPath = Get-ChildItem -LiteralPath $projectDir -Filter 'LETEC-plus-*.apk' |
+    Where-Object { $_.Name -match '^LETEC-plus-(\d+\.\d+\.\d+)\.apk$' } |
+    Sort-Object { [version]($_.Name -replace '^LETEC-plus-(\d+\.\d+\.\d+)\.apk$', '$1') } -Descending |
+    Select-Object -First 1 -ExpandProperty FullName
+if (!$apkPath) {
     $apkPath = Join-Path $projectDir 'app\build\outputs\apk\debug\app-debug.apk'
 }
 if (!(Test-Path -LiteralPath $apkPath -PathType Leaf)) {
-    throw "APK introuvable. Placez LETEC-plus-0.2.3.apk dans le dossier du projet ou compilez avec gradlew.bat assembleDebug."
+    throw "APK introuvable. Placez LETEC-plus-X.Y.Z.apk dans le dossier du projet ou compilez avec gradlew.bat assembleDebug."
 }
 
 function Open-Letec([string]$Serial) {

@@ -20,7 +20,14 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if (!$env:JAVA_HOME -and (Test-Path 'C:\Program Files\Android\Android Studio\jbr')) { $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr' }
+# Gradle 8.9 ne tourne pas sur Java 25 (celui des Android Studio récents) : un Java 21 complet est pris en priorité,
+# celui qu'Android Studio télécharge dans %USERPROFILE%\.jdks, sinon celui d'un ancien Android Studio.
+if (!$env:JAVA_HOME) {
+    $candidates = @(Get-ChildItem -LiteralPath (Join-Path $env:USERPROFILE '.jdks') -Directory -Filter 'jbr-21*' -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending | ForEach-Object FullName) + 'C:\Program Files\Android\Android Studio\jbr'
+    $jdk = $candidates | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'lib\jvm.cfg') } | Select-Object -First 1
+    if ($jdk) { $env:JAVA_HOME = $jdk }
+}
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 # Réglages mémorisés (dépôt de destination, emplacement de la clé), modifiables dans la fenêtre.
 $SettingsFile = Join-Path $env:USERPROFILE '.letec\publisher.json'

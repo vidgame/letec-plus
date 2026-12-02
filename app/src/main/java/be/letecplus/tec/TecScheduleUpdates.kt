@@ -289,8 +289,11 @@ internal class TecScheduleUpdates(
         downloadContent("$base/packs/${pack.hash}.xz", "application/x-xz", network, pack.size, pack.hash, target)
     }
 
-    /** Splits a downloaded pack into its block files and keeps the [needed] ones (each checked). */
-    fun installPack(pack: File, manifest: Manifest, needed: Collection<Block>) {
+    /**
+     * Splits a downloaded pack into its block files and keeps the [needed] ones (each checked).
+     * [checked] receives the raw size of each kept block once it has been decoded and verified.
+     */
+    fun installPack(pack: File, manifest: Manifest, needed: Collection<Block>, checked: (Long) -> Unit = {}) {
         val wanted = needed.mapTo(HashSet()) { it.raw.hash }
         val buffer = ByteArray(64 * 1024)
         pack.inputStream().buffered(256 * 1024).use { input ->
@@ -300,6 +303,7 @@ internal class TecScheduleUpdates(
                         partial.outputStream().buffered().use { output -> input.copyExactly(block.xzSize.toLong(), buffer, output) }
                         checkXz(partial, block.raw, buffer)
                     }
+                    checked(block.raw.size.toLong())
                 } else {
                     input.copyExactly(block.xzSize.toLong(), buffer, null)
                 }
