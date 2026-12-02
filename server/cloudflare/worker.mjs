@@ -39,8 +39,19 @@ export class TecRelay {
       PRIMARY KEY (date, feed, metric)
     ) WITHOUT ROWID`);
     state.blockConcurrencyWhile(async () => {
-      const values = await state.storage.get(["settings", "budget"]);
-      this.settings = { ...defaults, api_key: env.BMC_API_KEY || "", ...values.get("settings") };
+      const values = await state.storage.get(["settings", "budget", "key"]);
+      const secret = env.BMC_API_KEY || "";
+      const { api_key: legacyKey, ...stored } = values.get("settings") || {};
+      // A key typed in /admin is kept with the secret it replaced. Once the BMC_API_KEY secret changes, the
+      // secret wins again: rotating it with wrangler always takes effect.
+      let key = values.get("key");
+      if (!key && legacyKey !== undefined) {
+        // Earlier versions saved the key with the other settings, even when it only came from the secret.
+        key = legacyKey === secret ? null : { value: legacyKey, secret };
+        await state.storage.put({ settings: stored, ...(key ? { key } : {}) });
+      }
+      this.key = key && key.secret === secret ? key : null;
+      this.settings = { ...defaults, ...stored, api_key: this.key ? this.key.value : secret };
       this.budget = values.get("budget") || { calls: [], publicCalls: [], last: 0, publicRetry: 0, subscribedRetry: 0 };
     });
   }
@@ -209,7 +220,10 @@ export class TecRelay {
       const settings = { ...this.settings, ...changes };
       const keyChanged = settings.api_key !== this.settings.api_key;
       if (keyChanged) this.budget.subscribedRetry = 0;
-      await this.state.storage.put({ settings, budget: this.budget });
+      // Only a key typed (or removed) here is stored; otherwise the BMC_API_KEY secret stays the source.
+      if (Object.hasOwn(changes, "api_key")) this.key = { value: changes.api_key, secret: this.env.BMC_API_KEY || "" };
+      const { api_key: _, ...stored } = settings;
+      await this.state.storage.put({ settings: stored, budget: this.budget, ...(this.key ? { key: this.key } : {}) });
       if (keyChanged || settings.enabled !== this.settings.enabled) {
         this.generation++;
         this.cache.clear();

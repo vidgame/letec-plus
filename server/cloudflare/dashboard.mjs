@@ -80,7 +80,7 @@ th,td{padding:8px;border-bottom:1px solid var(--line);text-align:right}th:first-
 <fieldset><legend>Fréquence et cache</legend><div class="fields">
 ${fields.map(([id, label, min, max, hint]) => `<label class="field">${label}<input name="${id}" type="number" value="${settings[id]}" min="${min}" max="${max}" required><small>${hint}</small></label>`).join("")}
 </div></fieldset>
-<fieldset><legend>Clé Belgian Mobility</legend><label class="field">Nouvelle clé<input name="api_key" type="password" autocomplete="new-password" maxlength="512"><small>Laisse vide pour conserver la clé actuelle.</small></label>
+<fieldset><legend>Clé Belgian Mobility</legend><label class="field">Nouvelle clé<input name="api_key" type="password" autocomplete="new-password" maxlength="512"><small>Laisse vide pour conserver la clé actuelle. Un nouveau secret BMC_API_KEY remplace la clé saisie ici.</small></label>
 <label class="check"><input name="remove_key" type="checkbox"> Retirer la clé</label></fieldset>
 <div class="actions"><button>Enregistrer</button><output role="status"></output></div>
 </form></section></div></main>
