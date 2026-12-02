@@ -62,9 +62,18 @@ private const val LATEST_CHECKED = "latest_checked"
 private const val VERIFY_BLOCKS = "blocks_verify"
 private const val STALE_PROMPT_AT = "stale_prompt_at"
 internal const val SCHEDULE_STALE_DAYS = 7L
+/** Margin for clocks and time zones: a publication dated further ahead than this is refused. */
+internal const val SCHEDULE_FUTURE_DAYS = 2L
+
+internal fun isTrustedPublication(published: LocalDate, today: LocalDate) =
+    !published.isAfter(today.plusDays(SCHEDULE_FUTURE_DAYS))
+
+/** The installed publication date, unless it lies in the future: such a date must not block later updates. */
+internal fun TecScheduleInfo.trustedPublished(today: LocalDate) = published.takeIf { isTrustedPublication(it, today) }
 
 internal fun isScheduleStale(installed: LocalDate, latest: LocalDate?, today: LocalDate) =
-    !installed.isAfter(today.minusDays(SCHEDULE_STALE_DAYS)) && (latest == null || latest.isAfter(installed))
+    !isTrustedPublication(installed, today) ||
+        !installed.isAfter(today.minusDays(SCHEDULE_STALE_DAYS)) && (latest == null || latest.isAfter(installed))
 
 /**
  * SQL pieces and stop decoding for the database at hand: the app keeps reading an older database until the new
@@ -716,8 +725,9 @@ internal class TecSchedule(context: Context) {
             if (zip.isFile) {
                 SQLiteDatabase.deleteDatabase(staging)
                 val downloaded = Instant.ofEpochMilli(zip.lastModified())
-                val sourceDate = httpDate(modified)?.atZone(tecZone)?.toLocalDate()
-                if (sourceDate == null || cached == null || sourceDate >= cached.published) {
+                val sourceDate = httpDate(modified)?.atZone(tecZone)?.toLocalDate()?.takeIf { isTrustedPublication(it, today) }
+                val installed = cached?.trustedPublished(today)
+                if (sourceDate == null || installed == null || sourceDate >= installed) {
                     preparationState.value = SchedulePreparation.IMPORTING
                     val tables = ZipFile(zip).use { archive -> archive.entries().asSequence().sumOf { it.size.coerceAtLeast(0) } }
                     importSchedule(zip, staging, sourceDate ?: downloaded.atZone(tecZone).toLocalDate(), progressStage(tables))
@@ -772,7 +782,8 @@ internal class TecSchedule(context: Context) {
                 .putLong(LATEST_CHECKED, Instant.now().epochSecond)
                 .apply()
             val today = LocalDate.now(tecZone)
-            if (manifest.published < today.minusDays(7) || (cached != null && manifest.published < cached.published)) {
+            val installed = cached?.trustedPublished(today)
+            if (manifest.published < today.minusDays(7) || (installed != null && manifest.published < installed)) {
                 preferences.edit().putLong("blocks_retry", Instant.now().epochSecond + 3_600).apply()
                 return BlockResult.FALLBACK
             }
