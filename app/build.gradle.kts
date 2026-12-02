@@ -37,8 +37,8 @@ android {
         targetSdk = 35
         // Each GitHub release needs a higher versionCode: the app only installs newer versions.
         // tools/LetecPublisher.ps1 passes the next version with -PletecVersionCode / -PletecVersionName.
-        versionCode = providers.gradleProperty("letecVersionCode").orNull?.toInt() ?: 6
-        versionName = providers.gradleProperty("letecVersionName").orNull ?: "0.3.0"
+        versionCode = providers.gradleProperty("letecVersionCode").orNull?.toInt() ?: 7
+        versionName = providers.gradleProperty("letecVersionName").orNull ?: "0.3.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "LETEC_API_BASE_URL", "\"$normalizedApiBaseUrl\"")
         buildConfigField("String", "UPDATE_URL",
