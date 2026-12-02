@@ -174,6 +174,31 @@ class TecScheduleUpdatesTest {
         assertThrows(IOException::class.java) { updates.parseManifest(catalogue(LocalDate.of(2099, 12, 31)), today) }
     }
 
+    /** Issue #21: only a catalogue signed by the publication key is trusted. Fixture signed by server/schedule_v2. */
+    @Test fun onlyACatalogueSignedByThePublicationKeyIsAccepted() {
+        fun resource(name: String) = checkNotNull(javaClass.classLoader!!.getResourceAsStream("signature/$name")).readBytes()
+        val signed = resource("manifest.signed.json")
+        val testKey = ScheduleSigning.decodePublicKey(resource("public.txt").decodeToString())
+        val today = LocalDate.of(2026, 12, 2)
+
+        assertEquals(today, TecScheduleUpdates(folder.root, signingKey = testKey).parseSignedManifest(signed, today).published)
+        // Signed by another key: the one built into the app did not sign this fixture.
+        assertThrows(IOException::class.java) { TecScheduleUpdates(folder.root).parseSignedManifest(signed, today) }
+
+        val envelope = org.json.JSONObject(signed.decodeToString())
+        val manifest = java.util.Base64.getDecoder().decode(envelope.getString("manifest")).decodeToString()
+        val forged = envelope.put("manifest", java.util.Base64.getEncoder()
+            .encodeToString(manifest.replace("2026-12-02", "2026-12-01").toByteArray())).toString().toByteArray()
+        val updates = TecScheduleUpdates(folder.root, signingKey = testKey)
+        assertThrows(IOException::class.java) { updates.parseSignedManifest(forged, today) }
+        // A bare manifest, or one whose signature field is missing or not base64, is refused too.
+        assertThrows(IOException::class.java) { updates.parseSignedManifest(manifest.toByteArray(), today) }
+        val unsigned = org.json.JSONObject(signed.decodeToString()).apply { remove("signature") }.toString().toByteArray()
+        assertThrows(IOException::class.java) { updates.parseSignedManifest(unsigned, today) }
+        val garbage = org.json.JSONObject(signed.decodeToString()).put("signature", "%%%").toString().toByteArray()
+        assertThrows(IOException::class.java) { updates.parseSignedManifest(garbage, today) }
+    }
+
     /** Fixture written by server/schedule_v2.make_patch: the app must rebuild exactly the same bytes. */
     @Test fun appliesPatchesProducedByThePublisher() {
         fun resource(name: String) = checkNotNull(javaClass.classLoader!!.getResourceAsStream("patch/$name")).readBytes()

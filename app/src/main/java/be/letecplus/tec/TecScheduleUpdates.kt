@@ -6,8 +6,14 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.security.GeneralSecurityException
+import java.security.KeyFactory
 import java.security.MessageDigest
+import java.security.PublicKey
+import java.security.Signature
+import java.security.spec.X509EncodedKeySpec
 import java.time.LocalDate
+import java.util.Base64
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.json.JSONObject
@@ -16,6 +22,9 @@ import org.tukaani.xz.XZInputStream
 import org.tukaani.xz.XZOutputStream
 
 private const val MANIFEST_LIMIT = 2 * 1024 * 1024
+internal const val SIGNED_MANIFEST = "manifest.signed.json"
+// The signed file carries the manifest in base64 (4/3 of its size) plus the signature.
+private const val SIGNED_MANIFEST_LIMIT = MANIFEST_LIMIT / 3 * 4 + 64 * 1024
 private const val BLOCK_LIMIT = 32 * 1024 * 1024
 private const val RAW_BLOCK_LIMIT = 32 * 1024 * 1024
 private const val TOTAL_LIMIT = 256L * 1024 * 1024
@@ -43,6 +52,43 @@ internal object ScheduleMobileData {
     )
 }
 
+/**
+ * The catalogue is trusted only when signed (ECDSA P-256, SHA-256) by the key of vidgame/letec-horaires: the
+ * publication workflow holds the private key in the secret LETEC_SCHEDULE_SIGNING_KEY. Blocks, patches and packs
+ * are then covered by the SHA-256 hashes listed in the signed manifest.
+ */
+internal object ScheduleSigning {
+    private const val PUBLIC_KEY =
+        "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEykRFmawXzMxu1fxAT1XYTgKV06WkD3LCgMIHABPDYJoOWIdxnBRQOemU8ZrqQrFPxegs6uTT6JRwlZSAL0TQdA=="
+
+    val publicKey: PublicKey by lazy { decodePublicKey(PUBLIC_KEY) }
+
+    fun decodePublicKey(base64: String): PublicKey =
+        KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(Base64.getDecoder().decode(base64.trim())))
+
+    /** The manifest bytes held by a signed catalogue file, once their signature by [key] is checked. */
+    fun open(contents: ByteArray, key: PublicKey): ByteArray {
+        val (manifest, signature) = try {
+            val json = JSONObject(contents.toString(Charsets.UTF_8))
+            Base64.getDecoder().decode(json.getString("manifest")) to Base64.getDecoder().decode(json.getString("signature"))
+        } catch (error: Exception) {
+            throw IOException("Catalogue GTFS signé illisible", error)
+        }
+        if (manifest.size > MANIFEST_LIMIT) throw IOException("Catalogue GTFS trop volumineux")
+        val valid = try {
+            Signature.getInstance("SHA256withECDSA").run {
+                initVerify(key)
+                update(manifest)
+                verify(signature)
+            }
+        } catch (_: GeneralSecurityException) {
+            false
+        }
+        if (!valid) throw IOException("Signature du catalogue GTFS invalide")
+        return manifest
+    }
+}
+
 /** [limit] is in bytes; 0 means mobile downloads are disabled. */
 internal fun canDownloadScheduleOnMobile(limit: Long, bytes: Long) = bytes in 0 until limit
 
@@ -53,6 +99,8 @@ internal fun canDownloadScheduleOnMobile(limit: Long, bytes: Long) = bytes in 0 
  */
 internal class TecScheduleUpdates(
     private val directory: File,
+    /** Key that must have signed the catalogue; tests use their own. */
+    private val signingKey: PublicKey? = null,
     /** Reads a published file instead of the network; used by tests and benchmarks. */
     private val source: ((url: String) -> InputStream)? = null,
 ) {
@@ -96,11 +144,15 @@ internal class TecScheduleUpdates(
     }
 
     fun manifest(base: String, network: Network): Manifest {
-        val contents = tecGet("$base/manifest.json", "application/json", network = network, revalidate = true) { response, _ ->
-            response.inputStream.use { it.readNBytesCompat(MANIFEST_LIMIT) }
+        val contents = tecGet("$base/$SIGNED_MANIFEST", "application/json", network = network, revalidate = true) { response, _ ->
+            response.inputStream.use { it.readNBytesCompat(SIGNED_MANIFEST_LIMIT) }
         }
-        return parseManifest(contents)
+        return parseSignedManifest(contents)
     }
+
+    /** A signed catalogue file (see [ScheduleSigning]): refused unless signed by the publication key. */
+    fun parseSignedManifest(contents: ByteArray, today: LocalDate = LocalDate.now(tecZone)): Manifest =
+        parseManifest(ScheduleSigning.open(contents, signingKey ?: ScheduleSigning.publicKey), today)
 
     fun parseManifest(contents: ByteArray, today: LocalDate = LocalDate.now(tecZone)): Manifest {
         val json = JSONObject(contents.toString(Charsets.UTF_8))

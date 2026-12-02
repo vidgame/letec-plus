@@ -1,3 +1,4 @@
+import base64
 from datetime import date
 import hashlib
 import lzma
@@ -31,12 +32,30 @@ class SchedulePublisherTest(unittest.TestCase):
             "agency.txt": ["agency_id,agency_name", "TEC,LETEC"],
         }
 
-    def publish(self):
+    def publish(self, signing_key=None):
         archive = self.root / "source.zip"
         with ZipFile(archive, "w") as zip_file:
             for name, rows in self.tables.items():
                 zip_file.writestr(name, ("\r\n".join(rows) + "\r\n").encode("utf-8"))
-        return publish(archive, self.root, self.date)
+        return publish(archive, self.root, self.date, signing_key=signing_key)
+
+    def verifies(self, key_pem, data, signature):
+        """True when openssl accepts signature over data with the public half of key_pem."""
+        work = Path(self.enterContext(TemporaryDirectory()))
+        (work / "key.pem").write_bytes(key_pem)
+        (work / "public.pem").write_bytes(schedule_v2.openssl("pkey", "-in", str(work / "key.pem"), "-pubout"))
+        (work / "data").write_bytes(data)
+        (work / "sig").write_bytes(signature)
+        try:
+            schedule_v2.openssl("dgst", "-sha256", "-verify", str(work / "public.pem"), "-signature", str(work / "sig"),
+                                str(work / "data"))
+            return True
+        except ValueError:
+            return False
+
+    @staticmethod
+    def new_key(curve="P-256"):
+        return schedule_v2.openssl("genpkey", "-algorithm", "EC", "-pkeyopt", f"ec_paramgen_curve:{curve}")
 
     def v2(self):
         return json.loads((self.root / "schedule" / "v2" / "manifest.json").read_bytes())
@@ -178,6 +197,31 @@ class SchedulePublisherTest(unittest.TestCase):
         second = self.v2()["pack"]["sha256"]
         self.assertNotEqual(first, second)
         self.assertEqual([f"{second}.xz"], sorted(path.name for path in packs.glob("*.xz")))
+
+    def test_signed_manifest_holds_the_manifest_and_its_signature(self):
+        key = self.new_key()
+        self.publish(key)
+        envelope = json.loads((self.output / schedule_v2.SIGNED_MANIFEST).read_bytes())
+        manifest = base64.b64decode(envelope["manifest"])
+        signature = base64.b64decode(envelope["signature"])
+        self.assertEqual((self.output / "manifest.json").read_bytes(), manifest)
+        self.assertTrue(self.verifies(key, manifest, signature))
+        self.assertFalse(self.verifies(key, manifest.replace(b'"version":2', b'"version":3'), signature))
+        self.assertFalse(self.verifies(self.new_key(), manifest, signature))
+
+    def test_unsigned_publication_removes_the_previous_signed_manifest(self):
+        self.publish(self.new_key())
+        self.publish()
+        self.assertFalse((self.output / schedule_v2.SIGNED_MANIFEST).exists())
+
+    def test_key_that_is_not_p256_is_refused_before_anything_is_written(self):
+        self.publish(self.new_key())
+        names = ("manifest.json", schedule_v2.SIGNED_MANIFEST)
+        before = [(self.output / name).read_bytes() for name in names]
+        self.tables["stops.txt"].append("C,Gare")
+        with self.assertRaisesRegex(ValueError, "P-256"):
+            self.publish(self.new_key("P-384"))
+        self.assertEqual(before, [(self.output / name).read_bytes() for name in names])
 
     def test_patches_chain_across_publications_and_expire(self):
         stops = self.tables["stops.txt"]

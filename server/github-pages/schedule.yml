@@ -26,7 +26,10 @@ jobs:
           python-version: '3.12'
       - run: python -m unittest server.test_publish_schedule
       # The previous publication provides the blocks the v2 patches start from, and the patches still kept.
+      # The apps only trust a catalogue signed by this key (EC P-256 PEM); its public half is built into the app.
       - run: python -m server.publish_schedule --output publication --previous https://vidgame.github.io/letec-horaires
+        env:
+          LETEC_SCHEDULE_SIGNING_KEY: ${{ secrets.LETEC_SCHEDULE_SIGNING_KEY }}
       - run: python attribution.py
       - uses: actions/upload-pages-artifact@v4
         with:

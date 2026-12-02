@@ -4,13 +4,15 @@ Apps that are several publications behind follow a chain of patches from a block
 need everything download the full blocks or the snapshot. Patches are kept for PATCH_DAYS days.
 """
 
+import base64
 from datetime import date, timedelta
 from difflib import SequenceMatcher
 import hashlib
 import json
 import lzma
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+import subprocess
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
@@ -21,6 +23,9 @@ PATCH_DAYS = 30
 PATCH_MAX_RATIO = 0.6
 MAX_MANIFEST_V2 = 2 * 1024**2
 MAX_RAW_BLOCK = 32 * 1024**2
+# manifest.json and its ECDSA P-256 signature in one file: the app reads both in a single response, so a CDN can
+# never pair a manifest with the signature of another publication. Older apps keep reading manifest.json.
+SIGNED_MANIFEST = "manifest.signed.json"
 
 
 def write_atomic(path: Path, data: bytes):
@@ -35,6 +40,41 @@ def write_atomic(path: Path, data: bytes):
     finally:
         if temporary_path is not None:
             temporary_path.unlink(missing_ok=True)
+
+
+def openssl(*arguments, data: bytes | None = None) -> bytes:
+    result = subprocess.run(["openssl", *arguments], input=data, capture_output=True, check=False)
+    if result.returncode != 0:
+        raise ValueError(f"openssl {arguments[0]} : {result.stderr.decode(errors='replace').strip()}")
+    return result.stdout
+
+
+def sign(data: bytes, key_pem: bytes) -> bytes:
+    """DER ECDSA P-256 / SHA-256 signature of data, made with openssl so the publisher needs no extra package.
+
+    The signature is checked with the public key before it is returned: a wrong key never reaches the apps.
+    """
+    with TemporaryDirectory(prefix="letec-sign-") as work:
+        key = Path(work) / "key.pem"
+        key.write_bytes(key_pem)
+        if b"NIST CURVE: P-256" not in openssl("pkey", "-in", str(key), "-noout", "-text"):
+            raise ValueError("La clé de signature du catalogue doit être une clé EC P-256")
+        public = Path(work) / "public.pem"
+        public.write_bytes(openssl("pkey", "-in", str(key), "-pubout"))
+        message = Path(work) / "manifest.json"
+        message.write_bytes(data)
+        signature = Path(work) / "manifest.sig"
+        signature.write_bytes(openssl("dgst", "-sha256", "-sign", str(key), str(message)))
+        openssl("dgst", "-sha256", "-verify", str(public), "-signature", str(signature), str(message))
+        return signature.read_bytes()
+
+
+def signed_manifest(encoded: bytes, key_pem: bytes) -> bytes:
+    envelope = {
+        "manifest": base64.b64encode(encoded).decode("ascii"),
+        "signature": base64.b64encode(sign(encoded, key_pem)).decode("ascii"),
+    }
+    return json.dumps(envelope, separators=(",", ":")).encode("utf-8")
 
 
 def sha256(data: bytes) -> str:
@@ -200,8 +240,12 @@ def write_pack(root: Path, tables) -> dict:
     return {"sha256": name, "size": size}
 
 
-def publish_v2(root: Path, published: date, tables, snapshot: dict, previous: PreviousPublication, write_atomic):
-    """tables: [(name, [(bucket_key, raw_hash, raw_size, xz_size)])]. Blocks are already in root/blocks."""
+def publish_v2(root: Path, published: date, tables, snapshot: dict, previous: PreviousPublication, write_atomic,
+               signing_key: bytes | None = None):
+    """tables: [(name, [(bucket_key, raw_hash, raw_size, xz_size)])]. Blocks are already in root/blocks.
+
+    With signing_key (PEM, EC P-256), also writes SIGNED_MANIFEST, the manifest the apps trust.
+    """
     patches_dir = root / "patches"
     patches_dir.mkdir(parents=True, exist_ok=True)
     patches, seen = [], set()
@@ -253,9 +297,15 @@ def publish_v2(root: Path, published: date, tables, snapshot: dict, previous: Pr
         manifest["patches"].sort(key=lambda entry: entry["published"])
         del manifest["patches"][: max(1, len(manifest["patches"]) // 10)]
         encoded = json.dumps(manifest, separators=(",", ":")).encode("utf-8")
+    # Signed before anything is written: a signing failure leaves the previous publication untouched.
+    signed = signed_manifest(encoded, signing_key) if signing_key else None
     buckets = {name: {key: d for key, d, _, _ in blocks} for name, blocks in tables}
     write_atomic(root / "buckets.json", json.dumps(buckets, separators=(",", ":")).encode("utf-8"))
     write_atomic(root / "manifest.json", encoded)
+    if signed:
+        write_atomic(root / SIGNED_MANIFEST, signed)
+    else:
+        (root / SIGNED_MANIFEST).unlink(missing_ok=True)
     # Files only the previous manifest named go once the new one is in place.
     kept = {entry["sha256"] for entry in manifest["patches"]}
     for file in patches_dir.iterdir():
