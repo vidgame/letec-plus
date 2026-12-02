@@ -68,6 +68,8 @@ internal class LineCoursesDialog(
     initialDirectionKey: String? = null,
     initialDepartureKey: TecTripKey? = null,
     private val directionChanged: (String?) -> Unit = {},
+    /** The departure whose stops are listed, so the map can draw that trip's own route (or null for none). */
+    private val departureChanged: (TecTripKey?) -> Unit = {},
     initialFavorite: Boolean = false,
     toggleFavorite: (() -> Boolean)? = null,
 ) {
@@ -94,6 +96,11 @@ internal class LineCoursesDialog(
     private var directionsLoading = true
     private var departureToRestore = initialDepartureKey
     private var selectedCourse: TecLineCourse? = null
+        set(value) {
+            val changed = field?.key != value?.key
+            field = value
+            if (changed) departureChanged(value?.key)
+        }
     val displayedDeparture get() = selectedCourse?.key ?: departureToRestore
     private var stops = emptyList<TecTripStop>()
     private val date = actionButton(ink, ::showCalendar).apply {

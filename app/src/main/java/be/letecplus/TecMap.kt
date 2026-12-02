@@ -177,6 +177,10 @@ internal class TecMap(
     private var foreground = false
     private var search: TecSearchDialog? = null
     private var lineCourses: LineCoursesDialog? = null
+    /** Departure picked in the line timetable: its own route replaces the whole line's on the map. */
+    private var timetableTripKey: TecTripKey? = null
+    private var timetableTrip: TecTripSchedule? = null
+    private var timetableTripJob: Job? = null
     private var selectedLine: TecSearchLine? = null
     private var lineCourseDay: LocalDate? = null
     var lineCourseDirection = initialLineDirection.takeIf { initialRouteId != null }
@@ -904,6 +908,7 @@ internal class TecMap(
             },
             closed = {
                 lineCourses = null
+                showTimetableDeparture(null)
                 screen.showLineTimetable(null)
                 updateLive()
                 updateTripPolling()
@@ -911,6 +916,7 @@ internal class TecMap(
             initialDirectionKey = lineCourseDirection,
             initialDepartureKey = departureKey,
             directionChanged = { lineCourseDirection = it },
+            departureChanged = ::showTimetableDeparture,
             initialFavorite = favorites.hasLine(routeId),
             toggleFavorite = {
                 val selected = selectedLine?.takeIf { it.routeId == routeId }
@@ -928,6 +934,31 @@ internal class TecMap(
         }
         updateLive()
     }
+
+    /**
+     * Some lines take a different route depending on the hour (a longer loop at peak times): the map follows the
+     * departure selected in the timetable instead of drawing every route of the line at once.
+     */
+    private fun showTimetableDeparture(key: TecTripKey?) {
+        if (key == timetableTripKey) return
+        timetableTripKey = key
+        timetableTripJob?.cancel()
+        if (key == null) {
+            timetableTrip = null
+            renderTrace()
+            return
+        }
+        timetableTripJob = scope.launch {
+            val schedule = withContext(Dispatchers.IO) { repository.schedule.trip(key) }
+            if (timetableTripKey != key) return@launch
+            timetableTrip = schedule
+            renderTrace()
+        }
+    }
+
+    /** The timetable's departure, while the timetable (and no single trip) is what the map shows. */
+    private fun timetableTripShown(): TecTripSchedule? =
+        timetableTrip?.takeIf { lineCourses != null && selectedCourse == null && selected == null }
 
     private fun fitLine() {
         val points = lineMap?.stops.orEmpty().map { LatLng(it.point.latitude, it.point.longitude) }.distinct()
@@ -1663,7 +1694,10 @@ internal class TecMap(
             schedule != null && shape.size >= 2 ->
                 listOf(TecLineTrace(shape, tripMode() ?: TecMode.BUS, approximate = !schedule.hasOfficialTrace))
             schedule != null || selectedCourse != null -> emptyList()
-            else -> lineMap?.traces.orEmpty()
+            else -> timetableTripShown()?.takeIf { it.mapTrace.size >= 2 }?.let { trip ->
+                listOf(TecLineTrace(trip.mapTrace, trip.mode.takeUnless { it == TecMode.OTHER } ?: TecMode.BUS,
+                    approximate = !trip.hasOfficialTrace))
+            } ?: lineMap?.traces.orEmpty()
         }
         if (traces != renderedTraces) {
             renderedTraces = traces
@@ -1695,7 +1729,9 @@ internal class TecMap(
             mapJourney == null && routeFilter == null && selected == null && selectedCourse == null -> spacedNearbyStops()
             !enabled || mapJourney != null -> emptyList()
             tripSchedule != null || selectedCourse != null -> tripStops.distinctBy(TecStop::id)
-            else -> lineMap?.stops.orEmpty()
+            else -> timetableTripShown()?.stops?.mapNotNull { stop -> stop.point?.let { TecStop(stop.id, stop.name, it) } }
+                ?.distinctBy(TecStop::id)?.takeIf { it.isNotEmpty() }
+                ?: lineMap?.stops.orEmpty()
         }
         val metroStops = if (tripSchedule == null) lineMap?.metroStopIds.orEmpty()
             else if (tripMode() == TecMode.METRO) tripStops.map(TecStop::id).toSet() else emptySet()
