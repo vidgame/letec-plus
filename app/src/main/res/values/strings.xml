@@ -144,7 +144,6 @@
     <string name="tec_data_date_unknown">indisponible</string>
     <string name="tec_live_disabled">L’affichage du direct est désactivé.</string>
     <string name="tec_source_link">Source des données</string>
-    <string name="tec_schedule_title">Horaires TEC</string>
     <string name="tec_schedule_loading">Préparation des horaires hors ligne…</string>
     <string name="tec_schedule_local_unavailable">Horaires hors ligne indisponibles.</string>
     <string name="tec_schedule_downloading">Téléchargement des horaires TEC…</string>
@@ -152,12 +151,7 @@
     <string name="tec_schedule_importing">Import des horaires TEC sur cet appareil… Le premier import peut prendre quelques minutes.</string>
     <string name="tec_schedule_unavailable">Horaires indisponibles. Ils seront téléchargés quand la connexion le permettra.</string>
     <string name="tec_schedule_outdated">Le calendrier local ne couvre pas cette date. Une nouvelle vérification sera effectuée automatiquement.</string>
-    <string name="tec_schedule_no_stops">Aucun arrêt de bus TEC à moins de 3 km du centre de la carte.</string>
-    <string name="tec_schedule_stops">Arrêts à proximité</string>
-    <string name="tec_stop_item">%1$s · %2$d m</string>
-    <string name="tec_scheduled_only">Départs prévus · heure belge</string>
     <string name="tec_departure_row">%1$s  ·  Ligne %2$s\n%3$s</string>
-    <string name="tec_schedule_no_departures">Aucun départ prévu dans les prochains jours.</string>
     <string name="tec_vehicle_title">Véhicule TEC</string>
     <string name="tec_bus_title">Bus TEC · ligne %1$s</string>
     <string name="tec_metro_title">Métro TEC · ligne %1$s</string>

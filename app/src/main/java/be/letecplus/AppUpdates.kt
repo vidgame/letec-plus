@@ -128,6 +128,17 @@ internal object AppUpdates {
     private fun apkFile(context: Context, release: AppRelease) =
         File(File(context.noBackupFilesDir, "updates").apply { mkdirs() }, "letec-plus-${release.versionCode}.apk")
 
+    /** Deletes downloaded APKs that are already installed (or older): they are no longer needed. */
+    fun cleanup(context: Context) {
+        val versionedApk = Regex("letec-plus-(\\d+)\\.apk(\\.part)?")
+        synchronized(downloadLock) {
+            File(context.noBackupFilesDir, "updates").listFiles()?.forEach { file ->
+                val version = versionedApk.matchEntire(file.name)?.groupValues?.get(1)?.toIntOrNull()
+                if (version == null || version <= BuildConfig.VERSION_CODE) file.delete()
+            }
+        }
+    }
+
     /** Held while an APK is downloaded: the background job and the activity share the same files. */
     private val downloadLock = Any()
 

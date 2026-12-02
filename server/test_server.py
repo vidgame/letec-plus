@@ -92,6 +92,12 @@ class RelayIntegrationTest(unittest.TestCase):
         self.assertEqual((status, body), (304, b""))
         self.assertEqual(self.upstream_calls, [("vehicle-position", INITIAL_KEY)])
 
+    def test_routes_ignore_the_query_string(self):
+        self.assertEqual(self.request(POSITIONS + "?format=protobuf")[0], 200)
+        self.assertEqual(self.request("/healthz?probe=1")[0], 200)
+        self.assertEqual(self.request("/admin?x=1")[0], 401)
+        self.assertEqual(self.upstream_calls, [("vehicle-position", INITIAL_KEY)])
+
     def test_alert_cache_duration_is_a_setting(self):
         status, _, _ = self.update_settings(alert_cache_seconds=0, min_interval_seconds=0, max_calls_per_minute=600)
         self.assertEqual(status, 200)

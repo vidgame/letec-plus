@@ -61,7 +61,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -192,13 +191,17 @@ internal object JourneyAlertScheduler {
         val located = if (alert.fromCurrentLocation) currentPlace(context) else null
         val origin = located ?: alert.journey.from
         val departure = Instant.now()
-        val journeys = withTimeout(30_000) {
+        // withTimeout would throw a CancellationException, which the job rethrows without finishing: a search
+        // that takes too long is reported as a failure instead.
+        var timedOut = true
+        val journeys = withTimeoutOrNull(30_000) {
             withContext(Dispatchers.IO) {
                 val job = currentCoroutineContext()
                 repository.schedule.journeys(origin, alert.journey.to, departure,
                     repository.tripUpdates.snapshot, repository.live.snapshot) { job.ensureActive() }
-            }
+            }.also { timedOut = false }
         }
+        if (timedOut) throw java.io.IOException("Calcul du trajet trop long")
         val originNote = when {
             located != null -> context.getString(R.string.journey_alert_from_here)
             alert.fromCurrentLocation -> context.getString(R.string.journey_alert_from_saved, alert.journey.from.name)
