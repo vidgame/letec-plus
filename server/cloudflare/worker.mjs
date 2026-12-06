@@ -1,6 +1,12 @@
 import { dashboard } from "./dashboard.mjs";
+import { DelayCollector } from "./delay-history.mjs";
+import { decodeTripUpdates } from "./gtfs-rt.mjs";
 
-const defaults = { enabled: true, min_interval_seconds: 5, cache_ttl_seconds: 30, alert_cache_seconds: 600, max_calls_per_minute: 4, api_key: "" };
+const defaults = { enabled: true, min_interval_seconds: 5, cache_ttl_seconds: 30, alert_cache_seconds: 600, max_calls_per_minute: 4, api_key: "",
+  // Delay history (docs/prevision-retards.md): off until switched on in /admin.
+  collect_delays: false, delay_history_days: 42 };
+const booleanSettings = new Set(["enabled", "collect_delays"]);
+const collectEverySeconds = 60;
 const feeds = new Map([
   ["/v1/tec/vehicle-position", 2 * 1024 ** 2],
   ["/v1/tec/trip-update", 8 * 1024 ** 2],
@@ -18,7 +24,8 @@ export default {
   fetch(request, env) {
     const path = new URL(request.url).pathname;
     if (path === "/healthz" && request.method === "GET") return new Response("ok\n");
-    if ((feeds.has(path) && request.method === "GET") || path === "/admin" || path === "/admin/settings") {
+    if ((feeds.has(path) && request.method === "GET") || path === "/admin" || path === "/admin/settings" ||
+        (path === "/history/trips" && request.method === "GET")) {
       return env.RELAY.get(env.RELAY.idFromName("tec")).fetch(request);
     }
     return new Response("Introuvable", { status: 404 });
@@ -53,33 +60,17 @@ export class TecRelay {
       this.key = key && key.secret === secret ? key : null;
       this.settings = { ...defaults, ...stored, api_key: this.key ? this.key.value : secret };
       this.budget = values.get("budget") || { calls: [], publicCalls: [], last: 0, publicRetry: 0, subscribedRetry: 0 };
+      this.delays = new DelayCollector(this.sql);
+      await this.armCollector();
     });
   }
 
   async fetch(request) {
     const path = new URL(request.url).pathname;
     if (path.startsWith("/admin")) return this.admin(request, path);
+    if (path === "/history/trips") return this.history(request);
     if (!this.settings.enabled) return unavailable(503, 60);
-    const cached = this.cache.get(path);
-    let result;
-    const ttl = path === "/v1/tec/alert" ? this.settings.alert_cache_seconds : this.settings.cache_ttl_seconds;
-    if (cached && Date.now() - cached.at < ttl * 1000) {
-      this.record(path, "cache_hits");
-      result = cached;
-    } else {
-      const generation = this.generation;
-      let pending = this.pending.get(path);
-      if (!pending) {
-        pending = this.refresh(path, generation);
-        this.pending.set(path, pending);
-      }
-      try {
-        result = await pending;
-      } finally {
-        if (this.pending.get(path) === pending) this.pending.delete(path);
-      }
-      if (generation !== this.generation) return unavailable(503, 1);
-    }
+    const result = await this.load(path, true);
     if (!result.body) {
       if (result.status === 429) this.record(path, "rate_limited");
       return unavailable(result.status, result.retry);
@@ -92,6 +83,84 @@ export class TecRelay {
         "Content-Type": "application/protobuf", "Cache-Control": "no-cache",
         "X-Letec-Source": result.source, ETag: result.etag,
       },
+    });
+  }
+
+  // Cached feed, or one upstream call shared by every caller waiting for the same feed.
+  async load(path, countHit) {
+    const cached = this.cache.get(path);
+    const ttl = path === "/v1/tec/alert" ? this.settings.alert_cache_seconds : this.settings.cache_ttl_seconds;
+    if (cached && Date.now() - cached.at < ttl * 1000) {
+      if (countHit) this.record(path, "cache_hits");
+      return cached;
+    }
+    const generation = this.generation;
+    let pending = this.pending.get(path);
+    if (!pending) {
+      pending = this.refresh(path, generation);
+      this.pending.set(path, pending);
+    }
+    let result;
+    try {
+      result = await pending;
+    } finally {
+      if (this.pending.get(path) === pending) this.pending.delete(path);
+    }
+    return generation === this.generation ? result : { status: 503, retry: 1 };
+  }
+
+  async armCollector() {
+    if (this.settings.collect_delays && !(await this.state.storage.getAlarm())) {
+      await this.state.storage.setAlarm(Date.now() + 1000);
+    }
+  }
+
+  // Every minute while collect_delays is on: reads trip-update (through the shared cache and budget) and keeps
+  // the delays. Needs a Belgian Mobility key: the public access allows far fewer calls than one a minute.
+  async alarm() {
+    if (!this.settings.collect_delays) return;
+    try {
+      if (!this.settings.enabled || !this.settings.api_key) return;
+      const result = await this.load("/v1/tec/trip-update", false);
+      if (result.body && result !== this.lastCollected) {
+        this.lastCollected = result;
+        if (this.delays.ingest(decodeTripUpdates(result.body))) this.record("/v1/tec/delay-history", "snapshots");
+      }
+      const now = Math.floor(Date.now() / 1000);
+      this.delays.flush(now);
+      const today = dateKey(now * 1000);
+      if (this.delayPurgeDate !== today) {
+        this.delays.purge(now, this.settings.delay_history_days);
+        this.delayPurgeDate = today;
+      }
+    } catch (error) {
+      this.record("/v1/tec/delay-history", "errors");
+      console.error("Collecte des retards", error);
+    } finally {
+      await this.state.storage.setAlarm(Date.now() + collectEverySeconds * 1000);
+    }
+  }
+
+  // GET /history/trips?since=YYYYMMDD&after=date|trip — NDJSON pages for the publisher, with
+  // "Authorization: Bearer <LETEC_HISTORY_TOKEN>". The next page starts after the X-Letec-Next header.
+  async history(request) {
+    const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
+    const token = this.env.LETEC_HISTORY_TOKEN;
+    if (!token || token.length < 32) return new Response("Historique indisponible", { status: 503, headers });
+    const expected = new TextEncoder().encode(`Bearer ${token}`);
+    const actual = new TextEncoder().encode(request.headers.get("Authorization") || "");
+    if (actual.length !== expected.length || !crypto.subtle.timingSafeEqual(actual, expected)) {
+      return new Response("Jeton requis", { status: 401, headers });
+    }
+    const params = new URL(request.url).searchParams;
+    const since = params.get("since") || "00000000";
+    const after = params.get("after") || "";
+    if (!/^\d{8}$/.test(since) || after.length > 300) return new Response("Paramètres invalides", { status: 400, headers });
+    const rows = this.delays.page({ since, after, limit: 1000 });
+    const last = rows.at(-1);
+    if (last) headers["X-Letec-Next"] = `${last.service_date}|${last.trip_id}`;
+    return new Response(rows.map(row => JSON.stringify(row)).join("\n"), {
+      headers: { ...headers, "Content-Type": "application/x-ndjson; charset=utf-8" },
     });
   }
 
@@ -198,7 +267,7 @@ export class TecRelay {
       const now = Date.now();
       const dates = Array.from({ length: historyDays }, (_, i) => dateKey(now - (historyDays - 1 - i) * day));
       const rows = this.sql.exec("SELECT date, feed, metric, total FROM usage_daily WHERE date >= ?", dates[0]).toArray();
-      return new Response(dashboard(this.settings, dates, rows, nonce), { headers: {
+      return new Response(dashboard(this.settings, dates, rows, nonce, this.delays.status()), { headers: {
         ...headers, "Content-Type": "text/html; charset=utf-8",
         "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'`,
       } });
@@ -231,6 +300,7 @@ export class TecRelay {
         this.feedRetry.clear();
       }
       this.settings = settings;
+      await this.armCollector();
     });
     return Response.json({ ok: true }, { headers });
   }
@@ -265,8 +335,11 @@ function validSettings(values) {
   return values && typeof values === "object" && !Array.isArray(values) &&
     Object.entries(values).every(([name, value]) => {
       if (!Object.hasOwn(defaults, name)) return false;
-      if (name === "enabled") return typeof value === "boolean";
+      if (booleanSettings.has(name)) return typeof value === "boolean";
       if (name === "api_key") return typeof value === "string" && /^[!-~]{0,512}$/.test(value) && value.trim() === value;
-      return Number.isInteger(value) && (name === "max_calls_per_minute" ? value >= 1 && value <= 600 : value >= 0 && value <= 86400);
+      if (!Number.isInteger(value)) return false;
+      if (name === "max_calls_per_minute") return value >= 1 && value <= 600;
+      if (name === "delay_history_days") return value >= 1 && value <= 120;
+      return value >= 0 && value <= 86400;
     });
 }

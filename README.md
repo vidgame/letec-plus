@@ -196,6 +196,7 @@ The last command must return the new `update.json`. Do not mark the release as a
 - `app/`: Android app (Kotlin)
 - `app/src/main/java/be/letecplus/tec/`: TEC data, GTFS in SQLite, live data, journey planning
 - `server/`: live data relay (Python or Cloudflare Worker) and timetable publication on GitHub Pages
+- `docs/prevision-retards.md`: delay prediction prototype (history collected by the Cloudflare relay, off by default; in French)
 
 ## Data
 

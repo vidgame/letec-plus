@@ -12,7 +12,7 @@ const feeds = [
 const number = new Intl.NumberFormat("fr-BE");
 const shortDate = date => date.slice(8) + "/" + date.slice(5, 7);
 
-export function dashboard(settings, dates, rows, nonce) {
+export function dashboard(settings, dates, rows, nonce, delays = {}) {
   const today = dates.at(-1);
   const totals = metrics.map(([metric]) => rows.reduce((sum, row) =>
     sum + (row.date === today && row.metric === metric ? row.total : 0), 0));
@@ -80,6 +80,10 @@ th,td{padding:8px;border-bottom:1px solid var(--line);text-align:right}th:first-
 <fieldset><legend>Fréquence et cache</legend><div class="fields">
 ${fields.map(([id, label, min, max, hint]) => `<label class="field">${label}<input name="${id}" type="number" value="${settings[id]}" min="${min}" max="${max}" required><small>${hint}</small></label>`).join("")}
 </div></fieldset>
+<fieldset><legend>Historique des retards</legend>
+<label class="check"><input type="checkbox" name="collect_delays" ${settings.collect_delays ? "checked" : ""}> Collecter les retards chaque minute</label>
+<small>Demande une clé Belgian Mobility. ${delays.trips ? `${number.format(delays.trips)} courses sur ${delays.days} jour(s) (${delays.first} → ${delays.last}), ${number.format(delays.inMemory ?? 0)} en cours.` : "Aucune course enregistrée."}</small>
+<div class="fields"><label class="field">Conservation (jours)<input name="delay_history_days" type="number" value="${settings.delay_history_days}" min="1" max="120" required><small>Les courses plus anciennes sont effacées.</small></label></div></fieldset>
 <fieldset><legend>Clé Belgian Mobility</legend><label class="field">Nouvelle clé<input name="api_key" type="password" autocomplete="new-password" maxlength="512"><small>Laisse vide pour conserver la clé actuelle. Un nouveau secret BMC_API_KEY remplace la clé saisie ici.</small></label>
 <label class="check"><input name="remove_key" type="checkbox"> Retirer la clé</label></fieldset>
 <div class="actions"><button>Enregistrer</button><output role="status"></output></div>
@@ -137,7 +141,7 @@ form.addEventListener("submit", async event => {
   event.preventDefault();
   const button = form.querySelector("button");
   const output = form.querySelector("output");
-  const changes = { enabled: form.elements.enabled.checked };
+  const changes = { enabled: form.elements.enabled.checked, collect_delays: form.elements.collect_delays.checked };
   for (const field of form.querySelectorAll("input[type=number]")) changes[field.name] = field.valueAsNumber;
   if (form.elements.remove_key.checked) changes.api_key = "";
   else if (form.elements.api_key.value.trim()) changes.api_key = form.elements.api_key.value.trim();
