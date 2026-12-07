@@ -3,6 +3,8 @@ main = "worker.mjs"
 compatibility_date = "2026-10-01"
 workers_dev = true
 preview_urls = false
+# Variables set in the Cloudflare dashboard survive a deploy.
+keep_vars = true
 
 [[durable_objects.bindings]]
 name = "RELAY"
