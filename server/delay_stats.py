@@ -1,13 +1,15 @@
 """Delay statistics from the history the relay collects (docs/prevision-retards.md).
 
 Steps: fetch the stored trips from the relay (or a saved NDJSON file), resolve each stop against the static GTFS
-(route, direction, planned time, delay), group the delays by stop / day type / half hour, check the result on
-the last days, and write a compact file for the app.
+(route, direction, planned time, delay), group the delays by stop / day type / half hour, compare several
+predictors on the last days, and write a compact file for the app.
 
     python -m server.delay_stats --relay https://<relais> --gtfs gtfs.zip --evaluate-days 7 --output delays.json
-    (token in LETEC_HISTORY_TOKEN; --save-history keeps the raw rows to run again offline with --history)
 
-Not wired to the publication yet: signing (schedule_v2.signed_manifest) and the app side are left to do.
+Access to the relay: LETEC_HISTORY_TOKEN, or inside GitHub Actions (permissions: id-token: write) an OIDC token
+requested for the audience "letec-relay". --save-history keeps the raw rows, to run again offline with --history.
+
+Not wired to the app yet: signing (schedule_v2.signed_manifest), publication and display are left to do.
 """
 
 import argparse
@@ -16,9 +18,13 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 import io
 import json
+import lzma
 import os
 from pathlib import Path
 from statistics import median
+import time as clock
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
 from zoneinfo import ZoneInfo
@@ -27,11 +33,18 @@ TIMEZONE = ZoneInfo("Europe/Brussels")
 SLOT_SECONDS = 30 * 60
 # Below this many observations a bucket is not published: one bad day would decide the prediction.
 MIN_SAMPLES = 8
+# Weight of the line/direction bucket when blending it with a stop bucket: a stop with SHRINK observations counts
+# as much as its line. Few observations at a stop lean on the line, many on the stop itself.
+SHRINK = 20
 # "En retard" for the share shown to users. Arbitrary: to be decided with real data.
 LATE_SECONDS = 3 * 60
 # Values beyond this are feed errors rather than delays.
 MAX_ABS_DELAY = 2 * 3600
+# TEC gives `time` to the second and `delay` rounded to the minute: both agree within a minute when `time` is the
+# predicted time. Past this, `time` is taken for the planned time and only `delay` is used.
+TIME_DELAY_AGREEMENT = 90
 DAY_TYPES = ("semaine", "vacances", "samedi", "dimanche")
+OIDC_AUDIENCE = "letec-relay"
 
 
 @dataclass(frozen=True)
@@ -54,17 +67,53 @@ class TripSchedule:
 
 # --- Collected rows -----------------------------------------------------------------------------------------------
 
-def fetch_history(base_url: str, token: str, since: str = "00000000"):
+def _read(request: Request, attempts: int = 4):
+    """Body and headers, with retries on network errors and 5xx answers (the relay restarts on each deploy)."""
+    for attempt in range(attempts):
+        try:
+            with urlopen(request, timeout=120) as response:
+                return response.read(), response.headers
+        except HTTPError as error:
+            if error.code < 500 or attempt == attempts - 1:
+                raise
+        except URLError:
+            if attempt == attempts - 1:
+                raise
+        clock.sleep(5 * 2 ** attempt)
+    raise AssertionError("unreachable")
+
+
+def github_oidc_token(audience: str = OIDC_AUDIENCE) -> str | None:
+    """An OIDC token for this workflow run, when running in GitHub Actions with id-token: write."""
+    url = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL")
+    token = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+    if not url or not token:
+        return None
+    body, _ = _read(Request(f"{url}&audience={quote(audience)}", headers={"Authorization": f"Bearer {token}"}))
+    return json.loads(body)["value"]
+
+
+def history_credentials():
+    """Returns a function giving the Authorization value for each request, or None when there is no credential."""
+    static = os.environ.get("LETEC_HISTORY_TOKEN", "")
+    if static:
+        return lambda: f"Bearer {static}"
+    if os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL"):
+        # A fresh token per page: GitHub's tokens are short-lived and a full export takes a while.
+        return lambda: f"Bearer {github_oidc_token()}"
+    return None
+
+
+def fetch_history(base_url: str, authorization, since: str = "00000000"):
     """Yields the rows stored by the relay, page by page (GET /history/trips)."""
     after = ""
     while True:
-        query = f"since={since}" + (f"&after={after}" if after else "")
+        query = f"since={since}" + (f"&after={quote(after)}" if after else "")
         request = Request(f"{base_url.rstrip('/')}/history/trips?{query}",
-                          headers={"Authorization": f"Bearer {token}", "User-Agent": "letec-delay-stats"})
-        with urlopen(request, timeout=60) as response:
-            body = response.read().decode("utf-8")
-            after = response.headers.get("X-Letec-Next") or ""
-        rows = [json.loads(line) for line in body.splitlines() if line.strip()]
+                          headers={"Authorization": authorization(), "User-Agent": "letec-delay-stats"})
+        body, headers = _read(request)
+        after = headers.get("X-Letec-Next") or ""
+        rows = [json.loads(line) for line in body.decode("utf-8").splitlines() if line.strip()]
         yield from rows
         if not rows or not after:
             return
@@ -72,6 +121,19 @@ def fetch_history(base_url: str, token: str, since: str = "00000000"):
 
 def read_history(lines):
     return [json.loads(line) for line in lines if line.strip()]
+
+
+def read_history_file(path: Path):
+    opener = lzma.open if path.suffix == ".xz" else open
+    with opener(path, "rt", encoding="utf-8") as stream:
+        return read_history(stream)
+
+
+def write_history_file(path: Path, rows):
+    opener = lzma.open if path.suffix == ".xz" else open
+    with opener(path, "wt", encoding="utf-8") as stream:
+        for row in rows:
+            stream.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
 
 
 # --- Static GTFS --------------------------------------------------------------------------------------------------
@@ -103,26 +165,60 @@ def load_schedule(archive: ZipFile, trip_ids: set) -> dict:
     return trips
 
 
+def load_schedules(archives, trip_ids: set) -> dict:
+    """Several GTFS archives, newest first: a trip takes its timetable from the first archive that has it."""
+    schedule = {}
+    for archive in archives:
+        missing = trip_ids - schedule.keys()
+        if not missing:
+            break
+        schedule.update(load_schedule(archive, missing))
+    return schedule
+
+
 def service_day_start(day: date) -> datetime:
     """GTFS times count from noon minus 12 h, which differs from midnight on DST change days."""
     return datetime.combine(day, time(12), TIMEZONE) - timedelta(hours=12)
 
 
+def _measured_delay(delay, timestamp, start, planned):
+    """The delay of one stop: from the predicted time (to the second) when it agrees with the delay (rounded to the
+    minute), else the delay alone; the time alone when no delay is given."""
+    from_time = round(timestamp - (start + planned)) if timestamp is not None and planned is not None else None
+    if delay is None:
+        return from_time
+    if from_time is not None and abs(from_time - delay) <= TIME_DELAY_AGREEMENT:
+        return from_time
+    return delay
+
+
 def resolve(rows, schedule: dict):
     """Turns stored trips into one Observation per stop with a usable value.
 
+    Trips missing from the GTFS (a newer timetable replaced their trip_id) are resolved from the feed alone: route
+    and direction come from the realtime trip, the planned time is the predicted time minus the delay.
+
     Returns (observations, cancelled trips as one Observation at their first stop, report)."""
     observations = []
-    report = {"trips": 0, "unknown_trips": 0, "cancelled_trips": 0, "stops": 0, "unmatched_stops": 0,
-              "no_value": 0, "implausible": 0}
+    report = {"trips": 0, "unknown_trips": 0, "resolved_from_feed": 0, "cancelled_trips": 0, "stops": 0,
+              "unmatched_stops": 0, "no_value": 0, "implausible": 0}
     cancelled = []
     for row in rows:
         report["trips"] += 1
+        day = datetime.strptime(row["service_date"], "%Y%m%d").date()
         trip = schedule.get(row["trip_id"])
         if trip is None:
-            report["unknown_trips"] += 1
+            found = _resolve_from_feed(row, day, report)
+            if found is None:
+                report["unknown_trips"] += 1
+                continue
+            report["resolved_from_feed"] += 1
+            if row["cancelled"]:
+                report["cancelled_trips"] += 1
+                cancelled.extend(found)
+            else:
+                observations.extend(found)
             continue
-        day = datetime.strptime(row["service_date"], "%Y%m%d").date()
         if row["cancelled"]:
             report["cancelled_trips"] += 1
             first = min(trip.stops) if trip.stops else None
@@ -153,9 +249,7 @@ def resolve(rows, schedule: dict):
             if skipped:
                 observations.append(Observation(day, trip.route_id, trip.direction_id, planned_stop[0], planned, None, row["trip_id"]))
                 continue
-            # Same rule as the app (TecTrip.kt): a signed delay wins, else the time against the planned time.
-            if delay is None and timestamp is not None and planned is not None:
-                delay = round(timestamp - (start + planned))
+            delay = _measured_delay(delay, timestamp, start, planned)
             if delay is None or planned is None:
                 report["no_value"] += 1
                 continue
@@ -164,6 +258,33 @@ def resolve(rows, schedule: dict):
                 continue
             observations.append(Observation(day, trip.route_id, trip.direction_id, planned_stop[0], planned, delay, row["trip_id"]))
     return observations, cancelled, report
+
+
+def _resolve_from_feed(row, day: date, report: dict):
+    """Observations of a trip the GTFS does not know, or None when the feed lacks what is needed. A cancelled trip
+    gives one observation at its start time (the line buckets only need the route, direction and time)."""
+    if not row.get("route_id") or row.get("direction_id") is None:
+        return None
+    direction = str(row["direction_id"])
+    if row["cancelled"]:
+        try:
+            planned = gtfs_seconds(row.get("start_time") or "")
+        except ValueError:
+            planned = None
+        return None if planned is None else [Observation(day, row["route_id"], direction, "", planned, None, row["trip_id"])]
+    start = service_day_start(day).timestamp()
+    found = []
+    for _key, stop_id, _kind, delay, timestamp, skipped, _frozen in json.loads(row["stops"]):
+        report["stops"] += 1
+        if skipped or not stop_id or delay is None or timestamp is None:
+            report["no_value"] += 1
+            continue
+        if abs(delay) > MAX_ABS_DELAY:
+            report["implausible"] += 1
+            continue
+        found.append(Observation(day, row["route_id"], direction, stop_id, round(timestamp - delay - start), delay,
+                                 row["trip_id"]))
+    return found or None
 
 
 # --- Buckets ------------------------------------------------------------------------------------------------------
@@ -227,16 +348,39 @@ def aggregate(observations, cancelled, calendar: dict, min_samples: int = MIN_SA
     }
 
 
-def predict(stats: dict, o: Observation, calendar: dict) -> int | None:
+def _buckets(stats: dict, o: Observation, calendar: dict):
     kind = day_type(o.service_date, calendar)
-    hit = stats["stops"].get((o.route_id, o.direction_id, o.stop_id, kind, slot(o.planned)))
-    hit = hit or stats["routes"].get((o.route_id, o.direction_id, kind, slot(o.planned)))
+    return (stats["stops"].get((o.route_id, o.direction_id, o.stop_id, kind, slot(o.planned))),
+            stats["routes"].get((o.route_id, o.direction_id, kind, slot(o.planned))))
+
+
+def blend(stop, route) -> int | None:
+    """Median of the stop bucket pulled towards its line bucket, more so when the stop has few observations."""
+    if stop and route:
+        weight = stop[0] / (stop[0] + SHRINK)
+        return round(weight * stop[1] + (1 - weight) * route[1])
+    hit = stop or route
     return hit[1] if hit else None
 
 
+PREDICTORS = {
+    "horaire": lambda stop, route: 0,
+    "ligne": lambda stop, route: route[1] if route else None,
+    "arret": lambda stop, route: (stop or route)[1] if (stop or route) else None,
+    "mixte": blend,
+}
+# What the app would show: the predictor the evaluation is meant to validate.
+DEFAULT_PREDICTOR = "mixte"
+
+
+def predict(stats: dict, o: Observation, calendar: dict, predictor: str = DEFAULT_PREDICTOR) -> int | None:
+    return PREDICTORS[predictor](*_buckets(stats, o, calendar))
+
+
 def evaluate(observations, cancelled, calendar: dict, test_days: int, min_samples: int = MIN_SAMPLES) -> dict:
-    """Learns on all days but the last `test_days`, then compares on those: the median prediction against the
-    timetable alone (delay 0). Publish only if the prediction does clearly better."""
+    """Learns on all days but the last `test_days`, then scores every predictor on those, on the same passages: the
+    ones for which a stop or line bucket exists (`coverage` of the test passages). Publish only if the chosen
+    predictor does clearly better than the timetable alone."""
     days = sorted({o.service_date for o in observations})
     if len(days) <= test_days:
         raise ValueError(f"Pas assez de jours : {len(days)} jour(s) pour {test_days} jour(s) de test")
@@ -244,21 +388,26 @@ def evaluate(observations, cancelled, calendar: dict, test_days: int, min_sample
     train = [o for o in observations if o.service_date < split]
     test = [o for o in observations if o.service_date >= split and o.delay is not None]
     stats = aggregate(train, [o for o in cancelled if o.service_date < split], calendar, min_samples)
-    covered, model_error, timetable_error, close = 0, 0, 0, 0
+    errors = {name: [] for name in PREDICTORS}
     for o in test:
-        guess = predict(stats, o, calendar)
-        if guess is None:
+        buckets = _buckets(stats, o, calendar)
+        if not any(buckets):
             continue
-        covered += 1
-        model_error += abs(o.delay - guess)
-        timetable_error += abs(o.delay)
-        close += abs(o.delay - guess) <= 120
+        for name, predictor in PREDICTORS.items():
+            errors[name].append(abs(o.delay - predictor(*buckets)))
+    covered = len(errors["horaire"])
+    scores = {name: {"mae_s": round(sum(values) / covered), "within_1_min": round(sum(v <= 60 for v in values) / covered, 3),
+                     "within_2_min": round(sum(v <= 120 for v in values) / covered, 3)}
+              for name, values in errors.items()} if covered else {}
+    best = min(scores, key=lambda name: scores[name]["mae_s"]) if scores else None
     return {
         "train_days": len(days) - test_days, "test_days": test_days, "test_observations": len(test),
         "coverage": round(covered / len(test), 3) if test else 0,
-        "mae_prediction_s": round(model_error / covered) if covered else None,
-        "mae_timetable_s": round(timetable_error / covered) if covered else None,
-        "within_2_min": round(close / covered, 3) if covered else None,
+        "predictors": scores, "best": best,
+        # Kept for the first reports: the chosen predictor against the timetable.
+        "mae_prediction_s": scores[DEFAULT_PREDICTOR]["mae_s"] if scores else None,
+        "mae_timetable_s": scores["horaire"]["mae_s"] if scores else None,
+        "within_2_min": scores[DEFAULT_PREDICTOR]["within_2_min"] if scores else None,
     }
 
 
@@ -270,6 +419,7 @@ def encode(stats: dict, days: list, min_samples: int) -> bytes:
         "last_day": days[-1].isoformat() if days else None,
         "slot_minutes": SLOT_SECONDS // 60,
         "min_samples": min_samples,
+        "shrink": SHRINK,
         "day_types": DAY_TYPES,
         # [route, direction, stop, day type, slot, n, median s, p80 s, % late, skipped count]
         "stops": sorted(list(key) + list(value) for key, value in stats["stops"].items()),
@@ -279,42 +429,80 @@ def encode(stats: dict, days: list, min_samples: int) -> bytes:
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
+def markdown_report(report: dict, observations: int, days: list, evaluation: dict | None, stats: dict | None) -> str:
+    """Summary for the GitHub Actions job page."""
+    lines = ["## Prévision des retards", ""]
+    period = f"{days[0].isoformat()} → {days[-1].isoformat()} ({len(days)} jours)" if days else "aucun jour"
+    lines += [f"Historique : {report['trips']} courses, {observations} passages, {period}.", "",
+              "| Résolution | |", "| --- | ---: |"]
+    lines += [f"| {name} | {value} |" for name, value in report.items()]
+    if stats is not None:
+        lines += ["", f"Cases publiables : {len(stats['stops'])} par arrêt, {len(stats['routes'])} par ligne."]
+    if evaluation:
+        lines += ["", f"Évaluation : {evaluation['train_days']} jours d'apprentissage, {evaluation['test_days']} jours de test, "
+                      f"{evaluation['test_observations']} passages, couverture {round(100 * evaluation['coverage'])} %.", ""]
+        if evaluation["predictors"]:
+            lines += ["| Prévision | Erreur moyenne | ≤ 1 min | ≤ 2 min |", "| --- | ---: | ---: | ---: |"]
+            for name, score in evaluation["predictors"].items():
+                marker = " **(meilleure)**" if name == evaluation["best"] else ""
+                lines.append(f"| {name}{marker} | {score['mae_s']} s | {round(100 * score['within_1_min'])} % | "
+                             f"{round(100 * score['within_2_min'])} % |")
+    return "\n".join(lines) + "\n"
+
+
 def main():
     parser = argparse.ArgumentParser(description="Statistiques de retard à partir de l'historique du relais")
     source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--relay", help="Adresse du relais (jeton dans LETEC_HISTORY_TOKEN)")
-    source.add_argument("--history", type=Path, help="Fichier NDJSON déjà téléchargé")
+    source.add_argument("--relay", help="Adresse du relais (LETEC_HISTORY_TOKEN, ou jeton OIDC dans GitHub Actions)")
+    source.add_argument("--history", type=Path, action="append", help="Fichier NDJSON (ou .ndjson.xz) déjà téléchargé")
     parser.add_argument("--since", default="00000000", help="Premier jour de service (AAAAMMJJ)")
-    parser.add_argument("--save-history", type=Path, help="Enregistre les lignes brutes du relais")
-    parser.add_argument("--gtfs", type=Path, required=True, help="Archive GTFS statique TEC")
+    parser.add_argument("--save-history", type=Path, help="Enregistre les lignes brutes du relais (.xz pour compresser)")
+    parser.add_argument("--gtfs", type=Path, action="append", default=[],
+                        help="Archive GTFS statique TEC ; répéter pour plusieurs versions, la plus récente d'abord")
     parser.add_argument("--calendar", type=Path, help="Jours fériés et vacances scolaires (JSON)")
     parser.add_argument("--min-samples", type=int, default=MIN_SAMPLES)
     parser.add_argument("--evaluate-days", type=int, default=0, help="Teste sur les N derniers jours")
     parser.add_argument("--output", type=Path, help="Fichier de statistiques pour l'app")
+    parser.add_argument("--summary", type=Path, help="Rapport Markdown (par exemple $GITHUB_STEP_SUMMARY)")
     args = parser.parse_args()
 
     if args.relay:
-        token = os.environ.get("LETEC_HISTORY_TOKEN", "")
-        if not token:
-            parser.error("jeton absent : LETEC_HISTORY_TOKEN")
-        rows = list(fetch_history(args.relay, token, args.since))
+        authorization = history_credentials()
+        if authorization is None:
+            parser.error("aucun accès : LETEC_HISTORY_TOKEN, ou GitHub Actions avec id-token: write")
+        rows = list(fetch_history(args.relay, authorization, args.since))
         if args.save_history:
-            args.save_history.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            write_history_file(args.save_history, rows)
     else:
-        rows = read_history(args.history.read_text(encoding="utf-8").splitlines())
-    with ZipFile(args.gtfs) as archive:
-        schedule = load_schedule(archive, {row["trip_id"] for row in rows})
+        rows = {}
+        for path in args.history:
+            for row in read_history_file(path):
+                rows[(row["service_date"], row["trip_id"])] = row  # later files win
+        rows = [row for row in rows.values() if row["service_date"] >= args.since]
+    archives = [ZipFile(path) for path in args.gtfs]
+    try:
+        schedule = load_schedules(archives, {row["trip_id"] for row in rows})
+    finally:
+        for archive in archives:
+            archive.close()
     observations, cancelled, report = resolve(rows, schedule)
     calendar = load_calendar(args.calendar)
+    days = sorted({o.service_date for o in observations})
     print(json.dumps({"resolution": report, "observations": len(observations)}, ensure_ascii=False))
+    evaluation = None
     if args.evaluate_days:
-        print(json.dumps({"evaluation": evaluate(observations, cancelled, calendar, args.evaluate_days, args.min_samples)},
-                         ensure_ascii=False))
+        try:
+            evaluation = evaluate(observations, cancelled, calendar, args.evaluate_days, args.min_samples)
+            print(json.dumps({"evaluation": evaluation}, ensure_ascii=False))
+        except ValueError as error:
+            print(f"Évaluation impossible : {error}")
+    stats = aggregate(observations, cancelled, calendar, args.min_samples)
     if args.output:
-        stats = aggregate(observations, cancelled, calendar, args.min_samples)
-        days = sorted({o.service_date for o in observations})
         args.output.write_bytes(encode(stats, days, args.min_samples))
         print(f"{len(stats['stops'])} cases par arrêt, {len(stats['routes'])} par ligne → {args.output}")
+    if args.summary:
+        with args.summary.open("a", encoding="utf-8") as stream:
+            stream.write(markdown_report(report, len(observations), days, evaluation, stats))
 
 
 if __name__ == "__main__":

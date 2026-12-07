@@ -11,3 +11,8 @@ class_name = "TecRelay"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["TecRelay"]
+
+# Delay history export (docs/prevision-retards.md): GitHub Actions on the main branch of this repository may read
+# GET /history/trips with an OIDC token. Remove to allow only the LETEC_HISTORY_TOKEN secret.
+[vars]
+LETEC_HISTORY_REPOSITORY = "vidgame/letec-plus"

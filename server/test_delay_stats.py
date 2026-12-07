@@ -1,6 +1,8 @@
 from datetime import date, datetime, timedelta
 import io
 import json
+from pathlib import Path
+import tempfile
 import unittest
 from zipfile import ZipFile
 
@@ -51,16 +53,34 @@ class ResolveTest(unittest.TestCase):
         self.assertEqual(self.schedule["t1"].stops[2], ("B", 8 * 3600 + 600, 8 * 3600 + 660))
         self.assertEqual(self.schedule["t1"].direction_id, "0")
 
-    def test_delay_wins_then_time_against_the_planned_time(self):
+    def test_time_to_the_second_when_it_agrees_with_the_delay(self):
         day = date(2026, 12, 7)
         observations, _, report = delay_stats.resolve([row("t1", [
             [1, "A", "a", 60, None, 0, 1],
             [2, "B", "d", None, epoch(day, 8 * 3600 + 660 + 150), 0, 1],  # departure: compared with 08:11
-            [3, "C", "a", -30, epoch(day, 0), 0, 1],  # delay given: time is ignored
+            [3, "C", "a", -30, epoch(day, 0), 0, 1],  # time far from the delay (a planned time?): delay wins
         ])], self.schedule)
         self.assertEqual([(o.stop_id, o.planned, o.delay) for o in observations],
                          [("A", 28800, 60), ("B", 29460, 150), ("C", 90300, -30)])
         self.assertEqual(report["unmatched_stops"], 0)
+        # As TEC publishes it: predicted time to the second, delay rounded to the minute.
+        observations, _, _ = delay_stats.resolve(
+            [row("t1", [[1, "A", "a", 300, epoch(day, 8 * 3600 + 305), 0, 1]])], self.schedule)
+        self.assertEqual(observations[0].delay, 305)
+
+    def test_trips_missing_from_the_gtfs_are_resolved_from_the_feed(self):
+        day = date(2026, 12, 7)
+        stored = row("new", [[1, "A", "a", 120, epoch(day, 7 * 3600 + 125), 0, 1], [2, "B", None, None, None, 1, 0]])
+        stored.update(route_id="R9", direction_id=1)
+        observations, _, report = delay_stats.resolve([stored, row("ghost", [])], self.schedule)
+        self.assertEqual([(o.route_id, o.direction_id, o.stop_id, o.planned, o.delay) for o in observations],
+                         [("R9", "1", "A", 7 * 3600 + 5, 120)])
+        self.assertEqual((report["resolved_from_feed"], report["unknown_trips"]), (1, 1))
+        gone = row("gone", [], cancelled=1)
+        gone.update(route_id="R9", direction_id=0, start_time="07:40:00")
+        _, cancelled, report = delay_stats.resolve([gone], self.schedule)
+        self.assertEqual([(o.route_id, o.direction_id, o.planned) for o in cancelled], [("R9", "0", 7 * 3600 + 2400)])
+        self.assertEqual(report["cancelled_trips"], 1)
 
     def test_after_midnight_times_count_from_the_service_day(self):
         day = date(2026, 12, 7)
@@ -120,6 +140,27 @@ class StatsTest(unittest.TestCase):
         self.assertLess(result["mae_prediction_s"], 15)
         with self.assertRaises(ValueError):
             delay_stats.evaluate(observations, [], self.calendar, test_days=len(days))
+
+    def test_evaluation_scores_every_predictor_on_the_same_passages(self):
+        mondays = [date(2026, 11, 2) + timedelta(weeks=w) for w in range(5)]
+        # Stop A is always 5 min late, stop B on time: the line bucket alone is wrong for both.
+        observations = [Observation(day, "R1", "0", stop, 8 * 3600, delay, f"t{i}")
+                        for day in mondays for stop, delay in (("A", 300), ("B", 0)) for i in range(10)]
+        result = delay_stats.evaluate(observations, [], self.calendar, test_days=1, min_samples=8)
+        scores = result["predictors"]
+        self.assertEqual(set(scores), {"horaire", "ligne", "arret", "mixte"})
+        self.assertEqual(scores["arret"]["mae_s"], 0)
+        self.assertGreater(scores["ligne"]["mae_s"], scores["mixte"]["mae_s"])
+        self.assertEqual(result["best"], "arret")
+        report = delay_stats.markdown_report({"trips": 1}, len(observations), mondays, result, None)
+        self.assertIn("| arret **(meilleure)** | 0 s |", report)
+
+    def test_history_files_round_trip_compressed(self):
+        rows = [row("t1", [[1, "A", "a", 60, None, 0, 1]])]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "history.ndjson.xz"
+            delay_stats.write_history_file(path, rows)
+            self.assertEqual(delay_stats.read_history_file(path), rows)
 
     def test_encode_is_stable(self):
         stats = {"stops": {("R", "0", "A", "semaine", 16): (9, 60, 120, 11, 0)}, "routes": {}}

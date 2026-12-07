@@ -44,8 +44,9 @@ test("keeps the last value before a stop is passed, then writes one row per fini
     { sequence: 2, stopId: "S2", arrival: { delay: 240, time: T0 + 1200 } },
     { sequence: 3, stopId: "S3", relationship: 1 },
   ])])));
-  assert.equal(collector.flush(T0 + 961), 0, "still in the feed");
-  assert.equal(collector.flush(T0 + 960 + TRIP_GONE_SECONDS), 1);
+  assert.equal(collector.flush(), 0, "still in the feed");
+  collector.ingest(decodeTripUpdates(feed(T0 + 960 + TRIP_GONE_SECONDS, [])));
+  assert.equal(collector.flush(), 1);
   const [row] = collector.page();
   assert.equal(row.route_id, "R1");
   assert.equal(row.direction_id, 1);
@@ -61,10 +62,10 @@ test("ignores stale snapshots and merges a trip collected again after an evictio
   const first = new DelayCollector(sql);
   first.ingest(decodeTripUpdates(feed(T0, [trip([{ sequence: 1, stopId: "S1", arrival: { delay: 60, time: T0 - 600 } }])])));
   assert.equal(first.ingest(decodeTripUpdates(feed(T0 - 60, [trip([])]))), false);
-  first.flush(T0, { all: true });
+  first.flush({ all: true });
   const second = new DelayCollector(sql);
   second.ingest(decodeTripUpdates(feed(T0 + 300, [trip([{ sequence: 2, stopId: "S2", arrival: { delay: 30 } }], { relationship: 3 })])));
-  second.flush(T0 + 300, { all: true });
+  second.flush({ all: true });
   const rows = second.page();
   assert.equal(rows.length, 1);
   assert.equal(rows[0].cancelled, 1);
@@ -77,11 +78,60 @@ test("pages in order and purges old service days", () => {
   const now = Date.parse("2025-12-20T12:00:00Z") / 1000;
   collector.ingest(decodeTripUpdates(feed(now, ["20251101", "20251219", "20251220"].flatMap(day =>
     ["B", "A"].map(id => trip([], { tripId: id, startDate: day }))))));
-  collector.flush(now, { all: true });
+  collector.flush({ all: true });
   const page = collector.page({ limit: 2 });
   assert.deepEqual(page.map(r => `${r.service_date}|${r.trip_id}`), ["20251101|A", "20251101|B"]);
   assert.deepEqual(collector.page({ after: "20251101|B", limit: 1 }).map(r => r.trip_id), ["A"]);
   collector.purge(now, 30);
   assert.deepEqual(collector.status().first, "20251219");
   assert.equal(collector.status().trips, 4);
+});
+
+test("the latest state of a trip wins, and an upstream outage writes nothing", () => {
+  const collector = new DelayCollector(sqlStorage());
+  collector.ingest(decodeTripUpdates(feed(T0, [trip([], { relationship: 3 })])));
+  collector.ingest(decodeTripUpdates(feed(T0 + 300, [trip([{ sequence: 1, stopId: "S1", arrival: { delay: 60, time: T0 + 900 } }])])));
+  // No snapshot for an hour: the trips are not taken for finished.
+  assert.equal(collector.flush(), 0);
+  collector.ingest(decodeTripUpdates(feed(T0 + 300 + TRIP_GONE_SECONDS, [])));
+  assert.equal(collector.flush(), 1);
+  assert.equal(collector.page()[0].cancelled, 0);
+});
+
+test("a trip listed twice in a snapshot is cancelled only if both entries say so", () => {
+  const collector = new DelayCollector(sqlStorage());
+  collector.ingest(decodeTripUpdates(feed(T0, [
+    trip([], { relationship: 3 }), trip([{ sequence: 1, stopId: "S1", arrival: { delay: 0, time: T0 } }]),
+    trip([], { tripId: "T2", relationship: 3 }), trip([], { tripId: "T2", relationship: 3 }),
+  ])));
+  collector.flush({ all: true });
+  assert.deepEqual(collector.page().map(row => [row.trip_id, row.cancelled]), [["T1", 0], ["T2", 1]]);
+});
+
+test("freezes a stop on its predicted time, and counts per day without reading the trips", () => {
+  const collector = new DelayCollector(sqlStorage());
+  // Predicted passage 5 min ago, 10 min late: frozen now (the time is the prediction, the delay is not added).
+  collector.ingest(decodeTripUpdates(feed(T0, [
+    trip([{ sequence: 1, stopId: "S1", arrival: { delay: 600, time: T0 - 300 } }]),
+    trip([], { tripId: "T2", relationship: 3 }),
+  ])));
+  collector.ingest(decodeTripUpdates(feed(T0 + 60, [trip([{ sequence: 1, stopId: "S1", arrival: { delay: 900, time: T0 - 300 } }])])));
+  collector.flush({ all: true });
+  assert.deepEqual(JSON.parse(collector.page()[0].stops), [[1, "S1", "a", 600, T0 - 300, 0, 1]]);
+  const status = collector.status();
+  assert.equal(status.trips, 2);
+  assert.deepEqual(status.perDay, [["20251206", 2, 1, 1]]);
+  // A trip written again after an eviction is not counted twice.
+  collector.ingest(decodeTripUpdates(feed(T0 + 120, [trip([{ sequence: 2, stopId: "S2", arrival: { delay: 0, time: T0 + 600 } }])])));
+  collector.flush({ all: true });
+  assert.deepEqual(collector.status().perDay, [["20251206", 2, 1, 2]]);
+});
+
+test("rebuilds the counters for rows stored before they existed", () => {
+  const sql = sqlStorage();
+  const collector = new DelayCollector(sql);
+  collector.ingest(decodeTripUpdates(feed(T0, [trip([{ sequence: 1, stopId: "S1", arrival: { delay: 0, time: T0 } }])])));
+  collector.flush({ all: true });
+  sql.exec("DELETE FROM delay_days");
+  assert.deepEqual(new DelayCollector(sql).status().perDay, [["20251206", 1, 0, 1]]);
 });

@@ -1,0 +1,56 @@
+name: Retards TEC
+# Weekly: exports the delay history collected by the relay, keeps it as an artifact (the relay forgets it after
+# delay_history_days), then resolves it against the current TEC timetable and evaluates the predictions.
+# See docs/prevision-retards.md. The relay accepts this workflow's OIDC token (main branch of this repository only):
+# no secret to configure.
+on:
+  schedule:
+    - cron: '37 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      evaluate_days:
+        description: Jours de test de l'évaluation
+        default: '7'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: retards-tec
+
+jobs:
+  stats:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RELAY: ${{ vars.LETEC_API_BASE_URL || 'https://letec-relay.zanoni-louis.workers.dev' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest server.test_delay_stats
+      - name: État de la collecte
+        run: |
+          curl -fsS --retry 3 "$RELAY/history/status" | tee status.json
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"; cat status.json >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Horaires TEC
+        run: curl -fsSL --retry 3 -o gtfs.zip https://opendata-discovery-gtfs-static.api.production.belgianmobility.io/api/gtfs/feed/tec/static
+      - name: Historique, résolution et évaluation
+        env:
+          EVALUATE_DAYS: ${{ inputs.evaluate_days || '7' }}
+        run: |
+          day=$(date -u +%Y%m%d)
+          mkdir out
+          python -m server.delay_stats --relay "$RELAY" --gtfs gtfs.zip \
+            --evaluate-days "$EVALUATE_DAYS" \
+            --save-history "out/historique-$day.ndjson.xz" --output "out/retards-$day.json" \
+            --summary "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: retards-${{ github.run_number }}
+          path: out/
+          retention-days: 90

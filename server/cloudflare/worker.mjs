@@ -1,12 +1,12 @@
 import { dashboard } from "./dashboard.mjs";
 import { DelayCollector } from "./delay-history.mjs";
 import { decodeTripUpdates } from "./gtfs-rt.mjs";
+import { verifyGitHubToken } from "./github-oidc.mjs";
 
 const defaults = { enabled: true, min_interval_seconds: 5, cache_ttl_seconds: 30, alert_cache_seconds: 600, max_calls_per_minute: 4, api_key: "",
-  // Delay history (docs/prevision-retards.md): off until switched on in /admin.
-  collect_delays: false, delay_history_days: 42 };
+  // Delay history (docs/prevision-retards.md). Only runs with a Belgian Mobility key; can be switched off in /admin.
+  collect_delays: true, delay_collect_seconds: 300, delay_history_days: 42 };
 const booleanSettings = new Set(["enabled", "collect_delays"]);
-const collectEverySeconds = 60;
 const feeds = new Map([
   ["/v1/tec/vehicle-position", 2 * 1024 ** 2],
   ["/v1/tec/trip-update", 8 * 1024 ** 2],
@@ -25,7 +25,7 @@ export default {
     const path = new URL(request.url).pathname;
     if (path === "/healthz" && request.method === "GET") return new Response("ok\n");
     if ((feeds.has(path) && request.method === "GET") || path === "/admin" || path === "/admin/settings" ||
-        (path === "/history/trips" && request.method === "GET")) {
+        ((path === "/history/trips" || path === "/history/status") && request.method === "GET")) {
       return env.RELAY.get(env.RELAY.idFromName("tec")).fetch(request);
     }
     return new Response("Introuvable", { status: 404 });
@@ -69,6 +69,7 @@ export class TecRelay {
     const path = new URL(request.url).pathname;
     if (path.startsWith("/admin")) return this.admin(request, path);
     if (path === "/history/trips") return this.history(request);
+    if (path === "/history/status") return this.historyStatus();
     if (!this.settings.enabled) return unavailable(503, 60);
     const result = await this.load(path, true);
     if (!result.body) {
@@ -109,25 +110,29 @@ export class TecRelay {
     return generation === this.generation ? result : { status: 503, retry: 1 };
   }
 
+  collecting() {
+    return this.settings.collect_delays && this.settings.enabled && Boolean(this.settings.api_key);
+  }
+
+  // Called at start and after each settings change: a new key, or the collection switched on, starts it.
   async armCollector() {
-    if (this.settings.collect_delays && !(await this.state.storage.getAlarm())) {
+    if (this.collecting() && !(await this.state.storage.getAlarm())) {
       await this.state.storage.setAlarm(Date.now() + 1000);
     }
   }
 
-  // Every minute while collect_delays is on: reads trip-update (through the shared cache and budget) and keeps
-  // the delays. Needs a Belgian Mobility key: the public access allows far fewer calls than one a minute.
+  // Every delay_collect_seconds while collecting: reads trip-update (through the shared cache and budget) and keeps
+  // the delays. Needs a Belgian Mobility key: the public access allows about 80 calls a day.
   async alarm() {
-    if (!this.settings.collect_delays) return;
+    if (!this.collecting()) return; // not re-armed: armCollector starts it again
     try {
-      if (!this.settings.enabled || !this.settings.api_key) return;
       const result = await this.load("/v1/tec/trip-update", false);
       if (result.body && result !== this.lastCollected) {
         this.lastCollected = result;
         if (this.delays.ingest(decodeTripUpdates(result.body))) this.record("/v1/tec/delay-history", "snapshots");
       }
+      if (this.delays.flush()) this.record("/v1/tec/delay-history", "writes");
       const now = Math.floor(Date.now() / 1000);
-      this.delays.flush(now);
       const today = dateKey(now * 1000);
       if (this.delayPurgeDate !== today) {
         this.delays.purge(now, this.settings.delay_history_days);
@@ -137,21 +142,47 @@ export class TecRelay {
       this.record("/v1/tec/delay-history", "errors");
       console.error("Collecte des retards", error);
     } finally {
-      await this.state.storage.setAlarm(Date.now() + collectEverySeconds * 1000);
+      await this.state.storage.setAlarm(Date.now() + this.settings.delay_collect_seconds * 1000);
     }
   }
 
-  // GET /history/trips?since=YYYYMMDD&after=date|trip — NDJSON pages for the publisher, with
-  // "Authorization: Bearer <LETEC_HISTORY_TOKEN>". The next page starts after the X-Letec-Next header.
+  // GET /history/status — public counters only (no trip data), to check the collection from anywhere.
+  historyStatus() {
+    const { perDay, ...status } = this.delays.status();
+    return Response.json({ collecting: this.collecting(), interval_seconds: this.settings.delay_collect_seconds,
+      keep_days: this.settings.delay_history_days, ...status, per_day: perDay.slice(-14) },
+    { headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+  }
+
+  // Who may read the history: the LETEC_HISTORY_TOKEN secret (manual runs), or a GitHub Actions OIDC token from
+  // the main branch of LETEC_HISTORY_REPOSITORY (the scheduled workflow: no secret to copy anywhere).
+  async historyAllowed(request) {
+    const supplied = request.headers.get("Authorization") || "";
+    const token = this.env.LETEC_HISTORY_TOKEN;
+    if (token && token.length >= 32) {
+      const expected = new TextEncoder().encode(`Bearer ${token}`);
+      const actual = new TextEncoder().encode(supplied);
+      if (actual.length === expected.length && crypto.subtle.timingSafeEqual(actual, expected)) return true;
+    }
+    const repository = this.env.LETEC_HISTORY_REPOSITORY;
+    if (!repository || !/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/.test(supplied)) return false;
+    try {
+      await verifyGitHubToken(supplied.slice(7), { repository, audience: "letec-relay", ref: "refs/heads/main" });
+      return true;
+    } catch (error) {
+      console.warn("Jeton GitHub refusé", error.message);
+      return false;
+    }
+  }
+
+  // GET /history/trips?since=YYYYMMDD&after=date|trip — NDJSON pages for server/delay_stats.py.
+  // The next page starts after the X-Letec-Next header.
   async history(request) {
     const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
-    const token = this.env.LETEC_HISTORY_TOKEN;
-    if (!token || token.length < 32) return new Response("Historique indisponible", { status: 503, headers });
-    const expected = new TextEncoder().encode(`Bearer ${token}`);
-    const actual = new TextEncoder().encode(request.headers.get("Authorization") || "");
-    if (actual.length !== expected.length || !crypto.subtle.timingSafeEqual(actual, expected)) {
-      return new Response("Jeton requis", { status: 401, headers });
+    if (!this.env.LETEC_HISTORY_REPOSITORY && (this.env.LETEC_HISTORY_TOKEN || "").length < 32) {
+      return new Response("Historique indisponible", { status: 503, headers });
     }
+    if (!(await this.historyAllowed(request))) return new Response("Jeton requis", { status: 401, headers });
     const params = new URL(request.url).searchParams;
     const since = params.get("since") || "00000000";
     const after = params.get("after") || "";
@@ -340,6 +371,7 @@ function validSettings(values) {
       if (!Number.isInteger(value)) return false;
       if (name === "max_calls_per_minute") return value >= 1 && value <= 600;
       if (name === "delay_history_days") return value >= 1 && value <= 120;
+      if (name === "delay_collect_seconds") return value >= 60 && value <= 1800;
       return value >= 0 && value <= 86400;
     });
 }

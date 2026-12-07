@@ -25,10 +25,13 @@ function relay(stored = {}, env = {}) {
   return { object, ready: () => ready, alarm: () => alarm };
 }
 
-test("collection stays off by default", async () => {
-  const { ready, alarm } = relay();
-  await ready();
-  assert.equal(alarm(), null);
+test("collection starts by default with a Belgian Mobility key, and can be switched off", async () => {
+  const on = relay();
+  await on.ready();
+  assert.ok(on.alarm());
+  const off = relay({ settings: { collect_delays: false } });
+  await off.ready();
+  assert.equal(off.alarm(), null);
 });
 
 test("each alarm reads trip-update once and stores finished trips", async t => {
@@ -49,7 +52,7 @@ test("each alarm reads trip-update once and stores finished trips", async t => {
   assert.equal(calls.length, 1);
   assert.match(calls[0], /trip-update/);
   assert.equal(object.delays.status().inMemory, 1);
-  object.delays.flush(now + 3600);
+  object.delays.flush({ all: true });
 
   const unauthorized = await object.fetch(new Request("https://relay/history/trips"));
   assert.equal(unauthorized.status, 401);
@@ -66,7 +69,44 @@ test("no collection without a Belgian Mobility key", async t => {
   const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 500 }));
   const { object, ready, alarm } = relay({ settings: { collect_delays: true } }, { BMC_API_KEY: "" });
   await ready();
+  assert.equal(alarm(), null, "not armed: a key saved in /admin arms it");
   await object.alarm();
   assert.equal(fetch.mock.callCount(), 0);
-  assert.ok(alarm(), "still re-armed, so it starts once a key is set");
+  assert.equal(alarm(), null);
+});
+
+test("public status, and history for a GitHub Actions token from the main branch", async t => {
+  const { publicKey, privateKey } = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048,
+    publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
+  const jwk = { ...(await crypto.subtle.exportKey("jwk", publicKey)), kid: "k1" };
+  t.mock.method(globalThis, "fetch", async url => {
+    assert.equal(url, "https://token.actions.githubusercontent.com/.well-known/jwks");
+    return Response.json({ keys: [jwk] });
+  });
+  const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const sign = async claims => {
+    const body = `${encode({ alg: "RS256", kid: "k1" })}.${encode(claims)}`;
+    const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", privateKey, new TextEncoder().encode(body));
+    return `${body}.${Buffer.from(signature).toString("base64url")}`;
+  };
+  const now = Math.floor(Date.now() / 1000);
+  const claims = { iss: "https://token.actions.githubusercontent.com", aud: "letec-relay", exp: now + 300,
+    repository: "vidgame/letec-plus", ref: "refs/heads/main" };
+  const { object, ready } = relay({}, { LETEC_HISTORY_TOKEN: "", LETEC_HISTORY_REPOSITORY: "vidgame/letec-plus" });
+  await ready();
+  const get = async (token, path = "/history/trips") =>
+    object.fetch(new Request(`https://relay${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} }));
+
+  const status = await (await get(null, "/history/status")).json();
+  assert.equal(status.collecting, true);
+  assert.equal(status.trips, 0);
+  assert.equal((await get(await sign(claims))).status, 200);
+  assert.equal((await get(await sign({ ...claims, ref: "refs/heads/feature" }))).status, 401);
+  assert.equal((await get(await sign({ ...claims, repository: "someone/fork" }))).status, 401);
+  assert.equal((await get(await sign({ ...claims, aud: "other" }))).status, 401);
+  assert.equal((await get(await sign({ ...claims, exp: now - 600 }))).status, 401);
+  const forged = (await sign(claims)).split(".");
+  forged[1] = encode({ ...claims, repository: "vidgame/letec-plus", ref: "refs/heads/main", extra: 1 });
+  assert.equal((await get(forged.join("."))).status, 401);
+  assert.equal((await get("t".repeat(32))).status, 401, "no static token configured");
 });
