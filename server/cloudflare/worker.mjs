@@ -125,9 +125,18 @@ export class TecRelay {
   // the delays. Needs a Belgian Mobility key: the public access allows about 80 calls a day.
   async alarm() {
     if (!this.collecting()) return; // not re-armed: armCollector starts it again
+    let wait = this.settings.delay_collect_seconds;
     try {
-      const result = await this.load("/v1/tec/trip-update", false);
-      if (result.body && result !== this.lastCollected) {
+      // A snapshot the apps fetched since the last collection is used as is: no upstream call.
+      const cached = this.cache.get("/v1/tec/trip-update");
+      const fresh = cached && cached !== this.lastCollected && Date.now() - cached.at < wait * 1000;
+      const result = fresh ? cached : await this.load("/v1/tec/trip-update", false);
+      this.lastAttempt = { at: Math.floor(Date.now() / 1000), status: result.body ? 200 : result.status };
+      if (!result.body) {
+        // Shared budget used up by the apps, or TEC unavailable: try again soon rather than in 5 min.
+        this.record("/v1/tec/delay-history", "rate_limited");
+        wait = Math.min(wait, Math.max(15, Math.min(60, result.retry || 30)));
+      } else if (result !== this.lastCollected) {
         this.lastCollected = result;
         if (this.delays.ingest(decodeTripUpdates(result.body))) this.record("/v1/tec/delay-history", "snapshots");
       }
@@ -140,9 +149,10 @@ export class TecRelay {
       }
     } catch (error) {
       this.record("/v1/tec/delay-history", "errors");
+      this.lastAttempt = { at: Math.floor(Date.now() / 1000), error: String(error?.message || error).slice(0, 200) };
       console.error("Collecte des retards", error);
     } finally {
-      await this.state.storage.setAlarm(Date.now() + this.settings.delay_collect_seconds * 1000);
+      await this.state.storage.setAlarm(Date.now() + wait * 1000);
     }
   }
 
@@ -150,7 +160,8 @@ export class TecRelay {
   historyStatus() {
     const { perDay, ...status } = this.delays.status();
     return Response.json({ collecting: this.collecting(), interval_seconds: this.settings.delay_collect_seconds,
-      keep_days: this.settings.delay_history_days, ...status, per_day: perDay.slice(-14) },
+      keep_days: this.settings.delay_history_days, last_attempt: this.lastAttempt ?? null, ...status,
+      per_day: perDay.slice(-14) },
     { headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
   }
 

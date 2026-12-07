@@ -75,6 +75,17 @@ test("no collection without a Belgian Mobility key", async t => {
   assert.equal(alarm(), null);
 });
 
+test("a refused call is tried again within a minute", async t => {
+  t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 503 }));
+  const { object, ready, alarm } = relay({ settings: { collect_delays: true } });
+  await ready();
+  const before = Date.now();
+  await object.alarm();
+  assert.ok(alarm() - before <= 61_000, "retry soon");
+  const status = await (await object.fetch(new Request("https://relay/history/status"))).json();
+  assert.equal(status.last_attempt.status, 503);
+});
+
 test("public status, and history for a GitHub Actions token from the main branch", async t => {
   const { publicKey, privateKey } = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048,
     publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
