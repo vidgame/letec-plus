@@ -304,21 +304,43 @@ class RelayHandler(BaseHTTPRequestHandler):
         if path.startswith(prefix) and endpoint in FEED_LIMITS:
             result = self.server.state.get_feed(endpoint)
             if result.status != 200:
-                self._send(result.status, b"Flux TEC indisponible\n", result.retry_after)
+                self._send(result.status, b"Flux TEC indisponible\n", result.retry_after, cors=True)
                 return
             validators = self.headers.get("If-None-Match", "").split(",")
             unchanged = any(tag.strip().removeprefix("W/") in (result.etag, "*") for tag in validators)
-            self._send(304 if unchanged else 200, b"" if unchanged else result.body, feed=result)
+            self._send(304 if unchanged else 200, b"" if unchanged else result.body, feed=result, cors=True)
             return
         if not handle_admin(self, self.server.state, path):
             self._send(404, b"Introuvable\n")
+
+    def do_OPTIONS(self):
+        # CORS preflight for the public feeds only (a browser sends one when it adds If-None-Match itself).
+        path = self._route()
+        if path.startswith("/v1/tec/") and path.removeprefix("/v1/tec/") in FEED_LIMITS:
+            self.send_response(204)
+            self._cors_headers()
+            self.send_header("Access-Control-Allow-Methods", "GET")
+            self.send_header("Access-Control-Allow-Headers", "If-None-Match")
+            self.send_header("Access-Control-Max-Age", "86400")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self._send(404, b"Introuvable\n")
+
+    def _cors_headers(self):
+        # The feeds are public and read-only: any site (the LETEC+ website included) may read them. /admin never
+        # gets these headers.
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Expose-Headers", "ETag, Retry-After, X-Letec-Source")
 
     def do_POST(self):
         if not handle_admin(self, self.server.state, self._route()):
             self._send(404, b"Introuvable\n")
 
-    def _send(self, status, body, retry_after=None, feed=None):
+    def _send(self, status, body, retry_after=None, feed=None, cors=False):
         self.send_response(status)
+        if cors:
+            self._cors_headers()
         self.send_header("Cache-Control", "no-store" if feed is None else "no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
         if status != 304:

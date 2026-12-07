@@ -92,6 +92,23 @@ class RelayIntegrationTest(unittest.TestCase):
         self.assertEqual((status, body), (304, b""))
         self.assertEqual(self.upstream_calls, [("vehicle-position", INITIAL_KEY)])
 
+    def test_feeds_allow_cross_origin_reads_but_admin_does_not(self):
+        status, headers, _ = self.request(POSITIONS, headers={"Origin": "https://example.org"})
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["Access-Control-Allow-Origin"], "*")
+        self.assertIn("Retry-After", headers["Access-Control-Expose-Headers"])
+
+        status, headers, _ = self.request(POSITIONS, method="OPTIONS", headers={
+            "Origin": "https://example.org", "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "if-none-match"})
+        self.assertEqual(status, 204)
+        self.assertEqual(headers["Access-Control-Allow-Origin"], "*")
+        self.assertIn("If-None-Match", headers["Access-Control-Allow-Headers"])
+
+        self.assertNotIn("Access-Control-Allow-Origin", self.request("/admin")[1])
+        self.assertEqual(self.request("/admin", method="OPTIONS")[0], 404)
+        self.assertEqual(self.upstream_calls, [("vehicle-position", INITIAL_KEY)])
+
     def test_routes_ignore_the_query_string(self):
         self.assertEqual(self.request(POSITIONS + "?format=protobuf")[0], 200)
         self.assertEqual(self.request("/healthz?probe=1")[0], 200)

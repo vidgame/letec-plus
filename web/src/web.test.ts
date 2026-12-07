@@ -1,0 +1,109 @@
+// Run with: npm test (Node's built-in runner, no extra dependency).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { decodeFeed } from "./gtfsrt.ts";
+import { decodeRoute, departures, setDataBase } from "./data.ts";
+import { plan } from "./planner.ts";
+import { liveTimes } from "./realtime.ts";
+import { addDays, brusselsNow, clock, epochOf } from "./time.ts";
+
+// ---- a tiny protobuf writer, enough to build test feeds ----
+const varint = (n: number | bigint) => {
+  let v = BigInt.asUintN(64, BigInt(n));
+  const out: number[] = [];
+  do { let b = Number(v & 0x7fn); v >>= 7n; if (v) b |= 0x80; out.push(b); } while (v);
+  return out;
+};
+const field = (f: number, value: number | string | number[]) => {
+  if (typeof value === "number") return [...varint(f * 8), ...varint(value)];
+  const bytes = typeof value === "string" ? [...new TextEncoder().encode(value)] : value;
+  return [...varint(f * 8 + 2), ...varint(bytes.length), ...bytes];
+};
+const float = (f: number, v: number) => { const b = new Uint8Array(4); new DataView(b.buffer).setFloat32(0, v, true); return [...varint(f * 8 + 5), ...b]; };
+
+test("time helpers follow Brussels time across daylight saving", () => {
+  assert.equal(new Date(epochOf("2026-07-01", 8 * 60)).toISOString(), "2026-07-01T06:00:00.000Z");
+  assert.equal(new Date(epochOf("2026-12-07", 25 * 60)).toISOString(), "2026-12-08T00:00:00.000Z");
+  assert.deepEqual(brusselsNow(Date.parse("2026-12-07T23:30:00Z")), { date: "2026-12-08", minutes: 30, seconds: 1800 });
+  assert.equal(clock(1445), "00:05");
+  assert.equal(addDays("2026-12-31", 1), "2027-01-01");
+});
+
+test("GTFS-RT decoder reads trip updates, negative delays, vehicles and French alerts", () => {
+  const trip = field(1, [...field(1, "gt:tec:t1"), ...field(3, "20261207"), ...field(5, "gr:tec:R10")]);
+  const stopUpdate = field(2, [...field(1, 2), ...field(4, "gs:tec:B"), ...field(2, field(1, -120))]);
+  const update = field(3, [...trip, ...stopUpdate, ...field(5, -60)]);
+  const vehicle = field(4, [...trip, ...field(2, [...float(1, 50.5), ...float(2, 4.25)]), ...field(5, 1796680973)]);
+  const alert = field(5, [
+    ...field(1, [...field(1, 100), ...field(2, 200)]),
+    ...field(5, field(2, "gr:tec:R10")),
+    ...field(10, [...field(1, [...field(1, "Works"), ...field(2, "en")]), ...field(1, [...field(1, "Travaux"), ...field(2, "fr")])]),
+  ]);
+  const feed = decodeFeed(new Uint8Array([
+    ...field(1, field(3, 1796680000)),
+    ...field(2, [...field(1, "e1"), ...update]),
+    ...field(2, [...field(1, "e2"), ...vehicle]),
+    ...field(2, [...field(1, "e3"), ...alert]),
+    ...field(2, [...field(1, "gone"), ...field(2, 1), ...update]),
+  ]));
+  assert.equal(feed.timestamp, 1796680000);
+  assert.equal(feed.tripUpdates.length, 1);
+  assert.equal(feed.tripUpdates[0].delay, -60);
+  assert.deepEqual(feed.tripUpdates[0].stops[0].arrival, { delay: -120 });
+  assert.equal(feed.vehicles[0].id, "e2");
+  assert.ok(Math.abs(feed.vehicles[0].lat - 50.5) < 1e-6);
+  assert.deepEqual(feed.alerts[0].periods, [[100, 200]]);
+  assert.equal(feed.alerts[0].header, "Travaux");
+});
+
+test("live times inherit the last known delay", () => {
+  const live = liveTimes({ trip: { tripId: "x", startDate: "20261207", routeId: "", canceled: false }, stops: [
+    { sequence: 2, stopId: "B", skipped: false, noData: false, departure: { delay: 180 } },
+  ] }, ["A", "B", "C"], [600, 610, 620], "2026-12-07");
+  assert.equal(live[0], undefined);
+  assert.deepEqual(live[1], { minutes: 613, delay: 180, cancelled: false, skipped: false });
+  assert.equal(live[2]?.minutes, 623);
+});
+
+// ---- a two-route network served from memory ----
+const files: Record<string, unknown> = {
+  "version.json": { v: "test", published: "2026-12-07" },
+  "test/meta.json": { published: "2026-12-07", day0: "2026-12-07", tripPrefix: "gt:tec:", stopPrefix: "gs:tec:",
+    services: ["11"], routes: [["1", "A - C", "FFCD00", "000000", 3, "r1"], ["2", "D - E", "FFCD00", "000000", 3, "r2"]] },
+  // A(0) and B(1) one place, C(2) next to D(3) (about 70 m), E(4) far away.
+  "test/stops.json": { id: ["A", "B", "C", "D", "E"], names: ["A", "B", "C", "D", "E"], n: [0, 1, 2, 3, 4],
+    places: ["AB", "C", "D", "E"], g: [0, 0, 1, 2, 3],
+    y: [5000000, 5000010, 5001000, 5001050, 5003000], x: [400000, 400010, 401000, 401060, 403000], r: [[0], [0], [0], [1], [1]] },
+  "test/r/0.json": { p: [{ s: [0, 2], h: "C", d: 0, t: [["t1", 0, 480, 10], ["t2", 0, 1435, 10]] }] },
+  "test/r/1.json": { p: [{ s: [3, 4], h: "E", d: 0, t: [["t3", 0, 492, 15], ["t4", 0, 500, 15]] }] },
+};
+globalThis.fetch = (async (url: string) => {
+  const body = files[String(url).replace("mem://", "")];
+  return body ? new Response(JSON.stringify(body)) : new Response("", { status: 404 });
+}) as typeof fetch;
+setDataBase("mem://");
+
+test("route files decode delta-encoded times", () => {
+  const r = decodeRoute(0, { p: [{ s: [0, 2], h: "C", d: 0, t: [["t1", 0, 480, 10, 5]] }] });
+  assert.deepEqual([...r.patterns[0].trips[0].times], [480, 490, 495]);
+});
+
+test("departures include trips after midnight from the previous service day", async () => {
+  const late = await departures([0], "2026-12-08", 0, 60);
+  assert.deepEqual(late.map(d => [d.trip.id, d.date]), []);  // t2 leaves 23:55 on the 7th, before 00:00
+  const evening = await departures([0, 1], "2026-12-07", 23 * 60, 25 * 60);
+  assert.deepEqual(evening.map(d => d.trip.id), ["t2"]);
+  const morning = await departures([0], "2026-12-08", 7 * 60, 9 * 60);
+  assert.deepEqual(morning.map(d => d.trip.id), ["t1"]);
+  assert.deepEqual(await departures([2], "2026-12-07", 0, 1440), []);  // terminus: nothing departs
+});
+
+test("planner finds a journey with one change and a short walk", async () => {
+  const journeys = await plan({ label: "AB", stops: [{ stop: 0, walk: 0 }] }, { label: "E", stops: [{ stop: 4, walk: 0 }] }, "2026-12-07", 7 * 60);
+  assert.ok(journeys.length >= 1);
+  const [first] = journeys;
+  assert.deepEqual(first.legs.map(l => l.trip.id), ["t1", "t3"]);
+  assert.equal(first.depart, 480);
+  assert.equal(first.arrive, 507);
+  assert.equal(first.transferWalk, 2);
+});

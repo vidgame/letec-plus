@@ -1,0 +1,99 @@
+// LETEC+ service worker: the site works offline once visited. No build step: plain JS.
+//  - pages: network first, cached copy when offline
+//  - hashed assets and timetable files (data/<version>/…): cache first, they never change
+//  - data/version.json: network first, and on a new version the old timetable files are dropped
+//  - map tiles: cached as they are seen, capped
+//  - live data (relay): never cached here, it is only useful fresh
+const SHELL = "letec-shell-v1";
+const DATA = "letec-data-v1";
+const TILES = "letec-tiles-v1";
+const MAX_TILES = 4000;
+
+self.addEventListener("install", event => {
+  event.waitUntil(caches.open(SHELL).then(c => c.addAll(["./", "manifest.webmanifest", "icon.svg"])).then(() => self.skipWaiting()));
+});
+
+self.addEventListener("activate", event => {
+  event.waitUntil(caches.keys()
+    .then(keys => Promise.all(keys.filter(k => ![SHELL, DATA, TILES].includes(k)).map(k => caches.delete(k))))
+    .then(() => self.clients.claim()));
+});
+
+async function networkFirst(request, cacheName, fallback) {
+  const cache = await caches.open(cacheName);
+  try {
+    const response = await fetch(request);
+    if (response.ok) cache.put(fallback ?? request, response.clone());
+    return response;
+  } catch (error) {
+    const cached = await cache.match(fallback ?? request);
+    if (cached) return cached;
+    throw error;
+  }
+}
+
+async function cacheFirst(request, cacheName) {
+  const cache = await caches.open(cacheName);
+  const cached = await cache.match(request);
+  if (cached) return cached;
+  const response = await fetch(request);
+  if (response.ok) cache.put(request, response.clone());
+  return response;
+}
+
+let trimming = false;
+async function trimTiles() {
+  if (trimming) return;
+  trimming = true;
+  try {
+    const cache = await caches.open(TILES);
+    const keys = await cache.keys();
+    for (const key of keys.slice(0, Math.max(0, keys.length - MAX_TILES))) await cache.delete(key);
+  } finally {
+    trimming = false;
+  }
+}
+
+async function tile(event) {
+  const cache = await caches.open(TILES);
+  const cached = await cache.match(event.request);
+  const refresh = fetch(event.request).then(response => {
+    if (response.ok) cache.put(event.request, response.clone()).then(() => Math.random() < 0.02 && trimTiles());
+    return response;
+  });
+  if (cached) {
+    event.waitUntil(refresh.catch(() => {}));
+    return cached;
+  }
+  return refresh;
+}
+
+async function dataVersion(request) {
+  const response = await networkFirst(request, DATA);
+  try {
+    const { v } = await response.clone().json();
+    const cache = await caches.open(DATA);
+    for (const key of await cache.keys()) {
+      const path = new URL(key.url).pathname;
+      if (/\/data\/[0-9a-f]{12}\//.test(path) && !path.includes(`/data/${v}/`)) cache.delete(key);
+    }
+  } catch { /* keep going with what we have */ }
+  return response;
+}
+
+self.addEventListener("fetch", event => {
+  const request = event.request;
+  if (request.method !== "GET") return;
+  const url = new URL(request.url);
+  if (url.origin === self.location.origin) {
+    const scope = new URL(self.registration.scope).pathname;
+    const path = url.pathname.startsWith(scope) ? url.pathname.slice(scope.length) : url.pathname;
+    if (request.mode === "navigate") event.respondWith(networkFirst(request, SHELL, "./"));
+    else if (path === "data/version.json") event.respondWith(dataVersion(request));
+    else if (path.startsWith("data/")) event.respondWith(cacheFirst(request, DATA));
+    else if (path.startsWith("assets/")) event.respondWith(cacheFirst(request, SHELL));
+    else event.respondWith(networkFirst(request, SHELL));
+  } else if (url.hostname === "tiles.openfreemap.org") {
+    event.respondWith(tile(event));
+  }
+});

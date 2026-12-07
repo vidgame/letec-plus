@@ -10,14 +10,22 @@ const minute = 60_000;
 const day = 24 * 60 * minute;
 const historyDays = 30;
 const dateKey = time => new Date(time).toISOString().slice(0, 10);
+// The feeds are public and read-only: any site (the LETEC+ website included) may read them. /admin never gets these.
+const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "ETag, Retry-After, X-Letec-Source" };
 const unavailable = (status, seconds) => new Response("Flux TEC indisponible\n", {
-  status, headers: { "Retry-After": String(seconds), "Cache-Control": "no-store" },
+  status, headers: { ...cors, "Retry-After": String(seconds), "Cache-Control": "no-store" },
 });
 
 export default {
   fetch(request, env) {
     const path = new URL(request.url).pathname;
     if (path === "/healthz" && request.method === "GET") return new Response("ok\n");
+    if (feeds.has(path) && request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: {
+        ...cors, "Access-Control-Allow-Methods": "GET", "Access-Control-Allow-Headers": "If-None-Match",
+        "Access-Control-Max-Age": "86400",
+      } });
+    }
     if ((feeds.has(path) && request.method === "GET") || path === "/admin" || path === "/admin/settings") {
       return env.RELAY.get(env.RELAY.idFromName("tec")).fetch(request);
     }
@@ -89,7 +97,7 @@ export class TecRelay {
     return new Response(unchanged ? null : result.body, {
       status: unchanged ? 304 : 200,
       headers: {
-        "Content-Type": "application/protobuf", "Cache-Control": "no-cache",
+        ...cors, "Content-Type": "application/protobuf", "Cache-Control": "no-cache",
         "X-Letec-Source": result.source, ETag: result.etag,
       },
     });
