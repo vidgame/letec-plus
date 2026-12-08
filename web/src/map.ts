@@ -36,10 +36,16 @@ export function createMap(container: HTMLElement, handlers: MapHandlers) {
     map.addSource("stops", { type: "geojson", data: empty() });
     map.addSource("route", { type: "geojson", data: empty() });
     map.addSource("vehicles", { type: "geojson", data: empty() });
+    // Most TEC lines share the same yellow: a dark casing keeps the selected route readable over yellow roads.
+    map.addLayer({
+      id: "route-casing", type: "line", source: "route", filter: ["==", ["geometry-type"], "LineString"],
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": "#1f2a44", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 5, 16, 9] },
+    });
     map.addLayer({
       id: "route-line", type: "line", source: "route", filter: ["==", ["geometry-type"], "LineString"],
       layout: { "line-cap": "round", "line-join": "round" },
-      paint: { "line-color": ["get", "color"], "line-width": 6, "line-opacity": 0.85 },
+      paint: { "line-color": ["get", "color"], "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3, 16, 6] },
     });
     map.addLayer({
       id: "stops", type: "circle", source: "stops", minzoom: 13,
@@ -55,18 +61,40 @@ export function createMap(container: HTMLElement, handlers: MapHandlers) {
     });
     map.addLayer({
       id: "route-stops", type: "circle", source: "route", filter: ["==", ["geometry-type"], "Point"],
-      paint: { "circle-radius": ["case", ["get", "main"], 7, 4.5], "circle-color": "#ffffff", "circle-stroke-color": ["get", "color"], "circle-stroke-width": 3 },
+      paint: {
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, ["case", ["get", "main"], 7, 2.5], 16, ["case", ["get", "main"], 7, 4.5]],
+        "circle-color": "#ffffff", "circle-stroke-color": "#1f2a44", "circle-stroke-width": ["case", ["get", "main"], 3, 1.5],
+      },
     });
+    // Vehicles: small dots when zoomed out, numbered discs only once there is room for them.
+    // Numbers that would collide are hidden (the dot stays); the selected vehicle is always drawn and on top.
     map.addLayer({
       id: "vehicles", type: "circle", source: "vehicles",
+      layout: { "circle-sort-key": ["case", ["get", "selected"], 2, ["get", "faded"], 0, 1] },
       paint: {
-        "circle-radius": ["case", ["get", "selected"], 13, 10], "circle-color": ["get", "color"],
-        "circle-stroke-color": ["case", ["get", "selected"], "#e5005a", "#ffffff"], "circle-stroke-width": 2,
+        // Zoom must be the outermost expression in MapLibre: the selected vehicle is chosen at each stop.
+        "circle-radius": ["interpolate", ["linear"], ["zoom"],
+          8, ["case", ["get", "selected"], 9, 2.5], 12, ["case", ["get", "selected"], 11, 4],
+          13.5, ["case", ["get", "selected"], 13, 9], 16, ["case", ["get", "selected"], 14, 11]],
+        "circle-color": ["get", "color"],
+        "circle-stroke-color": ["case", ["get", "selected"], "#e5005a", "#1f2a44"],
+        "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 8, ["case", ["get", "selected"], 3, 0.5], 13.5, ["case", ["get", "selected"], 3, 1.5]],
+        "circle-opacity": ["case", ["get", "faded"], 0.35, 1],
+        "circle-stroke-opacity": ["case", ["get", "faded"], 0.35, 1],
       },
     });
     map.addLayer({
-      id: "vehicles-label", type: "symbol", source: "vehicles",
-      layout: { "text-field": ["get", "line"], "text-size": 10, "text-font": ["Noto Sans Bold"], "text-allow-overlap": true },
+      id: "vehicles-label", type: "symbol", source: "vehicles", minzoom: 13.5,
+      filter: ["!", ["get", "selected"]],
+      layout: {
+        "text-field": ["get", "line"], "text-font": ["Noto Sans Bold"], "text-size": 10, "text-padding": 1,
+        "symbol-sort-key": ["case", ["get", "faded"], 1, 0],
+      },
+      paint: { "text-color": ["get", "text"], "text-opacity": ["case", ["get", "faded"], 0.35, 1] },
+    });
+    map.addLayer({
+      id: "vehicles-label-selected", type: "symbol", source: "vehicles", filter: ["get", "selected"],
+      layout: { "text-field": ["get", "line"], "text-font": ["Noto Sans Bold"], "text-size": 12, "text-allow-overlap": true, "text-ignore-placement": true },
       paint: { "text-color": ["get", "text"] },
     });
     for (const layer of ["stops", "route-stops"]) {
