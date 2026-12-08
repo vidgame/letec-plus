@@ -7,6 +7,10 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 setWorkerUrl(workerUrl);
 import type { Stops } from "./data.ts";
 
+// Android app colours (res/values/colors.xml): transit_primary and explorer_forest.
+const PRIMARY = "#3154c9";
+const NAVY = "#292f40";
+
 export type Feature = GeoJSON.Feature<GeoJSON.Geometry, Record<string, unknown>>;
 const empty = (): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", features: [] });
 
@@ -19,7 +23,8 @@ export function createMap(container: HTMLElement, handlers: MapHandlers) {
   const saved = JSON.parse(localStorage.getItem("letec.view") ?? "null") as { c: [number, number]; z: number } | null;
   const map = new MapLibreMap({
     container,
-    style: "https://tiles.openfreemap.org/styles/liberty",
+    // Light grey base, as on the phone, so the blue route and navy vehicles stand out.
+    style: "https://tiles.openfreemap.org/styles/positron",
     center: saved?.c ?? [4.6, 50.45],
     zoom: saved?.z ?? 8,
     attributionControl: { compact: true, customAttribution: "Horaires : LETEC – Open Data (CC BY 4.0)" },
@@ -36,34 +41,34 @@ export function createMap(container: HTMLElement, handlers: MapHandlers) {
     map.addSource("stops", { type: "geojson", data: empty() });
     map.addSource("route", { type: "geojson", data: empty() });
     map.addSource("vehicles", { type: "geojson", data: empty() });
-    // Most TEC lines share the same yellow: a dark casing keeps the selected route readable over yellow roads.
+    // The selected route is drawn in the app blue over a white casing, as on the phone.
     map.addLayer({
       id: "route-casing", type: "line", source: "route", filter: ["==", ["geometry-type"], "LineString"],
       layout: { "line-cap": "round", "line-join": "round" },
-      paint: { "line-color": "#1f2a44", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 5, 16, 9] },
+      paint: { "line-color": "#ffffff", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 6, 16, 10] },
     });
     map.addLayer({
       id: "route-line", type: "line", source: "route", filter: ["==", ["geometry-type"], "LineString"],
       layout: { "line-cap": "round", "line-join": "round" },
-      paint: { "line-color": ["get", "color"], "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3, 16, 6] },
+      paint: { "line-color": PRIMARY, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3.5, 16, 6] },
     });
     map.addLayer({
       id: "stops", type: "circle", source: "stops", minzoom: 13,
       paint: {
         "circle-radius": ["interpolate", ["linear"], ["zoom"], 13, 2.5, 17, 7],
-        "circle-color": "#ffffff", "circle-stroke-color": "#1f2a44", "circle-stroke-width": 1.5,
+        "circle-color": "#ffffff", "circle-stroke-color": NAVY, "circle-stroke-width": 1.5,
       },
     });
     map.addLayer({
       id: "stops-label", type: "symbol", source: "stops", minzoom: 16,
       layout: { "text-field": ["get", "name"], "text-size": 11, "text-offset": [0, 1.1], "text-anchor": "top", "text-font": ["Noto Sans Regular"] },
-      paint: { "text-color": "#1f2a44", "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
+      paint: { "text-color": NAVY, "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
     });
     map.addLayer({
       id: "route-stops", type: "circle", source: "route", filter: ["==", ["geometry-type"], "Point"],
       paint: {
         "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, ["case", ["get", "main"], 7, 2.5], 16, ["case", ["get", "main"], 7, 4.5]],
-        "circle-color": "#ffffff", "circle-stroke-color": "#1f2a44", "circle-stroke-width": ["case", ["get", "main"], 3, 1.5],
+        "circle-color": "#ffffff", "circle-stroke-color": PRIMARY, "circle-stroke-width": ["case", ["get", "main"], 4, 2],
       },
     });
     // Vehicles: small dots when zoomed out, numbered discs only once there is room for them.
@@ -76,9 +81,9 @@ export function createMap(container: HTMLElement, handlers: MapHandlers) {
         "circle-radius": ["interpolate", ["linear"], ["zoom"],
           8, ["case", ["get", "selected"], 9, 2.5], 12, ["case", ["get", "selected"], 11, 4],
           13.5, ["case", ["get", "selected"], 13, 9], 16, ["case", ["get", "selected"], 14, 11]],
-        "circle-color": ["get", "color"],
-        "circle-stroke-color": ["case", ["get", "selected"], "#e5005a", "#1f2a44"],
-        "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 8, ["case", ["get", "selected"], 3, 0.5], 13.5, ["case", ["get", "selected"], 3, 1.5]],
+        "circle-color": ["case", ["get", "selected"], PRIMARY, NAVY],
+        "circle-stroke-color": "#ffffff",
+        "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 8, ["case", ["get", "selected"], 3, 0.8], 13.5, ["case", ["get", "selected"], 3, 2]],
         "circle-opacity": ["case", ["get", "faded"], 0.35, 1],
         "circle-stroke-opacity": ["case", ["get", "faded"], 0.35, 1],
       },
@@ -90,12 +95,12 @@ export function createMap(container: HTMLElement, handlers: MapHandlers) {
         "text-field": ["get", "line"], "text-font": ["Noto Sans Bold"], "text-size": 10, "text-padding": 1,
         "symbol-sort-key": ["case", ["get", "faded"], 1, 0],
       },
-      paint: { "text-color": ["get", "text"], "text-opacity": ["case", ["get", "faded"], 0.35, 1] },
+      paint: { "text-color": "#ffffff", "text-opacity": ["case", ["get", "faded"], 0.35, 1] },
     });
     map.addLayer({
       id: "vehicles-label-selected", type: "symbol", source: "vehicles", filter: ["get", "selected"],
       layout: { "text-field": ["get", "line"], "text-font": ["Noto Sans Bold"], "text-size": 12, "text-allow-overlap": true, "text-ignore-placement": true },
-      paint: { "text-color": ["get", "text"] },
+      paint: { "text-color": "#ffffff" },
     });
     for (const layer of ["stops", "route-stops"]) {
       map.on("click", layer, (e: MapLayerMouseEvent) => { const f = e.features?.[0]; if (f) handlers.stop(Number(f.properties.stop)); });
@@ -133,7 +138,8 @@ export function createMap(container: HTMLElement, handlers: MapHandlers) {
       const wide = window.innerWidth >= 800;
       map.fitBounds(bounds, {
         maxZoom, duration: 600,
-        padding: wide ? { top: 60, bottom: 60, left: 460, right: 60 } : { top: 60, bottom: window.innerHeight * 0.5, left: 40, right: 40 },
+        padding: wide ? { top: 60, bottom: 60, left: 480, right: 60 }
+          : { top: (document.getElementById("top")?.offsetHeight ?? 0) + 30, bottom: window.innerHeight * 0.6, left: 40, right: 40 },
       });
     },
   };

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#FFCD00">
+  <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Horaires TEC hors ligne, départs en direct, véhicules sur la carte et itinéraires en Wallonie.">
   <title>LETEC+</title>
   <link rel="manifest" href="manifest.webmanifest">
@@ -14,14 +14,26 @@
   <div id="map"></div>
   <aside id="panel">
     <button id="sheet-toggle" aria-label="Réduire ou agrandir le panneau"><span></span></button>
+    <div id="top">
     <header>
-      <a href="#" class="brand">LETEC<b>+</b> <small>alpha</small></a>
-      <span id="live" class="muted small"></span>
+      <a href="#" class="brand"><strong>LETEC<b>+</b></strong><em>alpha</em><small>Bus et métro en Wallonie</small></a>
+      <a href="#o" class="square" aria-label="Réglages" title="Réglages">
+        <svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      </a>
     </header>
-    <nav>
-      <a href="#">Arrêts</a><a href="#j">Itinéraire</a><a href="#i">Infos trafic</a><a href="#o">Réglages</a>
-    </nav>
+    <a href="#j" class="searchbar">
+      <svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+      <span>Rechercher un itinéraire</span>
+      <svg class="i" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+    </a>
+    <span id="live"></span>
+    </div>
     <main id="view"></main>
+    <nav>
+      <a href="#"><svg class="i" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>Arrêts</a>
+      <a href="#i"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/></svg>Infos trafic</a>
+      <a href="#f"><svg class="i" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>Favoris</a>
+    </nav>
   </aside>
   <script type="module" src="/src/main.ts"></script>
 </body>
