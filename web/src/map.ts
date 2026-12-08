@@ -8,8 +8,12 @@ setWorkerUrl(workerUrl);
 import type { Stops } from "./data.ts";
 
 // Android app colours (res/values/colors.xml): transit_primary and explorer_forest.
-const PRIMARY = "#3154c9";
+const DARK = typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
+const PRIMARY = DARK ? "#8fa6ff" : "#3154c9";
 const NAVY = "#292f40";
+// On the dark base map, vehicles are light discs with dark numbers (navy would vanish).
+const VEHICLE = DARK ? "#dfe4f0" : NAVY;
+const VEHICLE_TEXT = DARK ? "#121620" : "#ffffff";
 
 export type Feature = GeoJSON.Feature<GeoJSON.Geometry, Record<string, unknown>>;
 const empty = (): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", features: [] });
@@ -24,7 +28,7 @@ export function createMap(container: HTMLElement, handlers: MapHandlers) {
   const map = new MapLibreMap({
     container,
     // Light grey base, as on the phone, so the blue route and navy vehicles stand out.
-    style: "https://tiles.openfreemap.org/styles/positron",
+    style: `https://tiles.openfreemap.org/styles/${DARK ? "dark" : "positron"}`,
     center: saved?.c ?? [4.6, 50.45],
     zoom: saved?.z ?? 8,
     attributionControl: { compact: true, customAttribution: "Horaires : LETEC – Open Data (CC BY 4.0)" },
@@ -45,7 +49,7 @@ export function createMap(container: HTMLElement, handlers: MapHandlers) {
     map.addLayer({
       id: "route-casing", type: "line", source: "route", filter: ["==", ["geometry-type"], "LineString"],
       layout: { "line-cap": "round", "line-join": "round" },
-      paint: { "line-color": "#ffffff", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 6, 16, 10] },
+      paint: { "line-color": DARK ? "#121620" : "#ffffff", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 6, 16, 10] },
     });
     map.addLayer({
       id: "route-line", type: "line", source: "route", filter: ["==", ["geometry-type"], "LineString"],
@@ -81,8 +85,8 @@ export function createMap(container: HTMLElement, handlers: MapHandlers) {
         "circle-radius": ["interpolate", ["linear"], ["zoom"],
           8, ["case", ["get", "selected"], 9, 2.5], 12, ["case", ["get", "selected"], 11, 4],
           13.5, ["case", ["get", "selected"], 13, 9], 16, ["case", ["get", "selected"], 14, 11]],
-        "circle-color": ["case", ["get", "selected"], PRIMARY, NAVY],
-        "circle-stroke-color": "#ffffff",
+        "circle-color": ["case", ["get", "selected"], PRIMARY, VEHICLE],
+        "circle-stroke-color": VEHICLE_TEXT,
         "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 8, ["case", ["get", "selected"], 3, 0.8], 13.5, ["case", ["get", "selected"], 3, 2]],
         "circle-opacity": ["case", ["get", "faded"], 0.35, 1],
         "circle-stroke-opacity": ["case", ["get", "faded"], 0.35, 1],
@@ -95,12 +99,12 @@ export function createMap(container: HTMLElement, handlers: MapHandlers) {
         "text-field": ["get", "line"], "text-font": ["Noto Sans Bold"], "text-size": 10, "text-padding": 1,
         "symbol-sort-key": ["case", ["get", "faded"], 1, 0],
       },
-      paint: { "text-color": "#ffffff", "text-opacity": ["case", ["get", "faded"], 0.35, 1] },
+      paint: { "text-color": VEHICLE_TEXT, "text-opacity": ["case", ["get", "faded"], 0.35, 1] },
     });
     map.addLayer({
       id: "vehicles-label-selected", type: "symbol", source: "vehicles", filter: ["get", "selected"],
       layout: { "text-field": ["get", "line"], "text-font": ["Noto Sans Bold"], "text-size": 12, "text-allow-overlap": true, "text-ignore-placement": true },
-      paint: { "text-color": "#ffffff" },
+      paint: { "text-color": DARK ? "#0d1530" : "#ffffff" },
     });
     for (const layer of ["stops", "route-stops"]) {
       map.on("click", layer, (e: MapLayerMouseEvent) => { const f = e.features?.[0]; if (f) handlers.stop(Number(f.properties.stop)); });

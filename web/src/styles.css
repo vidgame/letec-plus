@@ -1,7 +1,7 @@
 /* Same look as the Android app (res/values/colors.xml): white, ink, TEC-neutral navy badges and one blue accent. */
 :root {
   --primary: #3154c9; --primary-soft: #e7edff; --navy: #292f40; --ink: #191e2b; --muted: #525c70;
-  --line: #dde1e9; --soft: #f1f3f7; --bg: #ffffff; --map: #e9ebef;
+  --line: #dde1e9; --soft: #f1f3f7; --bg: #ffffff; --map: #e9ebef; --on-primary: #ffffff;
   --early: #21549b; --ok: #216148; --late: #8a4700; --very-late: #a12636;
   font-family: Roboto, "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--ink);
   -webkit-text-size-adjust: 100%;
@@ -9,7 +9,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --primary: #8fa6ff; --primary-soft: #26304f; --navy: #dfe4f0; --ink: #eef0f5; --muted: #a3abbb;
-    --line: #2e3546; --soft: #1c2230; --bg: #121620; --map: #1c2230;
+    --line: #2e3546; --soft: #1c2230; --bg: #121620; --map: #1c2230; --on-primary: #0d1530;
     --early: #9cc0ff; --ok: #7fd1a8; --late: #f0a35a; --very-late: #ff8a96;
   }
 }
@@ -22,7 +22,7 @@ svg.i { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor;
 input { width: 100%; min-height: 50px; padding: 12px 14px; border: 0; border-radius: 15px; background: var(--soft); font-size: 16px; color: var(--ink); }
 input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 button { cursor: pointer; border: 1px solid var(--line); background: var(--bg); border-radius: 16px; padding: 12px 14px; }
-button.primary { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+button.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); font-weight: 600; }
 button.wide { width: 100%; margin: 10px 0; min-height: 50px; display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 600; }
 .muted { color: var(--muted); }
 .small, small { font-size: 13px; }
@@ -102,7 +102,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0 0; }
 .pin { width: 46px; height: 46px; flex: none; display: grid; place-items: center; border-radius: 14px; background: var(--soft); color: var(--primary); }
 .grow { flex: 1; min-width: 0; }
 .badge { display: inline-block; min-width: 46px; text-align: center; font-weight: 700; font-size: 17px; border-radius: 10px; padding: 7px 8px; background: var(--navy); color: var(--bg); flex: none; font-variant-numeric: tabular-nums; }
-.badge.blue { background: var(--primary); color: #fff; }
+.badge.blue { background: var(--primary); color: var(--on-primary); }
 .badge.mini { min-width: 32px; font-size: 13px; padding: 3px 6px; border-radius: 7px; }
 .time { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--primary); font-weight: 700; font-size: 18px; }
 .time small { display: block; font-size: 13px; font-weight: 600; }
@@ -146,3 +146,22 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0 0; }
 .alert a { color: var(--primary); font-weight: 600; }
 progress { width: 100%; accent-color: var(--primary); }
 @media (min-width: 800px) { .maplibregl-ctrl-top-right { top: env(safe-area-inset-top); } }
+
+/* ---------- line timetable: departures as a row of chips, as on the phone ---------- */
+.day { min-width: 92px; text-align: center; font-size: 16px; }
+.day::first-letter { text-transform: uppercase; }
+.chips { display: flex; gap: 8px; overflow-x: auto; padding: 6px 0 10px; scroll-snap-type: x proximity; }
+.chip { flex: none; scroll-snap-align: center; min-width: 76px; padding: 12px 14px; border-radius: 16px; text-align: center; font-weight: 700; font-size: 17px; font-variant-numeric: tabular-nums; color: var(--ink); background: var(--soft); }
+.chip.past { color: var(--muted); font-weight: 500; }
+.chip.on { background: var(--primary); color: var(--on-primary); }
+.towards .square { width: 46px; height: 46px; border-radius: 16px; border-color: transparent; color: var(--primary); }
+.head .badge.blue { font-size: 18px; }
+h2 .badge { vertical-align: 3px; margin-right: 6px; }
+
+/* ---------- traffic: one card per disruption, chevron instead of the browser marker ---------- */
+.alert summary { list-style: none; display: block; position: relative; padding-right: 30px; line-height: 1.35; }
+.alert summary::-webkit-details-marker { display: none; }
+.alert summary::after { content: ""; position: absolute; right: 4px; top: 4px; width: 9px; height: 9px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform .15s; }
+.alert[open] summary::after { transform: rotate(225deg); top: 9px; }
+.alert[open] summary { color: var(--primary); }
+@media (prefers-reduced-motion: reduce) { .alert summary::after { transition: none; } }
