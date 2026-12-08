@@ -93,21 +93,32 @@ class RelayIntegrationTest(unittest.TestCase):
         self.assertEqual((status, body), (304, b""))
         self.assertEqual(self.upstream_calls, [("vehicle-position", INITIAL_KEY)])
 
-    def test_feed_is_sent_gzipped_only_to_clients_that_accept_it(self):
+    def test_only_browsers_get_gzip_and_the_app_response_is_unchanged(self):
         feed = b"vehicle entity; " * 2000
         self.upstream_responses[("vehicle-position", INITIAL_KEY)] = UpstreamResponse(200, feed)
-        status, headers, body = self.request(POSITIONS, headers={"Accept-Encoding": "gzip, deflate"})
+        # The Android app: HttpURLConnection always offers gzip, but never sends Origin.
+        app = {"Accept": "application/protobuf", "Accept-Encoding": "gzip", "Cache-Control": "no-cache"}
+        status, headers, body = self.request(POSITIONS, headers=app)
+        self.assertEqual((status, body), (200, feed))
+        self.assertEqual(sorted(headers), sorted([
+            "Server", "Date", "Access-Control-Allow-Origin", "Access-Control-Expose-Headers", "Cache-Control",
+            "X-Content-Type-Options", "Content-Length", "Content-Type", "ETag", "X-Letec-Source"]))
+        self.assertIsNone(self.server.state.cache["vehicle-position"][1].compressed)  # nothing compressed for it
+
+        browser = {"Origin": "https://example.org", "Accept-Encoding": "gzip, deflate, br"}
+        status, headers, body = self.request(POSITIONS, headers=browser)
         self.assertEqual(status, 200)
-        self.assertEqual(headers["Content-Encoding"], "gzip")
-        self.assertEqual(headers["Vary"], "Accept-Encoding")
+        self.assertEqual((headers["Content-Encoding"], headers["Vary"]), ("gzip", "Origin, Accept-Encoding"))
         self.assertLess(len(body), len(feed) // 4)
         self.assertEqual(gzip.decompress(body), feed)
 
         for refused in (None, "identity", "gzip;q=0, identity"):
-            status, headers, body = self.request(POSITIONS, headers={"Accept-Encoding": refused} if refused else {})
+            plain = {"Origin": "https://example.org", **({"Accept-Encoding": refused} if refused else {})}
+            status, headers, body = self.request(POSITIONS, headers=plain)
             self.assertEqual((status, body), (200, feed))
             self.assertNotIn("Content-Encoding", headers)
-        # One upstream call: the compressed copy comes from the same cached feed.
+        # The app still gets the plain feed after browsers got gzip, and it all came from one upstream call.
+        self.assertEqual(self.request(POSITIONS, headers=app)[2], feed)
         self.assertEqual(self.upstream_calls, [("vehicle-position", INITIAL_KEY)])
 
     def test_feeds_allow_cross_origin_reads_but_admin_does_not(self):

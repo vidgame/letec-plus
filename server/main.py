@@ -109,7 +109,14 @@ class FeedResponse:
     etag: str | None = None
     source: str | None = None
     retry_after: int | None = None
-    compressed: bytes = b""  # gzip copy, made once per refresh; empty when it would not be smaller
+    # gzip copy, made on the first browser request (b"" when it would not be smaller); not part of the value.
+    compressed: bytes | None = field(default=None, compare=False, repr=False)
+
+    def gzipped(self):
+        if self.compressed is None:
+            packed = gzip.compress(self.body, compresslevel=6, mtime=0)
+            object.__setattr__(self, "compressed", packed if len(packed) < len(self.body) else b"")
+        return self.compressed
 
 
 @dataclass
@@ -244,9 +251,7 @@ class RelayState:
         now = time.monotonic()
         if upstream.status == 200:
             digest = hashlib.sha256(upstream.body).hexdigest()
-            packed = gzip.compress(upstream.body, compresslevel=6, mtime=0)
-            result = FeedResponse(200, upstream.body, f'"{digest}"', "subscription" if api_key else "public",
-                                  compressed=packed if len(packed) < len(upstream.body) else b"")
+            result = FeedResponse(200, upstream.body, f'"{digest}"', "subscription" if api_key else "public")
             self.cache[endpoint] = (now, result)
             return result
         self.stats["upstream_errors"] += 1
@@ -312,9 +317,13 @@ class RelayHandler(BaseHTTPRequestHandler):
                 return
             validators = self.headers.get("If-None-Match", "").split(",")
             unchanged = any(tag.strip().removeprefix("W/") in (result.etag, "*") for tag in validators)
-            packed = not unchanged and bool(result.compressed) and accepts_gzip(self.headers.get("Accept-Encoding"))
-            body = b"" if unchanged else result.compressed if packed else result.body
-            self._send(304 if unchanged else 200, body, feed=result, cors=True, encoding="gzip" if packed else None)
+            # Only web browsers get gzip: they always send Origin, the Android app never does. Without Origin the
+            # response is exactly what it was before gzip existed, and nothing is compressed for it.
+            browser = "Origin" in self.headers
+            packed = (browser and not unchanged and accepts_gzip(self.headers.get("Accept-Encoding"))
+                      and result.gzipped()) or b""
+            self._send(304 if unchanged else 200, b"" if unchanged else packed or result.body, feed=result, cors=True,
+                       encoding="gzip" if packed else None, browser=browser)
             return
         if not handle_admin(self, self.server.state, path):
             self._send(404, b"Introuvable\n")
@@ -343,7 +352,7 @@ class RelayHandler(BaseHTTPRequestHandler):
         if not handle_admin(self, self.server.state, self._route()):
             self._send(404, b"Introuvable\n")
 
-    def _send(self, status, body, retry_after=None, feed=None, cors=False, encoding=None):
+    def _send(self, status, body, retry_after=None, feed=None, cors=False, encoding=None, browser=False):
         self.send_response(status)
         if cors:
             self._cors_headers()
@@ -353,7 +362,8 @@ class RelayHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Content-Type", "text/plain; charset=utf-8" if feed is None else "application/protobuf")
         if feed is not None:
-            self.send_header("Vary", "Accept-Encoding")
+            if browser:
+                self.send_header("Vary", "Origin, Accept-Encoding")
             if encoding:
                 self.send_header("Content-Encoding", encoding)
             self.send_header("ETag", feed.etag)

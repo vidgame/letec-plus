@@ -94,14 +94,18 @@ export class TecRelay {
     }
     const validators = (request.headers.get("If-None-Match") || "").split(",");
     const unchanged = validators.some(tag => ["*", result.etag].includes(tag.trim().replace(/^W\//, "")));
-    // The feeds compress about 4 to 1. The gzip copy is made once per refresh, not per request.
-    const gzip = !unchanged && result.gzip && acceptsGzip(request.headers.get("Accept-Encoding"));
-    return new Response(unchanged ? null : gzip ? result.gzip : result.body, {
+    // Only web browsers get gzip: they always send Origin to the relay, the Android app never does. For a request
+    // without Origin the response is exactly what it was before gzip existed (same bytes, same headers), and the
+    // compressed copy is made on the first browser request, so no app request ever waits for it.
+    const browser = request.headers.has("Origin");
+    const gzip = browser && !unchanged && acceptsGzip(request.headers.get("Accept-Encoding")) ? await gzipOf(result) : null;
+    return new Response(unchanged ? null : gzip || result.body, {
       status: unchanged ? 304 : 200,
-      encodeBody: gzip ? "manual" : "automatic",
+      ...(gzip ? { encodeBody: "manual" } : {}),
       headers: {
-        ...cors, "Content-Type": "application/protobuf", "Cache-Control": "no-cache", Vary: "Accept-Encoding",
-        "X-Content-Type-Options": "nosniff", "X-Letec-Source": result.source, ETag: result.etag,
+        ...cors, "Content-Type": "application/protobuf", "Cache-Control": "no-cache",
+        "X-Letec-Source": result.source, ETag: result.etag,
+        ...(browser ? { Vary: "Origin, Accept-Encoding", "X-Content-Type-Options": "nosniff" } : {}),
         ...(gzip ? { "Content-Encoding": "gzip" } : {}),
       },
     });
@@ -145,11 +149,7 @@ export class TecRelay {
       });
       if (response.status === 200) {
         const body = await readFeed(response, feeds.get(path));
-        const compressed = await gzipped(body);
-        const result = {
-          body, gzip: compressed.byteLength < body.byteLength ? compressed : null,
-          at: Date.now(), etag: `"${crypto.randomUUID()}"`, source: key ? "subscription" : "public",
-        };
+        const result = { body, at: Date.now(), etag: `"${crypto.randomUUID()}"`, source: key ? "subscription" : "public" };
         if (generation === this.generation) this.cache.set(path, result);
         return result;
       }
@@ -271,8 +271,11 @@ async function readFeed(message, limit) {
   }
 }
 
-function gzipped(body) {
-  return new Response(new Blob([body]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
+/** The feed gzipped, made once per refresh and kept with it; null when it would not be smaller. */
+function gzipOf(result) {
+  result.gzip ??= new Response(new Blob([result.body]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer()
+    .then(packed => packed.byteLength < result.body.byteLength ? packed : null, () => null);
+  return result.gzip;
 }
 
 /** True when the client lists gzip in Accept-Encoding without refusing it (q=0). */
