@@ -94,11 +94,15 @@ export class TecRelay {
     }
     const validators = (request.headers.get("If-None-Match") || "").split(",");
     const unchanged = validators.some(tag => ["*", result.etag].includes(tag.trim().replace(/^W\//, "")));
-    return new Response(unchanged ? null : result.body, {
+    // The feeds compress about 4 to 1. The gzip copy is made once per refresh, not per request.
+    const gzip = !unchanged && result.gzip && acceptsGzip(request.headers.get("Accept-Encoding"));
+    return new Response(unchanged ? null : gzip ? result.gzip : result.body, {
       status: unchanged ? 304 : 200,
+      encodeBody: gzip ? "manual" : "automatic",
       headers: {
-        ...cors, "Content-Type": "application/protobuf", "Cache-Control": "no-cache",
-        "X-Letec-Source": result.source, ETag: result.etag,
+        ...cors, "Content-Type": "application/protobuf", "Cache-Control": "no-cache", Vary: "Accept-Encoding",
+        "X-Content-Type-Options": "nosniff", "X-Letec-Source": result.source, ETag: result.etag,
+        ...(gzip ? { "Content-Encoding": "gzip" } : {}),
       },
     });
   }
@@ -141,7 +145,11 @@ export class TecRelay {
       });
       if (response.status === 200) {
         const body = await readFeed(response, feeds.get(path));
-        const result = { body, at: Date.now(), etag: `"${crypto.randomUUID()}"`, source: key ? "subscription" : "public" };
+        const compressed = await gzipped(body);
+        const result = {
+          body, gzip: compressed.byteLength < body.byteLength ? compressed : null,
+          at: Date.now(), etag: `"${crypto.randomUUID()}"`, source: key ? "subscription" : "public",
+        };
         if (generation === this.generation) this.cache.set(path, result);
         return result;
       }
@@ -261,6 +269,18 @@ async function readFeed(message, limit) {
   } finally {
     await reader.cancel();
   }
+}
+
+function gzipped(body) {
+  return new Response(new Blob([body]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
+}
+
+/** True when the client lists gzip in Accept-Encoding without refusing it (q=0). */
+function acceptsGzip(header) {
+  return (header || "").split(",").some(part => {
+    const [coding, ...params] = part.trim().toLowerCase().split(";").map(x => x.trim());
+    return (coding === "gzip" || coding === "*") && !params.some(p => /^q=0(\.0*)?$/.test(p));
+  });
 }
 
 function retrySeconds(value) {

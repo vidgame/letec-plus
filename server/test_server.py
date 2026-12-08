@@ -1,4 +1,5 @@
 import base64
+import gzip
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPResponse
 from io import BytesIO
@@ -90,6 +91,23 @@ class RelayIntegrationTest(unittest.TestCase):
 
         status, _, body = self.request(POSITIONS, headers={"If-None-Match": headers["ETag"]})
         self.assertEqual((status, body), (304, b""))
+        self.assertEqual(self.upstream_calls, [("vehicle-position", INITIAL_KEY)])
+
+    def test_feed_is_sent_gzipped_only_to_clients_that_accept_it(self):
+        feed = b"vehicle entity; " * 2000
+        self.upstream_responses[("vehicle-position", INITIAL_KEY)] = UpstreamResponse(200, feed)
+        status, headers, body = self.request(POSITIONS, headers={"Accept-Encoding": "gzip, deflate"})
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["Content-Encoding"], "gzip")
+        self.assertEqual(headers["Vary"], "Accept-Encoding")
+        self.assertLess(len(body), len(feed) // 4)
+        self.assertEqual(gzip.decompress(body), feed)
+
+        for refused in (None, "identity", "gzip;q=0, identity"):
+            status, headers, body = self.request(POSITIONS, headers={"Accept-Encoding": refused} if refused else {})
+            self.assertEqual((status, body), (200, feed))
+            self.assertNotIn("Content-Encoding", headers)
+        # One upstream call: the compressed copy comes from the same cached feed.
         self.assertEqual(self.upstream_calls, [("vehicle-position", INITIAL_KEY)])
 
     def test_feeds_allow_cross_origin_reads_but_admin_does_not(self):

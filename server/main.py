@@ -1,5 +1,6 @@
 """Relais HTTP pour les deux flux GTFS-RT de Belgian Mobility."""
 
+import gzip
 import hashlib
 import http.client
 import json
@@ -108,6 +109,7 @@ class FeedResponse:
     etag: str | None = None
     source: str | None = None
     retry_after: int | None = None
+    compressed: bytes = b""  # gzip copy, made once per refresh; empty when it would not be smaller
 
 
 @dataclass
@@ -242,7 +244,9 @@ class RelayState:
         now = time.monotonic()
         if upstream.status == 200:
             digest = hashlib.sha256(upstream.body).hexdigest()
-            result = FeedResponse(200, upstream.body, f'"{digest}"', "subscription" if api_key else "public")
+            packed = gzip.compress(upstream.body, compresslevel=6, mtime=0)
+            result = FeedResponse(200, upstream.body, f'"{digest}"', "subscription" if api_key else "public",
+                                  compressed=packed if len(packed) < len(upstream.body) else b"")
             self.cache[endpoint] = (now, result)
             return result
         self.stats["upstream_errors"] += 1
@@ -308,7 +312,9 @@ class RelayHandler(BaseHTTPRequestHandler):
                 return
             validators = self.headers.get("If-None-Match", "").split(",")
             unchanged = any(tag.strip().removeprefix("W/") in (result.etag, "*") for tag in validators)
-            self._send(304 if unchanged else 200, b"" if unchanged else result.body, feed=result, cors=True)
+            packed = not unchanged and bool(result.compressed) and accepts_gzip(self.headers.get("Accept-Encoding"))
+            body = b"" if unchanged else result.compressed if packed else result.body
+            self._send(304 if unchanged else 200, body, feed=result, cors=True, encoding="gzip" if packed else None)
             return
         if not handle_admin(self, self.server.state, path):
             self._send(404, b"Introuvable\n")
@@ -337,7 +343,7 @@ class RelayHandler(BaseHTTPRequestHandler):
         if not handle_admin(self, self.server.state, self._route()):
             self._send(404, b"Introuvable\n")
 
-    def _send(self, status, body, retry_after=None, feed=None, cors=False):
+    def _send(self, status, body, retry_after=None, feed=None, cors=False, encoding=None):
         self.send_response(status)
         if cors:
             self._cors_headers()
@@ -347,6 +353,9 @@ class RelayHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Content-Type", "text/plain; charset=utf-8" if feed is None else "application/protobuf")
         if feed is not None:
+            self.send_header("Vary", "Accept-Encoding")
+            if encoding:
+                self.send_header("Content-Encoding", encoding)
             self.send_header("ETag", feed.etag)
             self.send_header("X-Letec-Source", feed.source)
         if retry_after is not None:
@@ -354,6 +363,15 @@ class RelayHandler(BaseHTTPRequestHandler):
         self.end_headers()
         if body:
             self.wfile.write(body)
+
+
+def accepts_gzip(header):
+    """True when Accept-Encoding lists gzip (or *) without refusing it with q=0."""
+    for part in (header or "").lower().split(","):
+        coding, *params = [x.strip() for x in part.split(";")]
+        if coding in ("gzip", "*") and not any(re.fullmatch(r"q=0(\.0*)?", p) for p in params):
+            return True
+    return False
 
 
 class RelayServer(ThreadingHTTPServer):
