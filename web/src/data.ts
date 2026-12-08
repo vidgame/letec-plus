@@ -39,7 +39,11 @@ async function json<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export function version() {
-  versionPromise ??= json<{ v: string; published: string }>(DATA + "version.json", { cache: "no-cache" });
+  if (!versionPromise) {
+    versionPromise = json<{ v: string; published: string }>(DATA + "version.json", { cache: "no-cache" });
+    // A failed load is not kept: the next view tries again instead of failing until the page is reloaded.
+    versionPromise.catch(() => { versionPromise = undefined; });
+  }
   return versionPromise;
 }
 
@@ -55,6 +59,7 @@ export function meta(): Promise<Meta> {
       index, short: r[0], long: r[1], color: "#" + r[2], text: "#" + r[3], type: r[4], id: r[5],
     })),
   }));
+  metaPromise.catch(() => { metaPromise = undefined; });
   return metaPromise;
 }
 
@@ -77,6 +82,7 @@ export function stops(): Promise<Stops> {
       lon: Float64Array.from(raw.x, (v: number) => v / 1e5),
     };
   });
+  stopsPromise.catch(() => { stopsPromise = undefined; });
   return stopsPromise;
 }
 

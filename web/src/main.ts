@@ -60,7 +60,8 @@ async function refreshVehicles() {
     const r = byId.get(v.trip.routeId);
     return {
       type: "Feature", geometry: { type: "Point", coordinates: [v.lon, v.lat] },
-      properties: { id: v.id, line: r?.short ?? "", color: r?.color ?? "#555", text: r?.text ?? "#fff", selected: !!selectedTrip && v.trip.tripId === selectedTrip },
+      properties: { id: v.id, line: r?.short ?? "", color: r?.color ?? "#555", text: r?.text ?? "#fff", selected: !!selectedTrip && v.trip.tripId === selectedTrip,
+        faded: !!selectedTrip && v.trip.tripId !== selectedTrip },
     } satisfies Feature;
   }));
   $("#live").textContent = status("vehicle-position") ?? (list.length ? `${list.length} véhicules en direct` : "");
@@ -307,7 +308,10 @@ async function infoView() {
   appMap.route([]);
   view.innerHTML = `<div class="head pad"><a href="#" class="back" aria-label="Retour">‹</a><h2>Infos trafic</h2></div>
     <div class="pad"><input id="filter" type="search" placeholder="Filtrer (ligne, commune…)"></div><div id="alerts" class="list"><p class="muted pad">Chargement…</p></div>`;
+  const alertsBox = $("#alerts");
   const [m, list] = await Promise.all([meta(), alerts()]);
+  // The feed takes a while: if another tab was opened meanwhile, this view is gone and must not be drawn.
+  if (!alertsBox.isConnected) return;
   const byId = new Map(m.routes.map(r => [r.id, r]));
   const render = () => {
     const q = $<HTMLInputElement>("#filter").value.toLowerCase();
@@ -357,7 +361,9 @@ async function optionsView() {
 }
 
 // ---------- router ----------
+let routeGeneration = 0;
 async function route_() {
+  const generation = ++routeGeneration;
   clearInterval(pollTimer);
   const [kind, ...args] = location.hash.slice(1).split("/");
   document.querySelectorAll<HTMLAnchorElement>("nav a").forEach(a => a.classList.toggle("active", a.getAttribute("href") === `#${kind}` || (!kind && a.getAttribute("href") === "#")));
@@ -368,8 +374,12 @@ async function route_() {
     else if (kind === "i") await infoView();
     else if (kind === "o") await optionsView();
     else await home();
+    // Selection may have changed (trip opened or left): restyle the vehicles now rather than at the next poll.
+    if (appMap) refreshVehicles().catch(() => {});
   } catch (error) {
     console.error(error);
+    // A view left before it finished loading must not replace the one shown now with its error.
+    if (generation !== routeGeneration) return;
     view.innerHTML = `<p class="pad">Impossible de charger les horaires${navigator.onLine ? "" : " hors ligne : ouvrez cette page une fois connecté"}.</p>`;
   }
   view.scrollTop = 0;
