@@ -58,6 +58,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0 0; }
 .pin { width: 46px; height: 46px; flex: none; display: grid; place-items: center; border-radius: 14px; background: var(--soft); color: var(--primary); }
 .grow { flex: 1; min-width: 0; }
 .badge { display: inline-block; min-width: 46px; text-align: center; font-weight: 700; font-size: 17px; border-radius: 10px; padding: 7px 8px; background: var(--navy); color: var(--bg); flex: none; font-variant-numeric: tabular-nums; }
+.badge.metro { background: #6040a8; color: #ffffff; }
 .badge.blue { background: var(--primary); color: var(--on-primary); }
 .badge.mini { min-width: 32px; font-size: 13px; padding: 3px 6px; border-radius: 7px; }
 .time { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--primary); font-weight: 700; font-size: 18px; }

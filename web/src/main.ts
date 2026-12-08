@@ -1,9 +1,10 @@
 import "./styles.css";
 import {
-  departures, downloadAll, fold, meta, nearby, route, runs, searchPlaces, stops, version,
+  departures, downloadAll, fold, meta, nearby, route, runs, scheduledPositions, searchPlaces, stops, version,
   type Departure, type Meta, type Pattern, type Route, type Stops, type Trip,
 } from "./data.ts";
-import type { AppMap, Feature } from "./map.ts";
+import type { AppMap, Feature, VehicleKind } from "./map.ts";
+import { METRO, NAVY } from "./palette.ts";
 import { placeFromPlace, placeFromPoint, plan, type Journey, type Place } from "./planner.ts";
 import { alerts, liveTimes, status, tripUpdates, updateKey, vehicles, type Live } from "./realtime.ts";
 import { addDays, brusselsNow, clock, epochOf } from "./time.ts";
@@ -13,7 +14,7 @@ const $ = <T extends HTMLElement>(selector: string, root: ParentNode = document)
 const esc = (value: unknown) => String(value).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const view = $("#view");
 // TEC gives almost every line the same yellow: like the Android app, badges are navy (blue for the line being looked at).
-const badge = (r: Route, kind = "") => `<span class="badge ${kind}">${esc(r.short || "?")}</span>`;
+const badge = (r: Route, kind = "") => `<span class="badge ${kind}${r.type === 1 ? " metro" : ""}"${r.type === 1 ? ' title="Métro"' : ""}>${esc(r.short || "?")}</span>`;
 const ICONS: Record<string, string> = {
   back: '<path d="M19 12H5M11 18l-6-6 6-6"/>',
   next: '<path d="M5 12h14M13 6l6 6-6 6"/>',
@@ -104,17 +105,32 @@ const poll = (fn: () => void, every = 30_000) => {
   pollTimer = window.setInterval(() => { if (!document.hidden) fn(); }, every);
 };
 
+/** GTFS route_type: 1 is the Charleroi metro, 0 the Liège tram, everything else a bus. */
+const kindOf = (r: Route | undefined): VehicleKind => r?.type === 1 ? "metro" : r?.type === 0 ? "tram" : "bus";
+
 async function refreshVehicles() {
   const [m, list] = await Promise.all([meta(), vehicles()]);
   const byId = new Map(m.routes.map(r => [r.id, r]));
-  appMap.vehicles(list.map(v => {
-    const r = byId.get(v.trip.routeId);
+  const feature = (id: string, tripId: string, r: Route | undefined, lon: number, lat: number, estimated: boolean): Feature => {
+    const kind = kindOf(r), selected = !!selectedTrip && tripId === selectedTrip;
     return {
-      type: "Feature", geometry: { type: "Point", coordinates: [v.lon, v.lat] },
-      properties: { id: v.id, line: r?.short ?? "", color: r?.color ?? "#555", text: r?.text ?? "#fff", selected: !!selectedTrip && v.trip.tripId === selectedTrip,
-        faded: !!selectedTrip && v.trip.tripId !== selectedTrip },
-    } satisfies Feature;
-  }));
+      type: "Feature", geometry: { type: "Point", coordinates: [lon, lat] },
+      properties: { id, line: r?.short ?? "", kind, estimated, color: kind === "metro" ? METRO : NAVY,
+        icon: kind + (selected ? "-sel" : estimated ? "-est" : ""), selected, faded: !!selectedTrip && !selected },
+    };
+  };
+  const features = list.map(v => feature(v.id, v.trip.tripId, byId.get(v.trip.routeId), v.lon, v.lat, false));
+  // The metro sends no GPS: its trains are placed from the timetable, unless one of them does report a position.
+  const live = new Set(list.map(v => v.trip.tripId));
+  const now = brusselsNow();
+  const metros = m.routes.filter(r => r.type === 1).map(r => r.index);
+  for (const e of await scheduledPositions(metros, now.date, now.seconds)) {
+    const tripId = fullTripId(m, e.trip);
+    if (live.has(tripId)) continue;
+    // Its id is the trip page: a tap opens it, as for a live vehicle.
+    features.push(feature(`#t/${e.route}/${e.pattern.index}/${encodeURIComponent(e.trip.id)}/${e.date}/${e.position}`, tripId, m.routes[e.route], e.lon, e.lat, true));
+  }
+  appMap.vehicles(features);
   // The count rides on the "Véhicules" chip; a relay problem shows there as a warning sign, explained on hover.
   const problem = status("vehicle-position");
   $("#live").textContent = list.length ? String(list.length) : problem ? "!" : "";
@@ -719,15 +735,16 @@ async function start() {
   const { createMap } = await import("./map.ts");
   appMap = createMap($("#map"), {
     stop: async stop => { const s = await stops(); location.hash = `#p/${s.place[stop]}`; },
-    vehicle: id => vehicleView(id),
+    vehicle: id => { if (id.startsWith("#t/")) location.hash = id; else vehicleView(id); },
   }, $<HTMLButtonElement>("#vehicles-chip"));
   window.addEventListener("hashchange", route_);
   loading();
   await route_();
   const s = await stops();
-  appMap.showStops(s);
+  appMap.showStops(s, new Set((await meta()).routes.filter(r => r.type === 1).map(r => r.index)));
   refreshVehicles();
-  setInterval(() => { if (!document.hidden) refreshVehicles(); }, 30_000);
+  // Every 10 s: estimated metros move smoothly; live positions are only fetched again once they are 20 s old.
+  setInterval(() => { if (!document.hidden) refreshVehicles().catch(() => {}); }, 10_000);
   // Map controls on phones sit just under the floating shortcuts, whatever their height.
   const chips = $("#chips");
   new ResizeObserver(() => document.documentElement.style.setProperty("--chips-bottom", `${chips.getBoundingClientRect().bottom}px`)).observe(chips);

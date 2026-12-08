@@ -165,6 +165,41 @@ export async function departures(at: number[], date: string, from: number, to: n
   return out.sort((a, b) => absolute(a) - absolute(b)).slice(0, limit);
 }
 
+export interface ScheduledPosition {
+  route: number; pattern: Pattern; trip: Trip; date: string; position: number; lat: number; lon: number;
+}
+
+/**
+ * Where the trips of these routes should be now, from the timetable alone: the Charleroi metro sends no GPS, so,
+ * like the Android app, its trains are placed between the two stations they run between (straight line, by time).
+ */
+export async function scheduledPositions(routeIndexes: number[], date: string, seconds: number): Promise<ScheduledPosition[]> {
+  const [m, s] = await Promise.all([meta(), stops()]);
+  const out: ScheduledPosition[] = [];
+  const minutesNow = seconds / 60;
+  for (const { route: r, patterns } of await routesOf(routeIndexes)) {
+    for (const pattern of patterns) {
+      for (const day of serviceDays(date, Math.floor(minutesNow))) {
+        const t = minutesNow + day.shift;
+        for (const trip of pattern.trips) {
+          const times = trip.times;
+          if (t < times[0] || t >= times[times.length - 1] || !runs(m, trip.service, day.date)) continue;
+          let i = 0;
+          while (i < times.length - 2 && times[i + 1] <= t) i++;
+          const span = times[i + 1] - times[i];
+          const f = span > 0 ? (t - times[i]) / span : 0;
+          const a = pattern.stops[i], b = pattern.stops[i + 1];
+          out.push({
+            route: r, pattern, trip, date: day.date, position: i,
+            lat: s.lat[a] + f * (s.lat[b] - s.lat[a]), lon: s.lon[a] + f * (s.lon[b] - s.lon[a]),
+          });
+        }
+      }
+    }
+  }
+  return out;
+}
+
 export function distanceMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const rad = Math.PI / 180;
   const x = (lon2 - lon1) * rad * Math.cos(((lat1 + lat2) / 2) * rad);
