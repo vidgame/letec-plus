@@ -7,6 +7,7 @@ Layout written under --output (usually web/public/data):
   version.json            {"v": "<content hash>", "published": "YYYY-MM-DD"}: the only file never cached long
   <v>/meta.json           calendar masks and route list
   <v>/stops.json          every served stop, column by column, with the routes that call there
+                          (places index into names; y/x are 1e-5 degrees, each one the difference from the previous)
   <v>/r/<route>.json      one file per route: stop patterns and the trips that follow them
 
 All files under <v>/ are immutable: a new timetable gets a new folder, so the browser and the service worker can
@@ -32,6 +33,10 @@ MAX_ARCHIVE = 256 * 1024**2
 TRIP_PREFIX = "gt:tec:"
 STOP_PREFIX = "gs:tec:"
 
+
+def deltas(values: list[int]) -> list[int]:
+    """[a, b, c] -> [a, b - a, c - b]: neighbouring stops are close, so the numbers get short."""
+    return [b - a for a, b in zip([0, *values], values)]
 
 def rows(archive: ZipFile, name: str):
     """Yields dicts for each row of a GTFS table (BOM tolerated)."""
@@ -146,11 +151,11 @@ def build(archive_path: Path, output: Path, published: date) -> str:
             continue
         stops = tuple(stop_index[stop] for _, stop, _ in triples)
         times = [m for _, _, m in triples]
-        deltas = [times[0]] + [max(0, b - a) for a, b in zip(times, times[1:])]
+        gaps = [times[0]] + [max(0, b - a) for a, b in zip(times, times[1:])]
         r = route_index[route]
         key = (stops, headsign, direction)
         by_route.setdefault(r, {}).setdefault(key, []).append(
-            [strip(trip, TRIP_PREFIX), service_index[service], *deltas])
+            [strip(trip, TRIP_PREFIX), service_index[service], *gaps])
         for s in stops:
             stop_routes[s].add(r)
 
@@ -183,14 +188,23 @@ def build(archive_path: Path, output: Path, published: date) -> str:
         child_name = {}
         for stop, key in zip(used_stops, group_keys):
             child_name.setdefault(key, stop_rows[stop]["stop_name"])
+        n = [name_index[stop_rows[s]["stop_name"]] for s in used_stops]
+        # Place names are nearly always stop names too: store indexes, adding the few that are not.
+        places = []
+        for key in group_list:
+            place = stations.get(key) or child_name[key]
+            if place not in name_index:
+                name_index[place] = len(names)
+                names.append(place)
+            places.append(name_index[place])
         write("stops.json", {
             "id": [strip(s, STOP_PREFIX) for s in used_stops],
             "names": names,
-            "n": [name_index[stop_rows[s]["stop_name"]] for s in used_stops],
-            "places": [stations.get(key) or child_name[key] for key in group_list],
+            "n": n,
+            "places": places,
             "g": [group_index[key] for key in group_keys],
-            "y": [round(float(stop_rows[s]["stop_lat"]) * 1e5) for s in used_stops],
-            "x": [round(float(stop_rows[s]["stop_lon"]) * 1e5) for s in used_stops],
+            "y": deltas([round(float(stop_rows[s]["stop_lat"]) * 1e5) for s in used_stops]),
+            "x": deltas([round(float(stop_rows[s]["stop_lon"]) * 1e5) for s in used_stops]),
             "r": [sorted(routes_at) for routes_at in stop_routes],
         })
         write("meta.json", {

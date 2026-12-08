@@ -65,10 +65,16 @@ export function meta(): Promise<Meta> {
 
 export const fold = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
+/** Coordinates come as 1e-5 degrees, each one the difference from the previous stop. */
+function undelta(values: number[]): Float64Array {
+  let sum = 0;
+  return Float64Array.from(values, v => (sum += v) / 1e5);
+}
+
 export function stops(): Promise<Stops> {
   stopsPromise ??= file<any>("stops.json").then(raw => {
     const name: string[] = raw.n.map((i: number) => raw.names[i]);
-    const placeName: string[] = raw.places;
+    const placeName: string[] = raw.places.map((i: number) => raw.names[i]);
     const placeStops: number[][] = placeName.map(() => []);
     raw.g.forEach((g: number, i: number) => placeStops[g].push(i));
     // "gare" and "sncb" both mean the railway station in TEC names.
@@ -78,8 +84,7 @@ export function stops(): Promise<Stops> {
     });
     return {
       id: raw.id, name, routes: raw.r, place: Int32Array.from(raw.g), placeName, placeStops, placeSearch,
-      lat: Float64Array.from(raw.y, (v: number) => v / 1e5),
-      lon: Float64Array.from(raw.x, (v: number) => v / 1e5),
+      lat: undelta(raw.y), lon: undelta(raw.x),
     };
   });
   stopsPromise.catch(() => { stopsPromise = undefined; });

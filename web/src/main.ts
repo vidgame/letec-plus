@@ -3,7 +3,7 @@ import {
   departures, downloadAll, fold, meta, nearby, route, runs, searchPlaces, stops, version,
   type Departure, type Meta, type Pattern, type Route, type Stops, type Trip,
 } from "./data.ts";
-import { createMap, type AppMap, type Feature } from "./map.ts";
+import type { AppMap, Feature } from "./map.ts";
 import { placeFromPlace, placeFromPoint, plan, type Journey, type Place } from "./planner.ts";
 import { alerts, liveTimes, status, tripUpdates, updateKey, vehicles, type Live } from "./realtime.ts";
 import { addDays, brusselsNow, clock, epochOf } from "./time.ts";
@@ -46,6 +46,18 @@ const fullStopId = (m: Meta, s: Stops, stop: number) => m.stopPrefix + s.id[stop
 const fullTripId = (m: Meta, trip: Trip) => m.tripPrefix + trip.id;
 const minutesUntil = (date: string, minutes: number) => Math.round((epochOf(date, minutes) - Date.now()) / 60000);
 const loading = (text = "Chargement…") => { view.innerHTML = `<p class="empty">${esc(text)}</p>`; };
+
+/** The address if it is an ordinary web page; anything else (javascript:, data:…) from a feed is dropped. */
+const webLink = (url: string | undefined) => {
+  try { return url && /^https?:$/.test(new URL(url).protocol) ? url : ""; } catch { return ""; }
+};
+
+// "Retour" links that go back in history (the page that opened a trip) rather than home; no inline handlers (CSP).
+view.addEventListener("click", event => {
+  if (!(event.target as Element).closest?.("[data-back]")) return;
+  event.preventDefault();
+  if (history.length > 1) history.back(); else location.hash = "#";
+});
 
 const delayClass = (delay: number) => delay > 5 ? "very-late" : delay > 1 ? "late" : delay < -1 ? "early" : "ontime";
 
@@ -265,7 +277,7 @@ async function tripView(routeIndex: number, patternIndex: number, tripId: string
   selectedTrip = fullTripId(m, trip);
   const ids = [...pattern.stops].map(i => fullStopId(m, s, i));
   view.innerHTML = `
-    <div class="head"><a href="#" class="square" aria-label="Retour" onclick="history.back();return false">${icon("back")}</a>
+    <div class="head"><a href="#" class="square" aria-label="Retour" data-back>${icon("back")}</a>
       ${badge(r, "blue")}<h2>Course</h2></div>
     <div class="pad">
       <div class="towards"><span class="grow">Vers ${esc(pattern.headsign)}</span>
@@ -456,7 +468,7 @@ async function infoView() {
     $("#alerts").innerHTML = shown.length ? shown.slice(0, 100).map(a => {
       const lines = [...new Map(a.routes.map(id => byId.get(id)).filter((r): r is Route => !!r).map(r => [r.short, r])).values()];
       return `<details class="alert"><summary>${esc(a.header || "Information")}<div>${lines.slice(0, 12).map(r => badge(r, "mini")).join("")}${lines.length > 12 ? ` +${lines.length - 12}` : ""}</div></summary>
-        <p>${esc(a.description).replace(/\n/g, "<br>")}</p>${a.url ? `<p><a href="${esc(a.url)}" target="_blank" rel="noopener">Détails sur letec.be</a></p>` : ""}</details>`;
+        <p>${esc(a.description).replace(/\n/g, "<br>")}</p>${webLink(a.url) ? `<p><a href="${esc(webLink(a.url))}" target="_blank" rel="noopener noreferrer">Détails sur letec.be</a></p>` : ""}</details>`;
     }).join("") : `<p class="empty">${esc(status("alert") ?? "Aucune perturbation en cours.")}</p>`;
   };
   $("#filter").addEventListener("input", render);
@@ -607,6 +619,10 @@ async function route_() {
 }
 
 async function start() {
+  // Timetables first: they download while the much larger map library is still on its way.
+  meta().catch(() => {});
+  stops().catch(() => {});
+  const { createMap } = await import("./map.ts");
   appMap = createMap($("#map"), {
     stop: async stop => { const s = await stops(); location.hash = `#p/${s.place[stop]}`; },
     vehicle: id => vehicleView(id),
@@ -626,4 +642,8 @@ async function start() {
   if ("serviceWorker" in navigator && import.meta.env.PROD) navigator.serviceWorker.register("sw.js");
 }
 
-start();
+start().catch(error => {
+  console.error(error);
+  // The map library did not arrive (offline before the first visit, or a just-replaced build): say so plainly.
+  view.innerHTML = `<p class="empty">Impossible de charger la carte. Vérifiez la connexion puis rechargez la page.</p>`;
+});

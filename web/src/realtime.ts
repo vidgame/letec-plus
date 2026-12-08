@@ -1,9 +1,10 @@
 // Live TEC data through the LETEC+ relay (the Cloudflare Worker in server/cloudflare). The relay shares one cache and
 // one Belgian Mobility quota between every user, so the website adds no infrastructure of its own.
 import { decodeFeed, type Alert, type Feed, type TripUpdate, type Vehicle } from "./gtfsrt.ts";
+import { RELAY } from "./relay.ts";
 import { compactDate, epochOf } from "./time.ts";
 
-const BASE = (import.meta.env?.VITE_LETEC_API_BASE_URL ?? "https://letec-relay.zanoni-louis.workers.dev").replace(/\/$/, "");
+const BASE = (import.meta.env?.VITE_LETEC_API_BASE_URL || RELAY).replace(/\/$/, "");
 type Endpoint = "vehicle-position" | "trip-update" | "alert";
 const FRESH: Record<Endpoint, number> = { "vehicle-position": 20_000, "trip-update": 30_000, alert: 600_000 };
 

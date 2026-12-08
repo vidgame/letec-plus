@@ -68,9 +68,11 @@ class BuildDataTest(unittest.TestCase):
         self.assertEqual(sunday, "0000011")  # extra Saturday 12, then Sunday 13
 
         self.assertEqual(stops["id"], ["A1", "A2", "B", "G"])  # unused stop dropped, prefix removed
-        places = [stops["places"][g] for g in stops["g"]]
+        places = [stops["names"][stops["places"][g]] for g in stops["g"]]
         self.assertEqual(places, ["ALPHA", "ALPHA", "BETA", "GAMMA"])
         self.assertEqual(stops["r"], [[1], [1], [0, 1], [0]])
+        self.assertEqual(stops["y"], [5000010, 10, 980, 1000])  # first value, then differences
+        self.assertEqual(stops["names"][-1], "ALPHA")  # the station name, added after the stop names
 
         route10 = json.loads((root / "r" / "1.json").read_text())
         self.assertEqual(len(route10["p"]), 2)  # A1→B and A2→B are two patterns

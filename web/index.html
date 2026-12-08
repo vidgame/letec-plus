@@ -6,22 +6,27 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Horaires TEC hors ligne, départs en direct, véhicules sur la carte et itinéraires en Wallonie.">
   <title>LETEC+</title>
+  <meta name="referrer" content="same-origin">
+  <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
   <script>
     // Right after a new version goes live, a cached page can still name the previous build's files, which no longer
-    // exist: reload once to get the current page instead of showing it unstyled.
-    addEventListener("error", e => {
-      const t = e.target;
-      if (!t || !/^(SCRIPT|LINK)$/.test(t.tagName) || !(t.src || t.href || "").includes("/assets/")) return;
-      // At most one reload a minute, so a real outage never turns into a reload loop.
+    // exist: reload once to get the current page instead of showing it unstyled or without its map.
+    // At most one reload a minute, so a real outage never turns into a reload loop.
+    function reloadOnce() {
       try {
         if (Date.now() - Number(sessionStorage.getItem("letec.reloaded") || 0) < 60000) return;
         sessionStorage.setItem("letec.reloaded", String(Date.now()));
       } catch { return; }
       location.reload();
+    }
+    addEventListener("error", e => {
+      const t = e.target;
+      if (t && /^(SCRIPT|LINK)$/.test(t.tagName) && (t.src || t.href || "").includes("/assets/")) reloadOnce();
     }, true);
+    addEventListener("vite:preloadError", reloadOnce);
   </script>
 </head>
 <body>
