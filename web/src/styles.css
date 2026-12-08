@@ -1,6 +1,6 @@
 /* Same look as the Android app (res/values/colors.xml): white, ink, TEC-neutral navy badges and one blue accent. */
 :root {
-  --primary: #3154c9; --primary-soft: #e7edff; --navy: #292f40; --ink: #191e2b; --muted: #525c70;
+  --primary: #3154c9; --primary-soft: #e7edff; --navy: #292f40; --ink: #191e2b; --muted: #4a5366;
   --line: #dde1e9; --soft: #f1f3f7; --bg: #ffffff; --map: #e9ebef; --on-primary: #ffffff;
   --early: #21549b; --ok: #216148; --late: #8a4700; --very-late: #a12636;
   font-family: Roboto, "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--ink);
@@ -28,43 +28,11 @@ button.wide { width: 100%; margin: 10px 0; min-height: 50px; display: flex; alig
 .small, small { font-size: 13px; }
 .pad { padding: 10px 18px; }
 
-/* ---------- panel: bottom sheet on phones, docked side bar on computers ---------- */
-#panel {
-  position: fixed; z-index: 2; background: var(--bg); display: flex; flex-direction: column;
-  box-shadow: 0 -4px 24px rgb(25 30 43 / .14);
-  left: 0; right: 0; bottom: 0; height: 46vh; height: 46dvh; border-radius: 22px 22px 0 0; transition: height .2s;
-  padding-bottom: env(safe-area-inset-bottom);
-}
-body.collapsed #panel { height: 118px; }
-#sheet-toggle { border: none; background: none; padding: 8px 8px 6px; display: flex; justify-content: center; border-radius: 0; flex: none; }
-#sheet-toggle span { width: 40px; height: 4px; border-radius: 2px; background: var(--line); }
-@media (prefers-reduced-motion: reduce) { #panel { transition: none; } }
-
 .outline .short { display: none; }
 @media (max-width: 420px) { .outline .long { display: none; } .outline .short { display: inline; } }
 
-header { display: flex; align-items: center; gap: 12px; padding: 0 18px 10px; }
-.brand { flex: 1; min-width: 0; line-height: 1; }
-.brand strong { font-size: 30px; font-weight: 900; letter-spacing: -1px; color: var(--navy); }
-.brand strong b { color: var(--primary); }
-.brand small { display: block; margin-top: 4px; font-size: 14px; color: var(--muted); }
-.brand em { font-style: normal; font-size: 11px; font-weight: 700; color: var(--primary); background: var(--primary-soft); border-radius: 6px; padding: 2px 6px; vertical-align: 6px; margin-left: 4px; }
 .square { width: 50px; height: 50px; flex: none; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 18px; background: var(--bg); padding: 0; }
 .square.on { background: var(--primary-soft); border-color: var(--primary-soft); color: var(--primary); }
-
-.searchbar { display: flex; align-items: center; gap: 10px; margin: 0 18px 10px; min-height: 52px; padding: 6px 12px 6px 14px; border-radius: 15px; background: var(--soft); font-weight: 600; font-size: 16px; }
-.searchbar .i:first-child { color: var(--primary); }
-.searchbar span { flex: 1; }
-.searchbar .i:last-child { color: var(--muted); }
-#live { display: block; margin: -2px 18px 8px; font-size: 13px; color: var(--muted); }
-#live:empty { display: none; }
-
-#view { overflow-y: auto; flex: 1; overscroll-behavior: contain; border-top: 1px solid var(--line); }
-
-/* bottom shortcuts, as on the phone */
-nav { display: flex; border-top: 1px solid var(--line); padding: 4px 6px; }
-nav a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 2px; border-radius: 14px; font-size: 13px; font-weight: 500; color: var(--navy); min-height: 56px; justify-content: center; }
-nav a.active { color: var(--primary); background: var(--primary-soft); }
 
 /* ---------- headings ---------- */
 .head { display: flex; align-items: center; gap: 14px; position: sticky; top: 0; background: var(--bg); z-index: 1; padding: 14px 18px 8px; }
@@ -157,83 +125,112 @@ button.chip { border: 0; font: inherit; font-weight: 700; }
 #lines { margin-top: 4px; }
 #lines .chip { min-width: 52px; padding: 8px 12px; font-size: 15px; border-radius: 12px; }
 
-/* "Véhicules" switch on the map, like the pill of the phone app */
-.vehicles-toggle { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 16px 8px 12px; border: 0; border-radius: 22px;
-  background: var(--bg); color: var(--navy); font-weight: 600; font-size: 15px; box-shadow: 0 2px 10px rgb(25 30 43 / .18); cursor: pointer; }
-.vehicles-toggle[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); }
-/* #map raises specificity above MapLibre's own stylesheet, which loads after this one. */
-@media (max-width: 799px) { #map .maplibregl-ctrl-top-left { top: var(--top-height, 120px); } }
+/* ---------- layout, as in Google Maps: the map fills the window; search and shortcuts float over it; a panel
+   opens only when there is something to show (side bar on a computer, sliding sheet on a phone) ---------- */
+:root { --panel-width: 408px; --float: 0 1px 2px rgb(60 64 67 / .3), 0 2px 6px 2px rgb(60 64 67 / .15); }
+#view { overflow-y: auto; flex: 1; overscroll-behavior: contain; }
 
-/* ---------- layouts (last, so they win over the component rules above) ---------- */
-/* Phones: a compact top bar (logo, itinerary search) above the map, as in the Android app; the map gets the middle. */
-@media (max-width: 799px) {
-  #top { position: fixed; top: 0; left: 0; right: 0; z-index: 3; background: var(--bg); padding-top: calc(8px + env(safe-area-inset-top)); box-shadow: 0 2px 12px rgb(25 30 43 / .08); }
-  header { padding: 0 14px 6px; gap: 10px; }
-  .brand strong { font-size: 23px; }
-  .brand small { display: none; }
-  header .square { width: 40px; height: 40px; border-radius: 13px; }
-  .searchbar { margin: 0 14px 8px; min-height: 44px; font-size: 15px; border-radius: 13px; }
-  #live { margin: -2px 14px 6px; font-size: 12px; }
-  #map .maplibregl-ctrl-top-right { top: var(--top-height, 120px); }
-  /* Pinch zooms on a phone: the +/- buttons only hid the map. */
-  #map .maplibregl-ctrl-group:has(.maplibregl-ctrl-zoom-in) { display: none; }
-  .vehicles-toggle { min-height: 36px; padding: 6px 12px 6px 10px; font-size: 14px; }
-  .vehicles-toggle .i { width: 20px; height: 20px; }
-  /* Denser lists: more of them fits in the half-screen sheet. */
-  .head { padding: 8px 14px 6px; gap: 10px; }
-  h2 { font-size: 22px; }
-  .title { font-size: 23px; }
-  h3 { font-size: 19px; margin-top: 14px; }
-  .pad { padding: 8px 14px; }
-  .row { min-height: 56px; padding: 10px 12px 10px 14px; gap: 12px; font-size: 15px; }
-  .pin { width: 40px; height: 40px; border-radius: 12px; }
-  .square { width: 44px; height: 44px; border-radius: 15px; }
-  input { min-height: 46px; padding: 10px 14px; border-radius: 13px; }
-  .card { border-radius: 18px; margin: 8px 0; }
-  .empty { padding: 14px; }
-  nav a { min-height: 50px; font-size: 12px; padding: 4px 2px; }
-}
+#search { position: fixed; z-index: 6; display: flex; align-items: center; gap: 2px; height: 48px; padding: 0 4px 0 6px;
+  background: var(--bg); border-radius: 24px; box-shadow: var(--float); }
+#search .logo { flex: none; width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 900;
+  font-size: 18px; letter-spacing: -1px; color: var(--navy); }
+#search .logo i { font-style: normal; color: var(--primary); }
+#search .logo:hover { background: var(--soft); }
+#search input { flex: 1; min-width: 0; min-height: 0; height: 44px; padding: 0 6px; background: none; border-radius: 0; font-size: 16px; }
+#search input:focus-visible { outline: none; }
+#search input::-webkit-search-cancel-button { display: none; }
+.icon-btn { flex: none; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: none; color: var(--muted); }
+.icon-btn:hover { background: var(--soft); }
+#search .directions { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: var(--primary); position: relative; margin-left: 6px; }
+#search .directions::before { content: ""; position: absolute; left: -4px; top: 10px; bottom: 10px; border-left: 1px solid var(--line); }
+#search .directions:hover { background: var(--primary-soft); }
 
-/* Computers: the panel is a full-height side bar docked on the left, the map takes the rest of the window. Tabs sit
-   under the search bar, and text is sized for a mouse and a big screen rather than a thumb. */
-:root { --panel-width: clamp(360px, 28vw, 440px); }
+#results { position: fixed; z-index: 7; background: var(--bg); border-radius: 16px; box-shadow: var(--float); overflow-y: auto; padding: 4px 0; }
+#results .row { min-height: 52px; padding: 8px 14px; font-size: 15px; }
+
+#chips { position: fixed; z-index: 4; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px 2px 8px; }
+#chips::-webkit-scrollbar { display: none; }
+.chip-btn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px 0 10px; border: 0; border-radius: 17px;
+  background: var(--bg); color: var(--ink); font-size: 14px; font-weight: 500; box-shadow: var(--float); white-space: nowrap; cursor: pointer; }
+.chip-btn .i { width: 18px; height: 18px; color: var(--muted); }
+.chip-btn:hover { background: var(--soft); }
+.chip-btn.active, .chip-btn[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary); }
+.chip-btn.active .i, .chip-btn[aria-pressed="true"] .i { color: var(--primary); }
+#live { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; background: var(--primary); color: var(--on-primary); border-radius: 9px; padding: 1px 6px; }
+#live:empty { display: none; }
+.chip-btn[aria-pressed="false"] #live { background: var(--muted); }
+.chip-btn.warn #live { background: var(--late); }
+
+#panel { position: fixed; z-index: 3; background: var(--bg); display: flex; flex-direction: column; }
+#panel.dragging { transition: none !important; }
+#handle { display: none; }
+@media (prefers-reduced-motion: reduce) { #panel, #panel-toggle { transition: none !important; } }
+
+/* Computers: a 408 px side panel under the search box, hidden on the bare map, foldable with the tab on its edge. */
 @media (min-width: 800px) {
-  #panel { top: 0; left: 0; bottom: 0; right: auto; width: var(--panel-width); height: auto; border-radius: 0;
-    box-shadow: 1px 0 0 var(--line), 6px 0 24px rgb(25 30 43 / .08); padding-bottom: 0; }
-  body.collapsed #panel { height: auto; }
-  #sheet-toggle { display: none; }
-  #top { order: 0; } nav { order: 1; } #view { order: 2; }
-  header { padding: 18px 20px 10px; }
-  .brand strong { font-size: 26px; }
-  .brand small { font-size: 13px; }
-  header .square { width: 42px; height: 42px; border-radius: 14px; }
-  .searchbar { margin: 0 20px 10px; min-height: 46px; font-size: 15px; border-radius: 13px; }
-  #live { margin: -2px 20px 8px; font-size: 12px; }
-  nav { border-top: 1px solid var(--line); border-bottom: 0; padding: 6px 14px; gap: 4px; }
-  nav a { flex-direction: row; gap: 8px; min-height: 40px; font-size: 14px; padding: 6px 10px; border-radius: 12px; }
-  nav a .i { width: 20px; height: 20px; }
-  nav a:hover:not(.active) { background: var(--soft); }
-  .head { padding: 14px 20px 8px; gap: 12px; }
+  #search { top: 12px; left: 12px; width: calc(var(--panel-width) - 24px); }
+  #results { top: 66px; left: 12px; width: calc(var(--panel-width) - 24px); max-height: min(70vh, 560px); }
+  #chips { top: 14px; left: calc(var(--panel-width) + 8px); right: 60px; }
+  #panel { top: 0; bottom: 0; left: 0; width: var(--panel-width); padding-top: 72px; box-shadow: 0 0 20px rgb(0 0 0 / .2); transition: transform .2s; }
+  #view { border-top: 1px solid var(--line); }
+  body.home #panel, body.home #panel-toggle { display: none; }
+  body.panel-hidden #panel { transform: translateX(-100%); }
+  #panel-toggle { position: fixed; z-index: 3; top: 50%; left: var(--panel-width); width: 23px; height: 48px; margin-top: -24px; padding: 0;
+    border: 0; border-left: 1px solid var(--line); border-radius: 0 8px 8px 0; background: var(--bg); color: var(--muted);
+    box-shadow: 2px 1px 4px rgb(0 0 0 / .18); display: grid; place-items: center; transition: left .2s; }
+  #panel-toggle .i { transition: transform .2s; }
+  body.panel-hidden #panel-toggle { left: 0; }
+  body.panel-hidden #panel-toggle .i { transform: rotate(180deg); }
+  /* text sized for a big screen and a mouse */
+  .head { padding: 12px 20px 8px; gap: 12px; }
   h2 { font-size: 22px; }
   .title { font-size: 24px; }
-  h3 { font-size: 18px; margin-top: 16px; }
+  h3 { font-size: 17px; margin-top: 16px; }
   .pad { padding: 8px 20px; }
   .row { min-height: 54px; padding: 10px 14px; gap: 12px; font-size: 15px; }
   .pin { width: 38px; height: 38px; border-radius: 11px; }
   .pin .i { width: 20px; height: 20px; }
-  .square { width: 42px; height: 42px; border-radius: 14px; }
+  .square { width: 40px; height: 40px; border-radius: 50%; }
   input { min-height: 44px; padding: 10px 14px; border-radius: 12px; font-size: 15px; }
-  .card { border-radius: 16px; margin: 8px 0; }
-  .badge { min-width: 40px; font-size: 15px; padding: 5px 7px; border-radius: 9px; }
+  .card { border-radius: 14px; margin: 8px 0; }
+  .badge { min-width: 40px; font-size: 15px; padding: 5px 7px; border-radius: 8px; }
   .time { font-size: 16px; }
-  .towards { font-size: 17px; padding: 10px 14px; border-radius: 16px; }
+  .towards { font-size: 17px; padding: 10px 14px; border-radius: 14px; }
   .timeline li { min-height: 44px; }
   .timeline .name { font-size: 15px; }
   .chip { min-width: 64px; padding: 9px 12px; font-size: 15px; border-radius: 12px; }
-  .outline { min-height: 44px; border-radius: 14px; font-size: 14px; }
-  button.wide { min-height: 44px; }
+  .outline { min-height: 42px; border-radius: 21px; font-size: 14px; }
+  button.wide { min-height: 44px; border-radius: 22px; }
   .empty { padding: 14px 20px; }
-  /* With a mouse, a wrapped list of line filters beats a sideways scroll bar. */
   #lines { flex-wrap: wrap; overflow: visible; }
-  #map .maplibregl-ctrl-top-left { left: calc(var(--panel-width) + 2px); top: 2px; }
+}
+
+/* Phones: search pill and shortcuts on top, the map in full, and a sheet that slides up from the bottom (drag or
+   tap its handle: low, half or full height). */
+@media (max-width: 799px) {
+  #search { top: calc(10px + env(safe-area-inset-top)); left: 12px; right: 12px; }
+  #results { top: calc(64px + env(safe-area-inset-top)); left: 12px; right: 12px; max-height: 60vh; }
+  #chips { top: calc(66px + env(safe-area-inset-top)); left: 0; right: 0; padding: 2px 12px 8px; }
+  #panel-toggle { display: none; }
+  #panel { left: 0; right: 0; bottom: 0; border-radius: 18px 18px 0 0; box-shadow: 0 -2px 14px rgb(0 0 0 / .18); transition: height .25s;
+    padding-bottom: env(safe-area-inset-bottom); height: 55vh; height: 55dvh; }
+  body[data-sheet="peek"] #panel { height: 30vh; height: 30dvh; }
+  body[data-sheet="full"] #panel { height: calc(100vh - 66px - env(safe-area-inset-top)); height: calc(100dvh - 66px - env(safe-area-inset-top)); }
+  body[data-sheet="full"] #chips, body[data-sheet="full"] #results { display: none; }
+  #handle { display: flex; flex: none; height: 24px; padding: 0; border: 0; border-radius: 0; background: none; justify-content: center; align-items: center; touch-action: none; cursor: grab; }
+  #handle span { width: 36px; height: 4px; border-radius: 2px; background: #bfc4ce; }
+  #map .maplibregl-ctrl-top-right { top: calc(var(--chips-bottom, 110px) - 6px); }
+  /* readable at arm's length: nothing under 14 px, darker secondary text */
+  .small, small, .row small, .grow small { font-size: 14px; }
+  .head { padding: 2px 14px 8px; gap: 10px; }
+  h2 { font-size: 21px; }
+  .title { font-size: 23px; }
+  h3 { font-size: 18px; margin-top: 12px; }
+  .pad { padding: 4px 14px 10px; }
+  .row { min-height: 58px; padding: 10px 12px 10px 14px; gap: 12px; font-size: 16px; }
+  .pin { width: 40px; height: 40px; border-radius: 12px; }
+  .square { width: 42px; height: 42px; border-radius: 50%; }
+  input { min-height: 46px; padding: 10px 14px; border-radius: 12px; }
+  .card { border-radius: 16px; margin: 8px 0; }
+  .empty { padding: 14px; }
 }

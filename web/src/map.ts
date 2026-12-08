@@ -1,5 +1,5 @@
 // MapLibre map: OpenFreeMap tiles (free, no key), served stops, live vehicles and the selected trip or journey.
-import { GeolocateControl, Map as MapLibreMap, NavigationControl, setWorkerUrl, type GeoJSONSource, type LngLatBoundsLike, type MapLayerMouseEvent } from "maplibre-gl";
+import { AttributionControl, GeolocateControl, Map as MapLibreMap, NavigationControl, setWorkerUrl, type GeoJSONSource, type LngLatBoundsLike, type MapLayerMouseEvent } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 // MapLibre looks for its worker next to its own file; once bundled it has to be told where Vite put it.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
@@ -31,17 +31,20 @@ export interface MapHandlers {
 /** The TEC network: Wallonia and the lines that reach Brussels, Lille and Luxembourg. */
 const WALLONIA: LngLatBoundsLike = [[2.85, 49.5], [6.4, 50.8]];
 
-/** Room the panel takes over the map: the side bar on a computer, the top bar and the sheet on a phone. */
+export const isWide = () => window.innerWidth >= 800;
+
+/** Room the floating search, shortcuts and panel take over the map, so fitted things land in the free part. */
 function visiblePadding() {
   const margin = 30;
-  const panel = document.getElementById("panel")?.getBoundingClientRect();
-  if (window.innerWidth >= 800) return { top: margin, bottom: margin, right: margin + 20, left: (panel?.right ?? 0) + margin };
-  const top = document.getElementById("top")?.getBoundingClientRect().bottom ?? 0;
-  const bottom = panel ? window.innerHeight - panel.top : 0;
-  return { top: top + margin, bottom: bottom + margin, left: margin, right: margin };
+  const top = (document.getElementById("chips")?.getBoundingClientRect().bottom ?? 0) + margin;
+  const panelBox = document.getElementById("panel");
+  const panel = panelBox && getComputedStyle(panelBox).display !== "none" ? panelBox.getBoundingClientRect() : null;
+  if (isWide()) return { top, bottom: margin, right: margin + 50, left: Math.max(0, panel?.right ?? 0) + margin };
+  const bottom = panel ? Math.max(0, window.innerHeight - panel.top) : 0;
+  return { top, bottom: bottom + margin, left: margin, right: margin };
 }
 
-export function createMap(container: HTMLElement, handlers: MapHandlers) {
+export function createMap(container: HTMLElement, handlers: MapHandlers, toggle: HTMLButtonElement) {
   // A view left far out (all of Europe) or away from the network is not worth restoring.
   const last = stored<{ c: [number, number]; z: number }>("letec.view");
   const saved = last && last.z >= 7 && last.c[0] > 2 && last.c[0] < 7 && last.c[1] > 49 && last.c[1] < 51.5 ? last : null;
@@ -51,17 +54,25 @@ export function createMap(container: HTMLElement, handlers: MapHandlers) {
     style: `https://tiles.openfreemap.org/styles/${DARK ? "dark" : "positron"}`,
     // First visit: the whole network in the part of the window the panel leaves free; later, where the user left it.
     ...(saved ? { center: saved.c, zoom: saved.z } : { bounds: WALLONIA, fitBoundsOptions: { padding: visiblePadding() } }),
-    attributionControl: { compact: true, customAttribution: "Horaires : LETEC – Open Data (CC BY 4.0)" },
+    attributionControl: false,
   });
-  map.addControl(new NavigationControl({ showCompass: false }), "top-right");
+  // As in Google Maps: zoom and "my position" bottom right on a computer; on a phone (pinch to zoom) only "my
+  // position", top right under the shortcuts, since the sheet covers the bottom.
+  const corner = isWide() ? "bottom-right" : "top-right";
+  // Bottom corners stack upwards: credits at the very bottom, then zoom, then "my position" on top.
+  const attribution = new AttributionControl({ compact: true, customAttribution: "Horaires : LETEC – Open Data (CC BY 4.0)" });
   const geolocate = new GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true });
-  map.addControl(geolocate, "top-right");
+  if (isWide()) {
+    map.addControl(attribution, corner);
+    map.addControl(new NavigationControl({ showCompass: false }), corner);
+    map.addControl(geolocate, corner);
+  } else {
+    map.addControl(geolocate, corner);
+    map.addControl(attribution, corner);
+  }
 
-  // "Véhicules" switch, as on the phone: live vehicles can be hidden to read the map. Remembered per browser.
+  // "Véhicules" chip: live vehicles can be hidden to read the map. Remembered per browser.
   let showVehicles = stored<boolean>("letec.vehicles") !== false;
-  const toggle = document.createElement("button");
-  toggle.className = "vehicles-toggle";
-  toggle.innerHTML = `<svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="15" rx="3"/><path d="M5 11h14M8 18v2M16 18v2"/></svg><span>Véhicules</span>`;
   const applyVehicles = () => {
     toggle.setAttribute("aria-pressed", String(showVehicles));
     toggle.title = showVehicles ? "Masquer les véhicules en direct" : "Afficher les véhicules en direct";
@@ -74,14 +85,13 @@ export function createMap(container: HTMLElement, handlers: MapHandlers) {
     try { localStorage.setItem("letec.vehicles", JSON.stringify(showVehicles)); } catch { /* private mode */ }
     applyVehicles();
   });
-  map.addControl({
-    onAdd: () => { const box = document.createElement("div"); box.className = "maplibregl-ctrl"; box.append(toggle); return box; },
-    onRemove: () => toggle.remove(),
-  }, "top-left");
   map.on("moveend", () => {
     const c = map.getCenter();
     try { localStorage.setItem("letec.view", JSON.stringify({ c: [c.lng, c.lat], z: map.getZoom() })); } catch { /* private mode */ }
   });
+
+  // MapLibre opens the compact credits at start; keep them folded to their "i" button, as Google Maps does.
+  map.once("load", () => container.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"));
 
   const ready = new Promise<void>(resolve => map.on("load", () => {
     map.addSource("stops", { type: "geojson", data: empty() });

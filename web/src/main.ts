@@ -115,7 +115,11 @@ async function refreshVehicles() {
         faded: !!selectedTrip && v.trip.tripId !== selectedTrip },
     } satisfies Feature;
   }));
-  $("#live").textContent = status("vehicle-position") ?? (list.length ? `${list.length} véhicules en direct` : "");
+  // The count rides on the "Véhicules" chip; a relay problem shows there as a warning sign, explained on hover.
+  const problem = status("vehicle-position");
+  $("#live").textContent = list.length ? String(list.length) : problem ? "!" : "";
+  $("#vehicles-chip").classList.toggle("warn", !!problem && !list.length);
+  $("#vehicles-chip").title = problem ?? `${list.length} véhicules en direct`;
 }
 
 // ---------- views ----------
@@ -126,19 +130,11 @@ async function home() {
   const favs = favourites().map(f => placeOfStopId(s, f.stopId)).filter(place => place >= 0);
   view.innerHTML = `
     <div class="pad">
-      <input id="q" type="search" placeholder="Rechercher un arrêt ou une ligne" autocomplete="off" aria-label="Rechercher un arrêt ou une ligne">
-      <div id="results" class="card"></div>
-      ${favs.length ? `<h3>Favoris</h3><div class="card">${favs.slice(0, 5).map(place => placeRow(s, place, "")).join("")}</div>` : ""}
-      <div class="section"><h3>Arrêts proches</h3><button id="near" class="square" aria-label="Ma position" title="Ma position">${icon("locate")}</button></div>
+      <div class="section"><h3>Arrêts à proximité</h3><button id="near" class="square" aria-label="Ma position" title="Ma position">${icon("locate")}</button></div>
       <p id="near-note" class="muted small">Dans un rayon de 2 km autour du centre de la carte.</p>
       <div id="nearby" class="card"></div>
+      ${favs.length ? `<h3>Favoris</h3><div class="card">${favs.slice(0, 5).map(place => placeRow(s, place, "")).join("")}</div>` : ""}
     </div>`;
-  const q = $<HTMLInputElement>("#q");
-  q.addEventListener("input", () => {
-    const lines = searchLines(m, q.value, 4);
-    $("#results").innerHTML = lines.map(lineRow).join("") + searchPlaces(s, q.value, lines.length ? 8 : 10).map(p => placeRow(s, p, "")).join("");
-  });
-  if (window.innerWidth >= 800) q.focus();
 
   // Nearby stops follow the map, like the phone's "Arrêts proches" (no location permission needed).
   const box = $("#nearby");
@@ -590,13 +586,107 @@ async function favouritesView() {
       : `<p class="muted">Aucun favori pour l’instant. Ouvrez un arrêt et touchez l’étoile pour le retrouver ici.</p>`}</div>`;
 }
 
+// ---------- layout: floating search, side panel (computer) or sliding sheet (phone) ----------
+const wide = () => window.innerWidth >= 800;
+type Sheet = "peek" | "half" | "full";
+const sheetHeights = (): Record<Sheet, number> => ({
+  peek: Math.round(window.innerHeight * 0.3),
+  half: Math.round(window.innerHeight * 0.55),
+  full: window.innerHeight - Math.round($("#search").getBoundingClientRect().bottom) - 8,
+});
+function setSheet(state: Sheet) {
+  document.body.dataset.sheet = state;
+  $("#panel").style.removeProperty("height");
+}
+
+/** Home is the bare map (computer) or the map with the "nearby" sheet lowered (phone); any other view opens the panel. */
+function layout(kind: string) {
+  const isHome = kind === "";
+  document.body.classList.toggle("home", isHome);
+  document.body.classList.remove("panel-hidden");
+  setSheet(isHome ? "peek" : kind === "n" ? "half" : document.body.dataset.sheet === "full" ? "full" : "half");
+  document.querySelectorAll<HTMLAnchorElement>("#chips a").forEach(a => a.classList.toggle("active", a.getAttribute("href") === `#${kind}`));
+  $("#q-clear").hidden = !$<HTMLInputElement>("#q").value && (isHome || !wide());
+}
+
+function setupSearch() {
+  const q = $<HTMLInputElement>("#q"), results = $("#results"), clear = $("#q-clear");
+  const close = () => { results.hidden = true; results.innerHTML = ""; };
+  const update = async () => {
+    clear.hidden = !q.value && (document.body.classList.contains("home") || !wide());
+    if (!q.value.trim()) return close();
+    const [m, s] = await Promise.all([meta(), stops()]);
+    const lines = searchLines(m, q.value, 4);
+    const rows = lines.map(lineRow).join("") + searchPlaces(s, q.value, lines.length ? 8 : 10).map(p => placeRow(s, p, "")).join("");
+    results.innerHTML = rows || `<p class="empty">Aucun arrêt ni ligne ne correspond.</p>`;
+    results.hidden = false;
+  };
+  q.addEventListener("input", () => { update().catch(console.error); });
+  q.addEventListener("focus", () => { if (q.value.trim()) update().catch(console.error); });
+  q.addEventListener("keydown", e => {
+    if (e.key === "Escape") { close(); q.blur(); }
+    if (e.key === "Enter") results.querySelector<HTMLAnchorElement>("a")?.click();
+  });
+  // A result opens its view: the search is done.
+  results.addEventListener("click", e => { if ((e.target as Element).closest("a")) { q.value = ""; close(); q.blur(); } });
+  document.addEventListener("pointerdown", e => {
+    if (!(e.target as Element).closest("#search, #results")) close();
+  });
+  // Like Google Maps, the cross clears the search, or closes what is open and goes back to the map.
+  clear.addEventListener("click", () => {
+    if (q.value) { q.value = ""; close(); q.focus(); clear.hidden = document.body.classList.contains("home") || !wide(); }
+    else location.hash = "#";
+  });
+  // "/" jumps to the search box from anywhere, as on many map sites.
+  document.addEventListener("keydown", e => {
+    if (e.key === "/" && !(e.target as Element).closest?.("input, textarea")) { e.preventDefault(); q.focus(); }
+  });
+}
+
+function setupPanel() {
+  const panel = $("#panel"), handle = $("#handle"), toggle = $("#panel-toggle");
+  toggle.addEventListener("click", () => {
+    const hidden = document.body.classList.toggle("panel-hidden");
+    toggle.title = toggle.ariaLabel = hidden ? "Afficher le panneau" : "Masquer le panneau";
+  });
+  // Phone sheet: drag the handle (it snaps to low, half or full height) or tap it to go one step up.
+  let startY = 0, startHeight = 0, dragging = false, moved = false;
+  handle.addEventListener("pointerdown", e => {
+    if (wide()) return;
+    dragging = true; moved = false; startY = e.clientY; startHeight = panel.getBoundingClientRect().height;
+    handle.setPointerCapture(e.pointerId);
+    panel.classList.add("dragging");
+  });
+  handle.addEventListener("pointermove", e => {
+    if (!dragging) return;
+    const dy = e.clientY - startY;
+    if (Math.abs(dy) > 6) moved = true;
+    const { peek, full } = sheetHeights();
+    panel.style.height = `${Math.min(full, Math.max(peek * 0.6, startHeight - dy))}px`;
+  });
+  const end = () => {
+    if (!dragging) return;
+    dragging = false;
+    panel.classList.remove("dragging");
+    const heights = sheetHeights(), now = panel.getBoundingClientRect().height;
+    const current = (document.body.dataset.sheet ?? "half") as Sheet;
+    const order: Sheet[] = ["peek", "half", "full"];
+    const next = moved
+      ? order.reduce((best, s) => Math.abs(heights[s] - now) < Math.abs(heights[best] - now) ? s : best, current)
+      : current === "full" ? "half" : order[order.indexOf(current) + 1];
+    setSheet(next);
+  };
+  handle.addEventListener("pointerup", end);
+  handle.addEventListener("pointercancel", end);
+}
+
 // ---------- router ----------
 let routeGeneration = 0;
 async function route_() {
   const generation = ++routeGeneration;
   clearInterval(pollTimer);
   const [kind, ...args] = location.hash.slice(1).split("/");
-  document.querySelectorAll<HTMLAnchorElement>("nav a").forEach(a => a.classList.toggle("active", a.getAttribute("href") === `#${kind}` || (!kind && a.getAttribute("href") === "#")));
+  layout(kind);
   try {
     if (kind === "p") await placeView(Number(args[0]));
     else if (kind === "t") await tripView(Number(args[0]), Number(args[1]), decodeURIComponent(args[2]), args[3], Number(args[4]));
@@ -606,6 +696,7 @@ async function route_() {
     else if (kind === "f") await favouritesView();
     else if (kind === "l" && args[1]) await linePatternView(Number(args[0]), Number(args[1]), args[2], args[3] ? decodeURIComponent(args[3]) : undefined);
     else if (kind === "l") await lineView(Number(args[0]));
+    else if (kind === "n") await home();
     else await home();
     // Selection may have changed (trip opened or left): restyle the vehicles now rather than at the next poll.
     if (appMap) refreshVehicles().catch(() => {});
@@ -622,11 +713,14 @@ async function start() {
   // Timetables first: they download while the much larger map library is still on its way.
   meta().catch(() => {});
   stops().catch(() => {});
+  layout(location.hash.slice(1).split("/")[0]);
+  setupSearch();
+  setupPanel();
   const { createMap } = await import("./map.ts");
   appMap = createMap($("#map"), {
     stop: async stop => { const s = await stops(); location.hash = `#p/${s.place[stop]}`; },
     vehicle: id => vehicleView(id),
-  });
+  }, $<HTMLButtonElement>("#vehicles-chip"));
   window.addEventListener("hashchange", route_);
   loading();
   await route_();
@@ -634,11 +728,9 @@ async function start() {
   appMap.showStops(s);
   refreshVehicles();
   setInterval(() => { if (!document.hidden) refreshVehicles(); }, 30_000);
-  $("#sheet-toggle").addEventListener("click", () => document.body.classList.toggle("collapsed"));
-  // On phones the top bar floats over the map: keep the map controls just below it.
-  const top = $("#top");
-  const topSize = new ResizeObserver(() => document.documentElement.style.setProperty("--top-height", `${top.offsetHeight + 10}px`));
-  topSize.observe(top);
+  // Map controls on phones sit just under the floating shortcuts, whatever their height.
+  const chips = $("#chips");
+  new ResizeObserver(() => document.documentElement.style.setProperty("--chips-bottom", `${chips.getBoundingClientRect().bottom}px`)).observe(chips);
   if ("serviceWorker" in navigator && import.meta.env.PROD) navigator.serviceWorker.register("sw.js");
 }
 
