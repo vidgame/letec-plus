@@ -137,6 +137,11 @@ button.chip { border: 0; font: inherit; font-weight: 700; }
   font-size: 18px; letter-spacing: -1px; color: var(--navy); }
 #search .logo i { font-style: normal; color: var(--primary); }
 #search .logo:hover { background: var(--soft); }
+/* "Alpha" tag: noticeable (amber, next to the logo on every screen) without shouting. */
+#search .alpha { flex: none; margin-right: 4px; padding: 3px 7px; border-radius: 7px; background: #ffe6ad; color: #6e4300;
+  font-size: 11px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; line-height: 1.3; }
+#search .alpha:hover { background: #ffd98a; }
+@media (prefers-color-scheme: dark) { #search .alpha { background: #4a3610; color: #ffd27a; } #search .alpha:hover { background: #5c4414; } }
 #search input { flex: 1; min-width: 0; min-height: 0; height: 44px; padding: 0 6px; background: none; border-radius: 0; font-size: 16px; }
 #search input:focus-visible { outline: none; }
 #search input::-webkit-search-cancel-button { display: none; }

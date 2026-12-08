@@ -627,6 +627,8 @@ function layout(kind: string) {
 
 function setupSearch() {
   const q = $<HTMLInputElement>("#q"), results = $("#results"), clear = $("#q-clear");
+  // On a phone the logo and the "Alpha" tag leave little room: a shorter hint that fits.
+  if (!wide()) q.placeholder = "Arrêt ou ligne";
   const close = () => { results.hidden = true; results.innerHTML = ""; };
   const update = async () => {
     clear.hidden = !q.value && (document.body.classList.contains("home") || !wide());
