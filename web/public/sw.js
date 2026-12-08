@@ -88,6 +88,8 @@ self.addEventListener("fetch", event => {
   if (url.origin === self.location.origin) {
     const scope = new URL(self.registration.scope).pathname;
     const path = url.pathname.startsWith(scope) ? url.pathname.slice(scope.length) : url.pathname;
+    // Live feeds served from this same site (a relay behind the same host): straight to the network, never stored.
+    if (path.startsWith("v1/")) return;
     if (request.mode === "navigate") event.respondWith(networkFirst(request, SHELL, "./"));
     else if (path === "data/version.json") event.respondWith(dataVersion(request));
     else if (path.startsWith("data/")) event.respondWith(cacheFirst(request, DATA));
