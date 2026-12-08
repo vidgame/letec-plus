@@ -313,7 +313,7 @@ class RelayHandler(BaseHTTPRequestHandler):
         if path.startswith(prefix) and endpoint in FEED_LIMITS:
             result = self.server.state.get_feed(endpoint)
             if result.status != 200:
-                self._send(result.status, b"Flux TEC indisponible\n", result.retry_after, cors=True)
+                self._send(result.status, b"Flux TEC indisponible\n", result.retry_after, cors="Origin" in self.headers)
                 return
             validators = self.headers.get("If-None-Match", "").split(",")
             unchanged = any(tag.strip().removeprefix("W/") in (result.etag, "*") for tag in validators)
@@ -322,7 +322,7 @@ class RelayHandler(BaseHTTPRequestHandler):
             browser = "Origin" in self.headers
             packed = (browser and not unchanged and accepts_gzip(self.headers.get("Accept-Encoding"))
                       and result.gzipped()) or b""
-            self._send(304 if unchanged else 200, b"" if unchanged else packed or result.body, feed=result, cors=True,
+            self._send(304 if unchanged else 200, b"" if unchanged else packed or result.body, feed=result, cors=browser,
                        encoding="gzip" if packed else None, browser=browser)
             return
         if not handle_admin(self, self.server.state, path):

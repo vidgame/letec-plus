@@ -101,8 +101,8 @@ class RelayIntegrationTest(unittest.TestCase):
         status, headers, body = self.request(POSITIONS, headers=app)
         self.assertEqual((status, body), (200, feed))
         self.assertEqual(sorted(headers), sorted([
-            "Server", "Date", "Access-Control-Allow-Origin", "Access-Control-Expose-Headers", "Cache-Control",
-            "X-Content-Type-Options", "Content-Length", "Content-Type", "ETag", "X-Letec-Source"]))
+            "Server", "Date", "Cache-Control", "X-Content-Type-Options", "Content-Length", "Content-Type", "ETag",
+            "X-Letec-Source"]))  # no CORS headers either: only requests with Origin get them
         self.assertIsNone(self.server.state.cache["vehicle-position"][1].compressed)  # nothing compressed for it
 
         browser = {"Origin": "https://example.org", "Accept-Encoding": "gzip, deflate, br"}

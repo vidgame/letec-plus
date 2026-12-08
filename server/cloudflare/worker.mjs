@@ -12,8 +12,12 @@ const historyDays = 30;
 const dateKey = time => new Date(time).toISOString().slice(0, 10);
 // The feeds are public and read-only: any site (the LETEC+ website included) may read them. /admin never gets these.
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "ETag, Retry-After, X-Letec-Source" };
-const unavailable = (status, seconds) => new Response("Flux TEC indisponible\n", {
-  status, headers: { ...cors, "Retry-After": String(seconds), "Cache-Control": "no-store" },
+// Web browsers always send Origin to the relay; the Android app never does. Everything added for the website (CORS,
+// gzip) is keyed on it, so the app gets byte for byte the responses it got before the website existed.
+const isBrowser = request => request.headers.has("Origin");
+const corsFor = request => isBrowser(request) ? cors : {};
+const unavailable = (request, status, seconds) => new Response("Flux TEC indisponible\n", {
+  status, headers: { ...corsFor(request), "Retry-After": String(seconds), "Cache-Control": "no-store" },
 });
 
 export default {
@@ -67,7 +71,7 @@ export class TecRelay {
   async fetch(request) {
     const path = new URL(request.url).pathname;
     if (path.startsWith("/admin")) return this.admin(request, path);
-    if (!this.settings.enabled) return unavailable(503, 60);
+    if (!this.settings.enabled) return unavailable(request, 503, 60);
     const cached = this.cache.get(path);
     let result;
     const ttl = path === "/v1/tec/alert" ? this.settings.alert_cache_seconds : this.settings.cache_ttl_seconds;
@@ -86,24 +90,24 @@ export class TecRelay {
       } finally {
         if (this.pending.get(path) === pending) this.pending.delete(path);
       }
-      if (generation !== this.generation) return unavailable(503, 1);
+      if (generation !== this.generation) return unavailable(request, 503, 1);
     }
     if (!result.body) {
       if (result.status === 429) this.record(path, "rate_limited");
-      return unavailable(result.status, result.retry);
+      return unavailable(request, result.status, result.retry);
     }
     const validators = (request.headers.get("If-None-Match") || "").split(",");
     const unchanged = validators.some(tag => ["*", result.etag].includes(tag.trim().replace(/^W\//, "")));
     // Only web browsers get gzip: they always send Origin to the relay, the Android app never does. For a request
     // without Origin the response is exactly what it was before gzip existed (same bytes, same headers), and the
     // compressed copy is made on the first browser request, so no app request ever waits for it.
-    const browser = request.headers.has("Origin");
+    const browser = isBrowser(request);
     const gzip = browser && !unchanged && acceptsGzip(request.headers.get("Accept-Encoding")) ? await gzipOf(result) : null;
     return new Response(unchanged ? null : gzip || result.body, {
       status: unchanged ? 304 : 200,
       ...(gzip ? { encodeBody: "manual" } : {}),
       headers: {
-        ...cors, "Content-Type": "application/protobuf", "Cache-Control": "no-cache",
+        ...corsFor(request), "Content-Type": "application/protobuf", "Cache-Control": "no-cache",
         "X-Letec-Source": result.source, ETag: result.etag,
         ...(browser ? { Vary: "Origin, Accept-Encoding", "X-Content-Type-Options": "nosniff" } : {}),
         ...(gzip ? { "Content-Encoding": "gzip" } : {}),
