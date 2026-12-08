@@ -28,14 +28,29 @@ export interface MapHandlers {
   vehicle(id: string): void;
 }
 
+/** The TEC network: Wallonia and the lines that reach Brussels, Lille and Luxembourg. */
+const WALLONIA: LngLatBoundsLike = [[2.85, 49.5], [6.4, 50.8]];
+
+/** Room the panel takes over the map: the side bar on a computer, the top bar and the sheet on a phone. */
+function visiblePadding() {
+  const margin = 30;
+  const panel = document.getElementById("panel")?.getBoundingClientRect();
+  if (window.innerWidth >= 800) return { top: margin, bottom: margin, right: margin + 20, left: (panel?.right ?? 0) + margin };
+  const top = document.getElementById("top")?.getBoundingClientRect().bottom ?? 0;
+  const bottom = panel ? window.innerHeight - panel.top : 0;
+  return { top: top + margin, bottom: bottom + margin, left: margin, right: margin };
+}
+
 export function createMap(container: HTMLElement, handlers: MapHandlers) {
-  const saved = stored<{ c: [number, number]; z: number }>("letec.view");
+  // A view left far out (all of Europe) or away from the network is not worth restoring.
+  const last = stored<{ c: [number, number]; z: number }>("letec.view");
+  const saved = last && last.z >= 7 && last.c[0] > 2 && last.c[0] < 7 && last.c[1] > 49 && last.c[1] < 51.5 ? last : null;
   const map = new MapLibreMap({
     container,
     // Light grey base, as on the phone, so the blue route and navy vehicles stand out.
     style: `https://tiles.openfreemap.org/styles/${DARK ? "dark" : "positron"}`,
-    center: saved?.c ?? [4.6, 50.45],
-    zoom: saved?.z ?? 8,
+    // First visit: the whole network in the part of the window the panel leaves free; later, where the user left it.
+    ...(saved ? { center: saved.c, zoom: saved.z } : { bounds: WALLONIA, fitBoundsOptions: { padding: visiblePadding() } }),
     attributionControl: { compact: true, customAttribution: "Horaires : LETEC – Open Data (CC BY 4.0)" },
   });
   map.addControl(new NavigationControl({ showCompass: false }), "top-right");
@@ -167,12 +182,7 @@ export function createMap(container: HTMLElement, handlers: MapHandlers) {
       if (!points.length) return;
       const lons = points.map(p => p[0]), lats = points.map(p => p[1]);
       const bounds: LngLatBoundsLike = [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]];
-      const wide = window.innerWidth >= 800;
-      map.fitBounds(bounds, {
-        maxZoom, duration: 600,
-        padding: wide ? { top: 60, bottom: 60, left: 480, right: 60 }
-          : { top: (document.getElementById("top")?.offsetHeight ?? 0) + 30, bottom: window.innerHeight * 0.6, left: 40, right: 40 },
-      });
+      map.fitBounds(bounds, { maxZoom, duration: 600, padding: visiblePadding() });
     },
   };
 }

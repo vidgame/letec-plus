@@ -28,34 +28,22 @@ button.wide { width: 100%; margin: 10px 0; min-height: 50px; display: flex; alig
 .small, small { font-size: 13px; }
 .pad { padding: 10px 18px; }
 
-/* ---------- panel: bottom sheet on phones, side panel on wide screens ---------- */
+/* ---------- panel: bottom sheet on phones, docked side bar on computers ---------- */
 #panel {
   position: fixed; z-index: 2; background: var(--bg); display: flex; flex-direction: column;
   box-shadow: 0 -4px 24px rgb(25 30 43 / .14);
-  left: 0; right: 0; bottom: 0; height: 58vh; border-radius: 24px 24px 0 0; transition: height .2s;
+  left: 0; right: 0; bottom: 0; height: 46vh; height: 46dvh; border-radius: 22px 22px 0 0; transition: height .2s;
   padding-bottom: env(safe-area-inset-bottom);
 }
-body.collapsed #panel { height: 210px; }
-#sheet-toggle { border: none; background: none; padding: 8px; display: flex; justify-content: center; border-radius: 0; }
+body.collapsed #panel { height: 118px; }
+#sheet-toggle { border: none; background: none; padding: 8px 8px 6px; display: flex; justify-content: center; border-radius: 0; flex: none; }
 #sheet-toggle span { width: 40px; height: 4px; border-radius: 2px; background: var(--line); }
-@media (min-width: 800px) {
-  #panel { top: 14px; left: 14px; bottom: 14px; right: auto; width: 440px; height: auto; border-radius: 24px; box-shadow: 0 4px 30px rgb(25 30 43 / .16); }
-  body.collapsed #panel { height: auto; }
-  #sheet-toggle { display: none; }
-}
 @media (prefers-reduced-motion: reduce) { #panel { transition: none; } }
-/* Phones: logo and itinerary search stay at the top of the screen, above the map, as in the Android app. */
-@media (max-width: 799px) {
-  #top { position: fixed; top: 0; left: 0; right: 0; z-index: 3; background: var(--bg); padding-top: calc(10px + env(safe-area-inset-top)); box-shadow: 0 2px 12px rgb(25 30 43 / .08); }
-  #top .searchbar { margin-bottom: 8px; }
-  #live { margin-bottom: 8px; }
-  .maplibregl-ctrl-top-right { top: var(--top-height, 150px) !important; }
-}
+
 .outline .short { display: none; }
 @media (max-width: 420px) { .outline .long { display: none; } .outline .short { display: inline; } }
 
 header { display: flex; align-items: center; gap: 12px; padding: 0 18px 10px; }
-@media (min-width: 800px) { header { padding-top: 18px; } }
 .brand { flex: 1; min-width: 0; line-height: 1; }
 .brand strong { font-size: 30px; font-weight: 900; letter-spacing: -1px; color: var(--navy); }
 .brand strong b { color: var(--primary); }
@@ -145,7 +133,6 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0 0; }
 .alert p { font-size: 15px; line-height: 1.5; }
 .alert a { color: var(--primary); font-weight: 600; }
 progress { width: 100%; accent-color: var(--primary); }
-@media (min-width: 800px) { .maplibregl-ctrl-top-right { top: env(safe-area-inset-top); } }
 
 /* ---------- line timetable: departures as a row of chips, as on the phone ---------- */
 .day { min-width: 92px; text-align: center; font-size: 16px; }
@@ -175,5 +162,78 @@ button.chip { border: 0; font: inherit; font-weight: 700; }
   background: var(--bg); color: var(--navy); font-weight: 600; font-size: 15px; box-shadow: 0 2px 10px rgb(25 30 43 / .18); cursor: pointer; }
 .vehicles-toggle[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); }
 /* #map raises specificity above MapLibre's own stylesheet, which loads after this one. */
-@media (min-width: 800px) { #map .maplibregl-ctrl-top-left { left: 468px; top: 4px; } }
-@media (max-width: 799px) { #map .maplibregl-ctrl-top-left { top: var(--top-height, 150px); } }
+@media (max-width: 799px) { #map .maplibregl-ctrl-top-left { top: var(--top-height, 120px); } }
+
+/* ---------- layouts (last, so they win over the component rules above) ---------- */
+/* Phones: a compact top bar (logo, itinerary search) above the map, as in the Android app; the map gets the middle. */
+@media (max-width: 799px) {
+  #top { position: fixed; top: 0; left: 0; right: 0; z-index: 3; background: var(--bg); padding-top: calc(8px + env(safe-area-inset-top)); box-shadow: 0 2px 12px rgb(25 30 43 / .08); }
+  header { padding: 0 14px 6px; gap: 10px; }
+  .brand strong { font-size: 23px; }
+  .brand small { display: none; }
+  header .square { width: 40px; height: 40px; border-radius: 13px; }
+  .searchbar { margin: 0 14px 8px; min-height: 44px; font-size: 15px; border-radius: 13px; }
+  #live { margin: -2px 14px 6px; font-size: 12px; }
+  #map .maplibregl-ctrl-top-right { top: var(--top-height, 120px); }
+  /* Pinch zooms on a phone: the +/- buttons only hid the map. */
+  #map .maplibregl-ctrl-group:has(.maplibregl-ctrl-zoom-in) { display: none; }
+  .vehicles-toggle { min-height: 36px; padding: 6px 12px 6px 10px; font-size: 14px; }
+  .vehicles-toggle .i { width: 20px; height: 20px; }
+  /* Denser lists: more of them fits in the half-screen sheet. */
+  .head { padding: 8px 14px 6px; gap: 10px; }
+  h2 { font-size: 22px; }
+  .title { font-size: 23px; }
+  h3 { font-size: 19px; margin-top: 14px; }
+  .pad { padding: 8px 14px; }
+  .row { min-height: 56px; padding: 10px 12px 10px 14px; gap: 12px; font-size: 15px; }
+  .pin { width: 40px; height: 40px; border-radius: 12px; }
+  .square { width: 44px; height: 44px; border-radius: 15px; }
+  input { min-height: 46px; padding: 10px 14px; border-radius: 13px; }
+  .card { border-radius: 18px; margin: 8px 0; }
+  .empty { padding: 14px; }
+  nav a { min-height: 50px; font-size: 12px; padding: 4px 2px; }
+}
+
+/* Computers: the panel is a full-height side bar docked on the left, the map takes the rest of the window. Tabs sit
+   under the search bar, and text is sized for a mouse and a big screen rather than a thumb. */
+:root { --panel-width: clamp(360px, 28vw, 440px); }
+@media (min-width: 800px) {
+  #panel { top: 0; left: 0; bottom: 0; right: auto; width: var(--panel-width); height: auto; border-radius: 0;
+    box-shadow: 1px 0 0 var(--line), 6px 0 24px rgb(25 30 43 / .08); padding-bottom: 0; }
+  body.collapsed #panel { height: auto; }
+  #sheet-toggle { display: none; }
+  #top { order: 0; } nav { order: 1; } #view { order: 2; }
+  header { padding: 18px 20px 10px; }
+  .brand strong { font-size: 26px; }
+  .brand small { font-size: 13px; }
+  header .square { width: 42px; height: 42px; border-radius: 14px; }
+  .searchbar { margin: 0 20px 10px; min-height: 46px; font-size: 15px; border-radius: 13px; }
+  #live { margin: -2px 20px 8px; font-size: 12px; }
+  nav { border-top: 1px solid var(--line); border-bottom: 0; padding: 6px 14px; gap: 4px; }
+  nav a { flex-direction: row; gap: 8px; min-height: 40px; font-size: 14px; padding: 6px 10px; border-radius: 12px; }
+  nav a .i { width: 20px; height: 20px; }
+  nav a:hover:not(.active) { background: var(--soft); }
+  .head { padding: 14px 20px 8px; gap: 12px; }
+  h2 { font-size: 22px; }
+  .title { font-size: 24px; }
+  h3 { font-size: 18px; margin-top: 16px; }
+  .pad { padding: 8px 20px; }
+  .row { min-height: 54px; padding: 10px 14px; gap: 12px; font-size: 15px; }
+  .pin { width: 38px; height: 38px; border-radius: 11px; }
+  .pin .i { width: 20px; height: 20px; }
+  .square { width: 42px; height: 42px; border-radius: 14px; }
+  input { min-height: 44px; padding: 10px 14px; border-radius: 12px; font-size: 15px; }
+  .card { border-radius: 16px; margin: 8px 0; }
+  .badge { min-width: 40px; font-size: 15px; padding: 5px 7px; border-radius: 9px; }
+  .time { font-size: 16px; }
+  .towards { font-size: 17px; padding: 10px 14px; border-radius: 16px; }
+  .timeline li { min-height: 44px; }
+  .timeline .name { font-size: 15px; }
+  .chip { min-width: 64px; padding: 9px 12px; font-size: 15px; border-radius: 12px; }
+  .outline { min-height: 44px; border-radius: 14px; font-size: 14px; }
+  button.wide { min-height: 44px; }
+  .empty { padding: 14px 20px; }
+  /* With a mouse, a wrapped list of line filters beats a sideways scroll bar. */
+  #lines { flex-wrap: wrap; overflow: visible; }
+  #map .maplibregl-ctrl-top-left { left: calc(var(--panel-width) + 2px); top: 2px; }
+}
