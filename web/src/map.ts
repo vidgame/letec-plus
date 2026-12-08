@@ -15,6 +15,11 @@ const NAVY = "#292f40";
 const VEHICLE = DARK ? "#dfe4f0" : NAVY;
 const VEHICLE_TEXT = DARK ? "#121620" : "#ffffff";
 
+/** A remembered value, or null when storage is blocked, empty or holds something unreadable. */
+function stored<T>(key: string): T | null {
+  try { return JSON.parse(localStorage.getItem(key) ?? "null") as T | null; } catch { return null; }
+}
+
 export type Feature = GeoJSON.Feature<GeoJSON.Geometry, Record<string, unknown>>;
 const empty = (): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", features: [] });
 
@@ -24,7 +29,7 @@ export interface MapHandlers {
 }
 
 export function createMap(container: HTMLElement, handlers: MapHandlers) {
-  const saved = JSON.parse(localStorage.getItem("letec.view") ?? "null") as { c: [number, number]; z: number } | null;
+  const saved = stored<{ c: [number, number]; z: number }>("letec.view");
   const map = new MapLibreMap({
     container,
     // Light grey base, as on the phone, so the blue route and navy vehicles stand out.
@@ -36,9 +41,31 @@ export function createMap(container: HTMLElement, handlers: MapHandlers) {
   map.addControl(new NavigationControl({ showCompass: false }), "top-right");
   const geolocate = new GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true });
   map.addControl(geolocate, "top-right");
+
+  // "Véhicules" switch, as on the phone: live vehicles can be hidden to read the map. Remembered per browser.
+  let showVehicles = stored<boolean>("letec.vehicles") !== false;
+  const toggle = document.createElement("button");
+  toggle.className = "vehicles-toggle";
+  toggle.innerHTML = `<svg class="i" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="15" rx="3"/><path d="M5 11h14M8 18v2M16 18v2"/></svg><span>Véhicules</span>`;
+  const applyVehicles = () => {
+    toggle.setAttribute("aria-pressed", String(showVehicles));
+    toggle.title = showVehicles ? "Masquer les véhicules en direct" : "Afficher les véhicules en direct";
+    for (const id of ["vehicles", "vehicles-label", "vehicles-label-selected"]) {
+      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", showVehicles ? "visible" : "none");
+    }
+  };
+  toggle.addEventListener("click", () => {
+    showVehicles = !showVehicles;
+    try { localStorage.setItem("letec.vehicles", JSON.stringify(showVehicles)); } catch { /* private mode */ }
+    applyVehicles();
+  });
+  map.addControl({
+    onAdd: () => { const box = document.createElement("div"); box.className = "maplibregl-ctrl"; box.append(toggle); return box; },
+    onRemove: () => toggle.remove(),
+  }, "top-left");
   map.on("moveend", () => {
     const c = map.getCenter();
-    localStorage.setItem("letec.view", JSON.stringify({ c: [c.lng, c.lat], z: map.getZoom() }));
+    try { localStorage.setItem("letec.view", JSON.stringify({ c: [c.lng, c.lat], z: map.getZoom() })); } catch { /* private mode */ }
   });
 
   const ready = new Promise<void>(resolve => map.on("load", () => {
@@ -111,6 +138,7 @@ export function createMap(container: HTMLElement, handlers: MapHandlers) {
       map.on("mouseenter", layer, () => { map.getCanvas().style.cursor = "pointer"; });
       map.on("mouseleave", layer, () => { map.getCanvas().style.cursor = ""; });
     }
+    applyVehicles();
     map.on("click", "vehicles", (e: MapLayerMouseEvent) => { const f = e.features?.[0]; if (f) handlers.vehicle(String(f.properties.id)); });
     map.on("mouseenter", "vehicles", () => { map.getCanvas().style.cursor = "pointer"; });
     map.on("mouseleave", "vehicles", () => { map.getCanvas().style.cursor = ""; });

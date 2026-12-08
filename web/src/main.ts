@@ -27,6 +27,7 @@ const ICONS: Record<string, string> = {
   locate: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
   refresh: '<path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/>',
   download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   timetable: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/>',
 };
 const icon = (name: keyof typeof ICONS) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -70,8 +71,13 @@ function atCell(scheduled: number, live?: Live) {
 
 // ---------- favourites (kept by stop id: indexes change with every timetable) ----------
 interface Favourite { stopId: string; name: string }
-const favourites = (): Favourite[] => JSON.parse(localStorage.getItem("letec.favs") ?? "[]");
-const saveFavourites = (list: Favourite[]) => localStorage.setItem("letec.favs", JSON.stringify(list));
+function favourites(): Favourite[] {
+  try {
+    const list = JSON.parse(localStorage.getItem("letec.favs") ?? "[]");
+    return Array.isArray(list) ? list.filter(f => typeof f?.stopId === "string") : [];
+  } catch { return []; }
+}
+const saveFavourites = (list: Favourite[]) => { try { localStorage.setItem("letec.favs", JSON.stringify(list)); } catch { /* private mode */ } };
 function placeOfStopId(s: Stops, stopId: string) {
   const i = s.id.indexOf(stopId);
   return i < 0 ? -1 : s.place[i];
@@ -186,6 +192,7 @@ async function placeView(place: number) {
       <hr>
       <div class="section"><h3>Prochains départs</h3><button id="reload" class="square" aria-label="Actualiser">${icon("refresh")}</button></div>
       <p class="muted small">Horaires prévus pour les 3 prochaines heures, en heure belge.</p>
+      <div id="lines" class="chips" role="group" aria-label="Filtrer par ligne"></div>
       <div id="deps" class="card"><p class="empty">Chargement des horaires…</p></div>
     </div>`;
   $("#fav").addEventListener("click", () => {
@@ -199,14 +206,31 @@ async function placeView(place: number) {
   appMap.fit(points, 17);
 
   let list: Departure[] = [];
+  let only: number | undefined; // route index chosen in the line filter
   const box = $("#deps");
+  const lines = $("#lines");
+  const drawLines = () => {
+    const routes = [...new Map(list.map(d => [d.route.index, d.route])).values()]
+      .sort((a, b) => a.short.localeCompare(b.short, "fr", { numeric: true }));
+    lines.hidden = routes.length < 2;
+    lines.innerHTML = `<button class="chip${only === undefined ? " on" : ""}" data-r="">Toutes</button>` +
+      routes.map(r => `<button class="chip${only === r.index ? " on" : ""}" data-r="${r.index}" aria-pressed="${only === r.index}">${esc(r.short)}</button>`).join("");
+  };
+  lines.addEventListener("click", e => {
+    const chip = (e.target as HTMLElement).closest<HTMLElement>("[data-r]");
+    if (!chip) return;
+    only = chip.dataset.r ? Number(chip.dataset.r) : undefined;
+    drawLines();
+    draw(lastUpdates); // at once, with the delays already known
+  });
+  let lastUpdates: Awaited<ReturnType<typeof tripUpdates>> | null = null;
   // Draws the timetable at once (updates === null while the live feed loads), then again with live delays.
   const draw = (updates: Awaited<ReturnType<typeof tripUpdates>> | null) => {
     if (!box.isConnected) return;
     const rows = list.map(d => {
       const live = updates ? liveTimes(updates.get(updateKey(fullTripId(m, d.trip), d.date)), [...d.pattern.stops].map(i => fullStopId(m, s, i)), d.trip.times, d.date)[d.position] : undefined;
       return { d, live };
-    }).filter(({ d, live }) => minutesUntil(d.date, live ? live.minutes : d.minutes) >= -1);
+    }).filter(({ d, live }) => (only === undefined || d.route.index === only) && minutesUntil(d.date, live ? live.minutes : d.minutes) >= -1);
     box.innerHTML = rows.length ? rows.slice(0, 40).map(({ d, live }) => `
       <a class="row dep" href="#t/${d.route.index}/${d.pattern.index}/${encodeURIComponent(d.trip.id)}/${d.date}/${d.position}">
         ${badge(d.route)}
@@ -218,11 +242,13 @@ async function placeView(place: number) {
   let shown = false;
   const render = async () => {
     if (!shown) { shown = true; draw(null); }
-    draw(await tripUpdates());
+    lastUpdates = await tripUpdates();
+    draw(lastUpdates);
   };
   const load = async () => {
     const now = brusselsNow();
     list = await departures(own, now.date, now.minutes - 2, now.minutes + 180, 80);
+    drawLines();
     await render();
   };
   $("#reload").addEventListener("click", () => load());
@@ -290,7 +316,7 @@ async function vehicleView(id: string) {
 }
 
 // Journey planner state survives navigation to trip details and back.
-const journeyState: { from?: Place; to?: Place; results?: Journey[]; when?: string } = {};
+const journeyState: { from?: Place; to?: Place; results?: Journey[]; when?: string; note?: string } = {};
 
 async function journeyView(fromPlace?: number, toPlace?: number) {
   selectedTrip = undefined;
@@ -306,11 +332,12 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
       <div id="from-list" class="card"></div>
       <label>Arrivée<div class="field"><input id="to" placeholder="Arrêt d’arrivée" autocomplete="off" value="${esc(journeyState.to?.label ?? "")}"><button id="swap" class="square" title="Inverser" aria-label="Inverser départ et arrivée">${icon("swap")}</button></div></label>
       <div id="to-list" class="card"></div>
-      <label>Partir après<input id="when" type="datetime-local" value="${esc(journeyState.when)}"></label>
+      <label for="when">Partir après</label>
+      <div class="field"><input id="when" type="datetime-local" value="${esc(journeyState.when)}"><button id="now" class="square" title="Maintenant" aria-label="Partir maintenant">${icon("clock")}</button></div>
       <button id="go" class="wide primary">Rechercher</button>
       <p class="muted small">Alpha : trajets directs ou avec une correspondance, horaires théoriques.</p>
     </div>
-    <div class="pad"><div id="journeys" class="card"></div></div>`;
+    <div class="pad"><p id="journeys-note" class="muted small" hidden></p><div id="journeys" class="card"></div></div>`;
   const picker = (input: HTMLInputElement, list: HTMLElement, key: "from" | "to") => {
     input.addEventListener("input", () => {
       journeyState[key] = undefined;
@@ -341,17 +368,40 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
       $("#journeys").innerHTML = `<p class="empty">Choisissez un départ et une arrivée dans les listes.</p>`;
       return;
     }
-    $("#journeys").innerHTML = `<p class="empty">Calcul…</p>`;
+    const box = $("#journeys");
+    box.innerHTML = `<p class="empty">Calcul…</p>`;
+    box.scrollIntoView({ block: "start", behavior: "smooth" });
     const [date, time] = journeyState.when.split("T");
     const [h, mi] = time.split(":").map(Number);
     journeyState.results = await plan(journeyState.from, journeyState.to, date, h * 60 + mi);
+    journeyState.note = undefined;
+    // Late in the evening there is often nothing left: show the first buses of the next morning instead of nothing.
+    if (!journeyState.results.length) {
+      const next = addDays(date, 1);
+      const morning = await plan(journeyState.from, journeyState.to, next, 4 * 60);
+      if (morning.length) {
+        journeyState.results = morning;
+        journeyState.when = `${next}T04:00`;
+        journeyState.note = "Plus de bus ce jour-là : voici les premiers départs du lendemain.";
+      }
+    }
+    if (!box.isConnected) return;
+    $<HTMLInputElement>("#when").value = journeyState.when;
     renderJourneys(s);
+    box.scrollIntoView({ block: "start", behavior: "smooth" });
+  });
+  $("#now").addEventListener("click", () => {
+    const n = brusselsNow();
+    $<HTMLInputElement>("#when").value = journeyState.when = `${n.date}T${clock(n.minutes)}`;
   });
   if (journeyState.results) renderJourneys(s);
 }
 
 function renderJourneys(s: Stops) {
   const list = journeyState.results ?? [];
+  const note = $("#journeys-note");
+  note.hidden = !journeyState.note;
+  note.textContent = journeyState.note ?? "";
   const date = journeyState.when!.split("T")[0];
   $("#journeys").innerHTML = list.length ? list.map((j, n) => `
     <details class="journey" data-n="${n}">

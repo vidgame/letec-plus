@@ -165,3 +165,15 @@ h2 .badge { vertical-align: 3px; margin-right: 6px; }
 .alert[open] summary::after { transform: rotate(225deg); top: 9px; }
 .alert[open] summary { color: var(--primary); }
 @media (prefers-reduced-motion: reduce) { .alert summary::after { transition: none; } }
+[hidden] { display: none !important; }
+button.chip { border: 0; font: inherit; font-weight: 700; }
+#lines { margin-top: 4px; }
+#lines .chip { min-width: 52px; padding: 8px 12px; font-size: 15px; border-radius: 12px; }
+
+/* "Véhicules" switch on the map, like the pill of the phone app */
+.vehicles-toggle { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 16px 8px 12px; border: 0; border-radius: 22px;
+  background: var(--bg); color: var(--navy); font-weight: 600; font-size: 15px; box-shadow: 0 2px 10px rgb(25 30 43 / .18); cursor: pointer; }
+.vehicles-toggle[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); }
+/* #map raises specificity above MapLibre's own stylesheet, which loads after this one. */
+@media (min-width: 800px) { #map .maplibregl-ctrl-top-left { left: 468px; top: 4px; } }
+@media (max-width: 799px) { #map .maplibregl-ctrl-top-left { top: var(--top-height, 150px); } }
