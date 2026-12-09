@@ -2,7 +2,7 @@
 
 Version web et PWA de LETEC+ : carte, recherche d’arrêts, prochains départs avec retards en direct, détail d’une course, véhicules en direct, itinéraires (direct ou une correspondance), infos trafic, favoris, et horaires disponibles hors ligne.
 
-C’est une preuve de concept, sur la branche `website`.
+C’est une preuve de concept (alpha).
 
 ## Aucun serveur à faire tourner
 
@@ -45,11 +45,10 @@ npx wrangler deploy --config server/cloudflare/wrangler.toml
 
 ### Site : GitHub Pages
 
-Le workflow `.github/workflows/web.yml` teste, génère les horaires, construit et publie le site à chaque push sur `website` qui touche `web/`.
+Le workflow `.github/workflows/web.yml` teste, génère les horaires, construit et publie le site à chaque push sur `main` qui touche `web/`.
 
 1. **Settings → Pages → Source : GitHub Actions**.
-2. **Settings → Environments → github-pages → Deployment branches** : ajoute `website`. Par défaut, seule la branche principale peut déployer.
-3. Lance **Actions → Site web → Run workflow** sur `website`.
+2. Fusionne la branche dans `main` : le premier push sur `main` qui touche `web/` publie le site (ou lance **Actions → Site web → Run workflow** sur `main`).
 
 Le site sera à `https://vidgame.github.io/letec-plus/`. Le build fonctionne aussi à la racine d’un domaine (Cloudflare Pages : dossier `web`, commande `npm ci && python3 tools/build_data.py --output public/data && npm run build`, sortie `dist`).
 

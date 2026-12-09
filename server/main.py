@@ -316,7 +316,9 @@ class RelayHandler(BaseHTTPRequestHandler):
                 self._send(result.status, b"Flux TEC indisponible\n", result.retry_after, cors="Origin" in self.headers)
                 return
             validators = self.headers.get("If-None-Match", "").split(",")
-            unchanged = any(tag.strip().removeprefix("W/") in (result.etag, "*") for tag in validators)
+            # The gzip copy has its own ETag (a different representation); either one validates the cached body.
+            unchanged = any(tag.strip().removeprefix("W/") in (result.etag, gzip_etag(result.etag), "*")
+                            for tag in validators)
             # Only web browsers get gzip: they always send Origin, the Android app never does. Without Origin the
             # response is exactly what it was before gzip existed, and nothing is compressed for it.
             browser = "Origin" in self.headers
@@ -366,13 +368,20 @@ class RelayHandler(BaseHTTPRequestHandler):
                 self.send_header("Vary", "Origin, Accept-Encoding")
             if encoding:
                 self.send_header("Content-Encoding", encoding)
-            self.send_header("ETag", feed.etag)
+            self.send_header("ETag", gzip_etag(feed.etag) if encoding == "gzip" else feed.etag)
             self.send_header("X-Letec-Source", feed.source)
         if retry_after is not None:
             self.send_header("Retry-After", str(retry_after))
         self.end_headers()
         if body:
             self.wfile.write(body)
+
+
+def gzip_etag(etag):
+    """ETag of the gzip copy: the feed's own ETag with a "-gz" suffix inside the quotes."""
+    if not etag:
+        return etag
+    return etag[:-1] + '-gz"' if etag.endswith('"') else etag + "-gz"
 
 
 def accepts_gzip(header):

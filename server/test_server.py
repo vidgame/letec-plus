@@ -111,6 +111,10 @@ class RelayIntegrationTest(unittest.TestCase):
         self.assertEqual((headers["Content-Encoding"], headers["Vary"]), ("gzip", "Origin, Accept-Encoding"))
         self.assertLess(len(body), len(feed) // 4)
         self.assertEqual(gzip.decompress(body), feed)
+        # The gzip copy is another representation: its own ETag, which still validates the cached feed.
+        plain_etag = self.request(POSITIONS, headers=app)[1]["ETag"]
+        self.assertNotEqual(headers["ETag"], plain_etag)
+        self.assertEqual(self.request(POSITIONS, headers={**browser, "If-None-Match": headers["ETag"]})[0], 304)
 
         for refused in (None, "identity", "gzip;q=0, identity"):
             plain = {"Origin": "https://example.org", **({"Accept-Encoding": refused} if refused else {})}

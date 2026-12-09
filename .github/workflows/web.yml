@@ -3,7 +3,7 @@ name: Site web
 # static files here, and live data comes from the existing relay (server/cloudflare).
 on:
   push:
-    branches: [website]
+    branches: [main]
     paths: ['web/**', '.github/workflows/web.yml']
   pull_request:
     paths: ['web/**', 'server/**', '.github/workflows/web.yml']

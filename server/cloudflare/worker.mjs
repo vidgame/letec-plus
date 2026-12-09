@@ -97,7 +97,8 @@ export class TecRelay {
       return unavailable(request, result.status, result.retry);
     }
     const validators = (request.headers.get("If-None-Match") || "").split(",");
-    const unchanged = validators.some(tag => ["*", result.etag].includes(tag.trim().replace(/^W\//, "")));
+    // The gzip copy has its own ETag (a different representation); either one validates the cached body.
+    const unchanged = validators.some(tag => ["*", result.etag, gzipEtag(result.etag)].includes(tag.trim().replace(/^W\//, "")));
     // Only web browsers get gzip: they always send Origin to the relay, the Android app never does. For a request
     // without Origin the response is exactly what it was before gzip existed (same bytes, same headers), and the
     // compressed copy is made on the first browser request, so no app request ever waits for it.
@@ -108,7 +109,7 @@ export class TecRelay {
       ...(gzip ? { encodeBody: "manual" } : {}),
       headers: {
         ...corsFor(request), "Content-Type": "application/protobuf", "Cache-Control": "no-cache",
-        "X-Letec-Source": result.source, ETag: result.etag,
+        "X-Letec-Source": result.source, ETag: gzip ? gzipEtag(result.etag) : result.etag,
         ...(browser ? { Vary: "Origin, Accept-Encoding", "X-Content-Type-Options": "nosniff" } : {}),
         ...(gzip ? { "Content-Encoding": "gzip" } : {}),
       },
@@ -281,6 +282,9 @@ function gzipOf(result) {
     .then(packed => packed.byteLength < result.body.byteLength ? packed : null, () => null);
   return result.gzip;
 }
+
+/** ETag of the gzip copy: the feed's own ETag with a "-gz" suffix inside the quotes. */
+const gzipEtag = etag => etag?.replace(/"$/, '-gz"');
 
 /** True when the client lists gzip in Accept-Encoding without refusing it (q=0). */
 function acceptsGzip(header) {
