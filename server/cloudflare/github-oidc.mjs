@@ -6,6 +6,9 @@ const ISSUER = "https://token.actions.githubusercontent.com";
 const JWKS_URL = `${ISSUER}/.well-known/jwks`;
 const JWKS_TTL_MS = 60 * 60 * 1000;
 const CLOCK_SKEW_SECONDS = 60;
+// An unknown key id fetches the key set again, but not more often than this: a forged token cannot make the relay
+// call GitHub on every request.
+const JWKS_MIN_REFETCH_MS = 60 * 1000;
 
 let jwks = { at: 0, keys: [] };
 
@@ -22,7 +25,7 @@ const json = part => JSON.parse(new TextDecoder().decode(base64url(part)));
 
 async function signingKey(kid) {
   let jwk = Date.now() - jwks.at < JWKS_TTL_MS ? jwks.keys.find(key => key.kid === kid) : null;
-  if (!jwk) {
+  if (!jwk && Date.now() - jwks.at >= JWKS_MIN_REFETCH_MS) {
     // Unknown key: GitHub may have rotated them. One fetch, then the cached set again.
     const response = await fetch(JWKS_URL, { headers: { Accept: "application/json" } });
     if (!response.ok) throw new Error(`Clés GitHub indisponibles (${response.status})`);

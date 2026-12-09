@@ -4,8 +4,8 @@ import { decodeTripUpdates } from "./gtfs-rt.mjs";
 import { verifyGitHubToken } from "./github-oidc.mjs";
 
 const defaults = { enabled: true, min_interval_seconds: 5, cache_ttl_seconds: 30, alert_cache_seconds: 600, max_calls_per_minute: 4, api_key: "",
-  // Delay history (docs/prevision-retards.md). Only runs with a Belgian Mobility key; can be switched off in /admin.
-  collect_delays: true, delay_collect_seconds: 300, delay_history_days: 42 };
+  // Delay history (docs/prevision-retards.md). Off until switched on in /admin; only runs with a Belgian Mobility key.
+  collect_delays: false, delay_collect_seconds: 300, delay_history_days: 42 };
 const booleanSettings = new Set(["enabled", "collect_delays"]);
 const feeds = new Map([
   ["/v1/tec/vehicle-position", 2 * 1024 ** 2],
@@ -149,7 +149,8 @@ export class TecRelay {
       }
     } catch (error) {
       this.record("/v1/tec/delay-history", "errors");
-      this.lastAttempt = { at: Math.floor(Date.now() / 1000), error: String(error?.message || error).slice(0, 200) };
+      // /history/status is public: only say that it failed; the message stays in the Worker logs.
+      this.lastAttempt = { at: Math.floor(Date.now() / 1000), error: true };
       console.error("Collecte des retards", error);
     } finally {
       await this.state.storage.setAlarm(Date.now() + wait * 1000);

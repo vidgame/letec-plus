@@ -90,12 +90,13 @@ Le nombre de courses par jour se lit dans `/history/status` après une journée 
 
 1. Déployer le Worker (`npx wrangler deploy --config server/cloudflare/wrangler.toml`). Pas de nouvelle
    migration : les tables sont créées au démarrage.
-2. La collecte démarre seule si le relais a une clé Belgian Mobility (l'accès public n'autorise qu'environ
-   80 appels par jour). Pour l'arrêter : `/admin` → **Historique des retards** → décocher.
+2. La collecte est **désactivée par défaut**. La démarrer : `/admin` → **Historique des retards** → cocher
+   « Collecter les retards ». Elle ne tourne que si le relais a une clé Belgian Mobility (l'accès public n'autorise
+   qu'environ 80 appels par jour). Pour l'arrêter : décocher la même case.
 3. Elle passe par le même cache et le même budget que les utilisateurs : si une app a demandé `trip-update` il y a
    moins de 30 s, aucun appel supplémentaire n'est fait.
 4. Vérifier qu'elle tourne : `https://<relais>/history/status` (public : compteurs par jour, dernier instantané,
-   aucune donnée de course). `last_snapshot` doit avancer toutes les 5 min.
+   aucune donnée de course ; en cas d'échec, `last_attempt.error` vaut `true` et le détail est dans les journaux du Worker). `last_snapshot` doit avancer toutes les 5 min.
 5. Export : le workflow **Retards TEC** (chaque lundi, ou « Run workflow » à la main) lit `/history/trips` avec
    un jeton OIDC de GitHub Actions. Le relais n'accepte que les jetons de la branche `main` du dépôt nommé par
    `LETEC_HISTORY_REPOSITORY` (`wrangler.toml`) : **aucun secret à créer**. Pour un export à la main, définir

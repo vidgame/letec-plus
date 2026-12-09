@@ -25,13 +25,13 @@ function relay(stored = {}, env = {}) {
   return { object, ready: () => ready, alarm: () => alarm };
 }
 
-test("collection starts by default with a Belgian Mobility key, and can be switched off", async () => {
-  const on = relay();
-  await on.ready();
-  assert.ok(on.alarm());
-  const off = relay({ settings: { collect_delays: false } });
+test("collection is off by default, and starts once switched on with a Belgian Mobility key", async () => {
+  const off = relay();
   await off.ready();
   assert.equal(off.alarm(), null);
+  const on = relay({ settings: { collect_delays: true } });
+  await on.ready();
+  assert.ok(on.alarm());
 });
 
 test("each alarm reads trip-update once and stores finished trips", async t => {
@@ -90,20 +90,21 @@ test("public status, and history for a GitHub Actions token from the main branch
   const { publicKey, privateKey } = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048,
     publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
   const jwk = { ...(await crypto.subtle.exportKey("jwk", publicKey)), kid: "k1" };
-  t.mock.method(globalThis, "fetch", async url => {
+  const keyFetch = t.mock.method(globalThis, "fetch", async url => {
     assert.equal(url, "https://token.actions.githubusercontent.com/.well-known/jwks");
     return Response.json({ keys: [jwk] });
   });
   const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
-  const sign = async claims => {
-    const body = `${encode({ alg: "RS256", kid: "k1" })}.${encode(claims)}`;
+  const sign = async (claims, kid = "k1") => {
+    const body = `${encode({ alg: "RS256", kid })}.${encode(claims)}`;
     const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", privateKey, new TextEncoder().encode(body));
     return `${body}.${Buffer.from(signature).toString("base64url")}`;
   };
   const now = Math.floor(Date.now() / 1000);
   const claims = { iss: "https://token.actions.githubusercontent.com", aud: "letec-relay", exp: now + 300,
     repository: "vidgame/letec-plus", ref: "refs/heads/main" };
-  const { object, ready } = relay({}, { LETEC_HISTORY_TOKEN: "", LETEC_HISTORY_REPOSITORY: "vidgame/letec-plus" });
+  const { object, ready } = relay({ settings: { collect_delays: true } },
+    { LETEC_HISTORY_TOKEN: "", LETEC_HISTORY_REPOSITORY: "vidgame/letec-plus" });
   await ready();
   const get = async (token, path = "/history/trips") =>
     object.fetch(new Request(`https://relay${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} }));
@@ -120,4 +121,8 @@ test("public status, and history for a GitHub Actions token from the main branch
   forged[1] = encode({ ...claims, repository: "vidgame/letec-plus", ref: "refs/heads/main", extra: 1 });
   assert.equal((await get(forged.join("."))).status, 401);
   assert.equal((await get("t".repeat(32))).status, 401, "no static token configured");
+  // Unknown key ids do not make the relay fetch GitHub's keys on every request.
+  const fetches = keyFetch.mock.callCount();
+  for (const kid of ["k2", "k3", "k4"]) assert.equal((await get(await sign(claims, kid))).status, 401);
+  assert.equal(keyFetch.mock.callCount(), fetches);
 });
