@@ -614,13 +614,15 @@ async function optionsView() {
           <a class="go-here" href="${APP_URL}" target="_blank" rel="noopener noreferrer">${icon("download")} Télécharger pour Android</a>
         </div>
       </div>
-      <h3>Installer ce site comme une application</h3>
-      <p class="small">Sans passer par un magasin d’applications, vous pouvez aussi « installer » ce site (on parle d’« application web » ou de « PWA »). Il garde alors son icône sur l’écran d’accueil ou le bureau, s’ouvre en plein écran sans barre d’adresse, et marche aussi hors ligne. C’est le même site, il se met à jour tout seul, et il se retire comme n’importe quelle application.</p>
+      <h3>Installer ce site</h3>
+      <p class="small">Une icône sur l’écran d’accueil, et le site s’ouvre comme une app.</p>
       ${installed()
-        ? `<p class="note">${icon("star")} Ce site est déjà installé sur cet appareil.</p>`
+        ? `<p class="note">${icon("star")} Déjà installé sur cet appareil.</p>`
         : installPrompt
           ? `<button id="install" class="wide">${icon("download")} Installer ce site</button>`
-          : `<p class="note">${esc(installSteps())}</p>`}
+          : `<details class="more"><summary>Comment faire ?</summary><p>${esc(installSteps())}</p></details>`}
+      <details class="more"><summary>Plus d’infos</summary>
+        <p>C’est ce qu’on appelle une « application web » (PWA) : le même site, sans passer par un magasin d’applications. Il s’ouvre en plein écran, marche hors ligne, se met à jour tout seul et se désinstalle comme une app.</p></details>
       <h3>Hors ligne</h3>
       <p class="small">Les arrêts et lignes consultés restent disponibles sans réseau. Téléchargez tout le réseau (environ 3 Mo) pour planifier n’importe quel trajet hors ligne.</p>
       <button id="dl" class="wide">${icon("download")} Télécharger tous les horaires</button>

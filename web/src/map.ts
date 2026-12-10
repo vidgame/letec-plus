@@ -64,6 +64,22 @@ const WALLONIA: LngLatBoundsLike = [[2.85, 49.5], [6.4, 50.8]];
 
 export const isWide = () => window.innerWidth >= 800;
 
+/** A short message at the bottom of the map, gone after a few seconds. One at a time. */
+let toastTimer: number | undefined;
+function toast(text: string) {
+  let box = document.getElementById("toast");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "toast";
+    box.setAttribute("role", "status");
+    document.body.append(box);
+  }
+  box.textContent = text;
+  box.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => { box!.hidden = true; }, 6000);
+}
+
 /** Room the floating search, shortcuts and panel take over the map, so fitted things land in the free part. */
 function visiblePadding() {
   const margin = 30;
@@ -98,7 +114,17 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
   const corner = isWide() ? "bottom-right" : "top-right";
   // Bottom corners stack upwards: credits at the very bottom, then zoom, then "my position" on top.
   const attribution = new AttributionControl({ compact: true, customAttribution: "Horaires : LETEC – Open Data (CC BY 4.0)" });
-  const geolocate = new GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true });
+  // No accuracy circle: a computer without GPS is only located to a few kilometres, and MapLibre would draw a
+  // circle as large as a town and zoom out to show all of it. A rough position is shown at street level instead,
+  // with a word on how rough it is.
+  const geolocate = new GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true,
+    showAccuracyCircle: false, fitBoundsOptions: { maxZoom: 16 } });
+  geolocate.on("geolocate", e => {
+    const accuracy = e.coords.accuracy;
+    if (accuracy <= 300) return;
+    map.easeTo({ center: [e.coords.longitude, e.coords.latitude], zoom: accuracy > 3000 ? 13 : 14.5, duration: 600 });
+    toast(`Position approximative, à ${accuracy >= 1000 ? `${Math.round(accuracy / 1000)} km` : `${Math.round(accuracy / 100) * 100} m`} près : cet appareil n’a pas de GPS.`);
+  });
   if (isWide()) {
     map.addControl(attribution, corner);
     map.addControl(new NavigationControl({ showCompass: false }), corner);
