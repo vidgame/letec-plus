@@ -580,24 +580,43 @@ function alphaView() {
     </div>`;
 }
 
-let installPrompt: (Event & { prompt(): Promise<void> }) | undefined;
-window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installPrompt = e as typeof installPrompt; });
+// The site is not offered for installation (the Android app is): keep the browser's own install banner away.
+window.addEventListener("beforeinstallprompt", e => e.preventDefault());
+
+/** Android app download page: the latest release, whatever its version. */
+const APP_URL = "https://github.com/vidgame/letec-plus/releases/latest";
+const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0).replace(".", ",")} Mo`;
 
 async function optionsView() {
   selectedTrip = undefined;
   const [m, v] = await Promise.all([meta(), version()]);
   view.innerHTML = `${head("Réglages")}
     <div class="pad">
+      <div class="app-card">
+        <span class="app-icon" aria-hidden="true">L+</span>
+        <div class="grow"><b>Installez l’application LETEC+</b>
+          <p>L’application Android est plus stable et plus complète que ce site : alertes avant le départ, suivi de votre trajet même écran éteint, et horaires mis à jour tout seuls et toujours disponibles hors ligne.</p>
+          <a class="go-here" href="${APP_URL}" target="_blank" rel="noopener noreferrer">${icon("download")} Télécharger pour Android</a>
+        </div>
+      </div>
       <h3>Hors ligne</h3>
       <p class="small">Les arrêts et lignes consultés restent disponibles sans réseau. Téléchargez tout le réseau (environ 3 Mo) pour planifier n’importe quel trajet hors ligne.</p>
       <button id="dl" class="wide">${icon("download")} Télécharger tous les horaires</button>
       <progress id="pg" max="1" value="0" hidden></progress>
-      ${installPrompt ? `<button id="install" class="wide primary">Installer l’application</button>` : ""}
+      <p class="note">Les horaires téléchargés sont enregistrés dans ce navigateur, sur cet appareil uniquement (le cache du site) : rien n’est envoyé ailleurs. Effacer les données de navigation de ce site les supprime ; ils sont remplacés d’eux-mêmes à chaque nouvel horaire TEC.<span id="usage"></span></p>
       <h3>À propos</h3>
       <p class="small">LETEC+ web, version alpha. Horaires du ${esc(m.published)} (jeu ${esc(v.v)}), ${m.routes.length} lignes.<br>
       Source : LETEC – Open Data, CC BY 4.0. Carte © OpenStreetMap, OpenFreeMap.<br>
       Projet indépendant, non affilié au TEC.</p>
     </div>`;
+  const usage = async () => {
+    try {
+      const estimate = await navigator.storage?.estimate();
+      const box = document.getElementById("usage");
+      if (box && estimate?.usage) box.textContent = ` Espace utilisé par le site : ${megabytes(estimate.usage)}.`;
+    } catch { /* not available */ }
+  };
+  usage();
   $("#dl").addEventListener("click", async () => {
     const pg = $<HTMLProgressElement>("#pg");
     pg.hidden = false;
@@ -605,12 +624,12 @@ async function optionsView() {
     try {
       await downloadAll((done, total) => { pg.value = done / total; });
       $("#dl").textContent = "Horaires disponibles hors ligne ✓";
+      usage();
     } catch {
       $("#dl").textContent = "Échec, réessayer";
       $<HTMLButtonElement>("#dl").disabled = false;
     }
   });
-  document.getElementById("install")?.addEventListener("click", () => installPrompt?.prompt());
 }
 
 /** Main pattern of each direction of a line: the one with the most trips for each (direction, headsign). */
@@ -718,6 +737,7 @@ function layout(kind: string) {
   setSheet(isHome ? "peek" : kind === "n" ? "half" : document.body.dataset.sheet === "full" ? "full" : "half");
   document.querySelectorAll<HTMLAnchorElement>("#chips a").forEach(a => a.classList.toggle("active", a.getAttribute("href") === `#${kind}`));
   $("#settings").classList.toggle("active", kind === "o");
+  document.body.classList.toggle("panel-right", kind === "o");
   $("#q-clear").hidden = !$<HTMLInputElement>("#q").value && (isHome || !wide());
 }
 

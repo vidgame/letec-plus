@@ -122,6 +122,12 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0 0; }
 .alert p { font-size: 15px; line-height: 1.5; }
 .alert a { color: var(--primary); font-weight: 600; }
 progress { width: 100%; accent-color: var(--primary); }
+/* Settings: the Android app, offered instead of installing the site. */
+.app-card { display: flex; gap: 14px; align-items: flex-start; margin: 14px 0 4px; padding: 14px 16px; border-radius: 18px; background: var(--primary-soft); }
+.app-card .grow p { margin: 2px 0 10px; font-size: 14px; line-height: 1.45; }
+.app-card .app-icon { width: 44px; height: 44px; flex: none; border-radius: 12px; background: var(--primary); color: var(--on-primary); display: grid; place-items: center; font-weight: 900; font-size: 18px; letter-spacing: -1px; }
+.app-card .go-here { display: inline-flex; min-height: 40px; border-radius: 20px; }
+.note { font-size: 13px; color: var(--muted); line-height: 1.45; }
 
 /* ---------- line timetable: departures as a row of chips, as on the phone ---------- */
 .day { min-width: 92px; text-align: center; font-size: 16px; }
@@ -224,6 +230,10 @@ body.home #panel, body.home #panel-toggle { display: none; }
   #panel { top: 0; bottom: 0; left: 0; width: var(--panel-width); padding-top: 76px; box-shadow: 0 0 20px rgb(0 0 0 / .2); transition: transform .2s; }
   #view { border-top: 1px solid var(--line); }
   body.panel-hidden #panel { transform: translateX(-100%); }
+  /* Settings open on the right, under the gear that opens them. */
+  body.panel-right #panel { left: auto; right: 0; padding-top: 72px; box-shadow: 0 0 20px rgb(0 0 0 / .2); }
+  body.panel-right #panel-toggle { display: none; }
+  body.panel-right #chips { right: calc(var(--panel-width) + 8px); }
   #panel-toggle { position: fixed; z-index: 3; top: 50%; left: var(--panel-width); width: 23px; height: 48px; margin-top: -24px; padding: 0;
     border: 0; border-left: 1px solid var(--line); border-radius: 0 8px 8px 0; background: var(--bg); color: var(--muted);
     box-shadow: 2px 1px 4px rgb(0 0 0 / .18); display: grid; place-items: center; transition: left .2s; }

@@ -70,7 +70,13 @@ function visiblePadding() {
   const top = (document.getElementById("chips")?.getBoundingClientRect().bottom ?? 0) + margin;
   const panelBox = document.getElementById("panel");
   const panel = panelBox && getComputedStyle(panelBox).display !== "none" ? panelBox.getBoundingClientRect() : null;
-  if (isWide()) return { top, bottom: margin, right: margin + 50, left: Math.max(0, panel?.right ?? 0) + margin };
+  if (isWide()) {
+    // The panel is on the left, except the settings, opened on the right under the gear.
+    const onRight = !!panel && panel.left > window.innerWidth / 2;
+    return onRight
+      ? { top, bottom: margin, left: margin, right: Math.max(0, window.innerWidth - panel.left) + margin + 50 }
+      : { top, bottom: margin, right: margin + 50, left: Math.max(0, panel?.right ?? 0) + margin };
+  }
   const bottom = panel ? Math.max(0, window.innerHeight - panel.top) : 0;
   return { top, bottom: bottom + margin, left: margin, right: margin };
 }
