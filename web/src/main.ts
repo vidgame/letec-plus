@@ -615,13 +615,14 @@ async function optionsView() {
         </div>
       </div>
       <h3>Installer ce site</h3>
-      <p class="small">Une icône sur l’écran d’accueil, et le site s’ouvre comme une app.</p>
+      <p class="small">Téléchargez le site sur votre appareil : une icône sur l’écran d’accueil, et il s’ouvre comme une app.</p>
       ${installed()
         ? `<p class="note">${icon("star")} Déjà installé sur cet appareil.</p>`
         : `<button id="install" class="wide">${icon("download")} Installer ce site</button>
            <p id="install-steps" class="note" hidden>${esc(installSteps())}</p>`}
       <details class="more"><summary>Plus d’infos</summary>
-        <p>C’est ce qu’on appelle une « application web » (PWA) : le même site, sans passer par un magasin d’applications. Il s’ouvre en plein écran, marche hors ligne, se met à jour tout seul et se désinstalle comme une app.</p></details>
+        <p>C’est ce qu’on appelle une « application web » (PWA) : le même site, sans passer par un magasin d’applications. Il s’ouvre en plein écran, marche hors ligne, se met à jour tout seul et se désinstalle comme une app.</p>
+        <p><b>Pourquoi c’est sûr :</b> rien n’est installé dans le système. Le site reste dans le navigateur, isolé du reste de l’appareil : il n’a pas accès à vos fichiers, contacts ou photos, et doit vous demander la permission pour votre position. Il ne vient que de cette adresse, en connexion chiffrée (https), et ses mises à jour aussi. Vos favoris et horaires téléchargés restent sur votre appareil, rien n’est envoyé ailleurs.</p></details>
       <h3>Hors ligne</h3>
       <p class="small">Les arrêts et lignes consultés restent disponibles sans réseau. Téléchargez tout le réseau (environ 3 Mo) pour planifier n’importe quel trajet hors ligne.</p>
       <button id="dl" class="wide">${icon("download")} Télécharger tous les horaires</button>
