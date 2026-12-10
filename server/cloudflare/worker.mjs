@@ -54,6 +54,14 @@ export class TecRelay {
     this.pending = new Map();
     this.feedRetry = new Map();
     this.generation = 0;
+    // Shown by /history/status: tells whether the object stays in memory between collections.
+    this.startedAt = Math.floor(Date.now() / 1000);
+    this.alarms = 0;
+    // A Durable Object with no pending timer is "hibernatable" and leaves memory after only 10 s without a request,
+    // which drops the trips in progress of the delay collection. A pending timer makes it non-hibernatable: it then
+    // stays until 70-140 s without any event, and the collection alarm wakes it every HEARTBEAT_SECONDS.
+    this.keepAlive = setInterval(() => {}, HEARTBEAT_SECONDS * 1000);
+    this.keepAlive.unref?.(); // Node (tests) only: lets the test process exit.
     this.sql = state.storage.sql;
     this.sql.exec(`CREATE TABLE IF NOT EXISTS usage_daily (
       date TEXT NOT NULL, feed TEXT NOT NULL, metric TEXT NOT NULL, total INTEGER NOT NULL,
@@ -154,6 +162,7 @@ export class TecRelay {
   async alarm() {
     if (!this.collecting()) return; // not re-armed: armCollector starts it again
     const started = Date.now();
+    this.alarms++;
     if (this.nextCollection && started < this.nextCollection) {
       await this.state.storage.setAlarm(Math.min(this.nextCollection, started + HEARTBEAT_SECONDS * 1000));
       return;
@@ -164,7 +173,8 @@ export class TecRelay {
       const cached = this.cache.get("/v1/tec/trip-update");
       const fresh = cached && cached !== this.lastCollected && Date.now() - cached.at < wait * 1000;
       const result = fresh ? cached : await this.load("/v1/tec/trip-update", false);
-      this.lastAttempt = { at: Math.floor(Date.now() / 1000), status: result.body ? 200 : result.status };
+      this.lastAttempt = { at: Math.floor(Date.now() / 1000), status: result.body ? 200 : result.status,
+        ms: Date.now() - started, cached: Boolean(fresh) };
       if (!result.body) {
         // Shared budget used up by the apps, or TEC unavailable: try again soon rather than in 5 min.
         this.record("/v1/tec/delay-history", "rate_limited");
@@ -195,7 +205,8 @@ export class TecRelay {
   historyStatus() {
     const { perDay, ...status } = this.delays.status();
     return Response.json({ collecting: this.collecting(), interval_seconds: this.settings.delay_collect_seconds,
-      keep_days: this.settings.delay_history_days, last_attempt: this.lastAttempt ?? null, ...status,
+      keep_days: this.settings.delay_history_days, instance_since: this.startedAt, alarms: this.alarms,
+      last_attempt: this.lastAttempt ?? null, ...status,
       per_day: perDay.slice(-14) },
     { headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
   }
