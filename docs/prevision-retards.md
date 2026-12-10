@@ -62,12 +62,12 @@ fait en Python, là où le GTFS est déjà chargé pour publier les horaires.
 - Une course absente des instantanés depuis 15 min est écrite (une seule écriture SQL par course). Le délai se
   mesure sur l'heure du dernier instantané, pas sur l'horloge : une panne du flux n'écrit pas les courses en cours.
 - Une course reprise par TEC après une annulation est enregistrée comme non annulée (le dernier état gagne).
-- Les courses en cours ne vivent qu'en mémoire. Un Durable Object sans minuterie en attente est « hibernable » et
-  sort de la mémoire **10 s** après la dernière requête ; sinon après 70 à 140 s sans événement. Le relais garde donc
-  une minuterie en attente (`keepAlive`) et l'alarme se réveille **toutes les 60 s**, mais ne lit le flux qu'une fois
-  par `delay_collect_seconds`. Sans les deux, l'instance redémarrait toutes les 20 à 60 s et rien n'était écrit.
-  `/history/status` donne `instance_since` (démarrage de l'instance) et `alarms` pour le vérifier.
-- Si le Durable Object est évincé quand même (déploiement, redémarrage), les courses en cours repartent de zéro et sont fusionnées avec la ligne déjà
+- Cloudflare sort un Durable Object de la mémoire 10 s après la dernière requête, et le redémarre de toute façon
+  toutes les 5 à 10 min (constaté en production le 10 décembre 2026). Les courses en cours sont donc **sauvegardées
+  après chaque instantané** : un seul bloc JSON gzippé (`delay_live`, ~200 Ko pour ~2 500 courses, ~60 ms), soit une
+  ligne écrite toutes les 5 min, relu au démarrage. `/history/status` donne `instance_since`, `restored` (courses
+  rechargées au démarrage) et `saved_bytes`.
+- Si une sauvegarde manque (erreur, bloc trop gros), les courses en cours repartent de zéro et sont fusionnées avec la ligne déjà
   écrite. On perd au pire quelques valeurs.
 
 ## Ce que fait le flux TEC (vérifié le 7 décembre 2026)
@@ -128,8 +128,7 @@ et plusieurs historiques (`--history` répété, par exemple les artefacts des s
   `delay_trips`. L'export lit chaque course une fois par semaine.
 - **Stockage** : 1,4 Ko par course en circulation. À mesurer sur une journée complète dans `/history/status`.
 - **CPU** : un décodage de `trip-update` (~0,8 Mo, ~2 ms) toutes les 5 min, plus le cache partagé.
-- **Durée** : l'alarme de 60 s garde l'objet en mémoire en permanence, soit ~11 000 Go·s par jour (128 Mo), sous les
-  13 000 Go·s par jour inclus dans l'offre gratuite. Les réveils sans lecture du flux ne coûtent presque rien en CPU.
+- **Sauvegarde** : un bloc d'environ 200 Ko écrit toutes les 5 min (une ligne), relu à chaque redémarrage de l'objet.
 - Vérifier les quotas du plan Cloudflare utilisé (lignes écrites par jour, stockage SQLite des Durable Objects).
 
 ## Calcul et validation

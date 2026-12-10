@@ -10,8 +10,9 @@
 //   appear two or three times in the same snapshot.
 //
 // Cost: one SQL row written per trip and per day, plus one counter update per new trip and the daily purge.
-// Trips in progress stay in memory: if the Durable Object is evicted, the next snapshots start them again and the
-// row is merged with what was already stored.
+// Trips in progress stay in memory and are saved (save/restore) after each snapshot, because Cloudflare restarts the
+// Durable Object every few minutes. If a save is lost, the next snapshots start the trips again and the row is merged
+// with what was already stored.
 
 import { StopRelationship, TripRelationship } from "./gtfs-rt.mjs";
 
@@ -75,6 +76,22 @@ export class DelayCollector {
       for (const stop of update.stops) mergeStop(trip.stops, stop, now);
     }
     return true;
+  }
+
+  /** Trips in progress as plain data, saved after each snapshot: Cloudflare restarts the object every few minutes. */
+  save() {
+    return { lastSnapshot: this.lastSnapshot,
+      trips: [...this.trips.values()].map(trip => ({ ...trip, stops: [...trip.stops.values()] })) };
+  }
+
+  /** Takes back what save() returned, in a new instance. Returns how many trips were restored. */
+  restore(saved) {
+    if (!saved || !Array.isArray(saved.trips)) return 0;
+    this.lastSnapshot = saved.lastSnapshot ?? null;
+    for (const trip of saved.trips) {
+      this.trips.set(`${trip.serviceDate}|${trip.tripId}`, { ...trip, stops: new Map(trip.stops.map(stop => [stop[0], stop])) });
+    }
+    return saved.trips.length;
   }
 
   /** Writes the trips that have left the feed. Returns how many rows were written. */
