@@ -20,11 +20,20 @@ export async function feed(endpoint: Endpoint): Promise<Feed | undefined> {
   if (now < entry.retryAt) return entry.feed;
   entry.pending ??= (async () => {
     try {
-      const response = await fetch(`${BASE}/v1/tec/${endpoint}`);
+      // The relay spaces its calls to TEC: when its copy is due for a refresh and it must wait a few seconds, it
+      // answers "busy, retry in N s" (429 or 503 with Retry-After). That is not an outage: wait and ask again,
+      // twice at most, before telling the user anything.
+      let response = await fetch(`${BASE}/v1/tec/${endpoint}`);
+      for (let attempt = 0; attempt < 2 && (response.status === 429 || response.status === 503); attempt++) {
+        const wait = Number(response.headers.get("Retry-After")) || 0;
+        if (wait < 1 || wait > 12) break;
+        await new Promise(resolve => setTimeout(resolve, wait * 1000 + 300));
+        response = await fetch(`${BASE}/v1/tec/${endpoint}`);
+      }
       if (!response.ok) {
         const retry = Number(response.headers.get("Retry-After")) || 30;
         entry.retryAt = Date.now() + retry * 1000;
-        entry.error = `Relais indisponible (${response.status})`;
+        entry.error = response.status === 429 ? "Temps réel très demandé : nouvel essai dans un instant" : `Relais indisponible (${response.status})`;
         return entry.feed;
       }
       entry.feed = decodeFeed(new Uint8Array(await response.arrayBuffer()));

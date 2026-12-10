@@ -22,7 +22,9 @@ self.addEventListener("activate", event => {
 async function networkFirst(request, cacheName, fallback) {
   const cache = await caches.open(cacheName);
   try {
-    const response = await fetch(request);
+    // "no-cache": ask the server whether the page changed instead of taking the browser's copy, which GitHub Pages
+    // lets it keep 10 minutes: a new version shows at the next visit, not up to 10 minutes later.
+    const response = await fetch(request, { cache: "no-cache" });
     if (response.ok) cache.put(fallback ?? request, response.clone());
     return response;
   } catch (error) {
