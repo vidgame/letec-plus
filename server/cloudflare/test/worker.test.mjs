@@ -7,13 +7,14 @@ import { feed, sqlStorage } from "./helpers.mjs";
 // crypto.subtle.timingSafeEqual only exists on Cloudflare.
 crypto.subtle.timingSafeEqual ??= (a, b) => a.length === b.length && a.every((byte, i) => byte === b[i]);
 
-function relay(stored = {}, env = {}) {
+// `storage` reuses the storage of an earlier relay: a new instance of the same Durable Object.
+function relay(stored = {}, env = {}, storage = { values: new Map(Object.entries(stored)), sql: sqlStorage() }) {
   let alarm = null;
-  const values = new Map(Object.entries(stored));
+  const values = storage.values;
   let ready;
   const state = {
     storage: {
-      sql: sqlStorage(),
+      sql: storage.sql,
       get: async keys => new Map(keys.map(key => [key, values.get(key)])),
       put: async (key, value) => typeof key === "string" ? values.set(key, value) : Object.entries(key).forEach(([k, v]) => values.set(k, v)),
       getAlarm: async () => alarm,
@@ -22,7 +23,7 @@ function relay(stored = {}, env = {}) {
     blockConcurrencyWhile: fn => (ready = fn()),
   };
   const object = new TecRelay(state, { BMC_API_KEY: "key", LETEC_HISTORY_TOKEN: "t".repeat(32), ...env });
-  return { object, ready: () => ready, alarm: () => alarm };
+  return { object, ready: () => ready, alarm: () => alarm, storage };
 }
 
 test("collection is on by default with a Belgian Mobility key, and stays off once switched off", async () => {
@@ -78,22 +79,33 @@ test("no collection without a Belgian Mobility key", async t => {
   assert.equal(alarm(), null);
 });
 
-test("the alarm wakes the object every minute but reads the feed only every delay_collect_seconds", async t => {
+test("trips in progress survive a restart of the Durable Object", async t => {
   const now = Math.floor(Date.now() / 1000);
-  const calls = t.mock.method(globalThis, "fetch", async () => new Response(feed(now, []), { status: 200 }));
-  const { object, ready, alarm } = relay({ settings: { collect_delays: true, cache_ttl_seconds: 0, min_interval_seconds: 0 } });
-  await ready();
-  await object.alarm();
-  assert.equal(calls.mock.callCount(), 1);
-  for (let i = 0; i < 3; i++) {
-    const before = Date.now();
-    await object.alarm(); // heartbeat: keeps the trips in memory, no upstream call
-    assert.ok(alarm() - before <= 61_000, "woken again within a minute");
-  }
-  assert.equal(calls.mock.callCount(), 1);
-  object.nextCollection = Date.now() - 1;
-  await object.alarm();
-  assert.equal(calls.mock.callCount(), 2);
+  const today = new Date().toISOString().slice(0, 10).replaceAll("-", ""); // not purged
+  const running = feed(now - 1200, [{ tripId: "T1", startDate: today, routeId: "R1", stops: [
+    { sequence: 1, stopId: "S1", arrival: { delay: 60, time: now - 1500 } },
+    { sequence: 2, stopId: "S2", arrival: { delay: 120, time: now - 1300 } },
+  ] }]);
+  let body = running;
+  t.mock.method(globalThis, "fetch", async () => new Response(body, { status: 200 }));
+  const first = relay({ settings: { collect_delays: true, min_interval_seconds: 0 } });
+  await first.ready();
+  await first.object.alarm();
+  assert.equal(first.object.delays.status().inMemory, 1);
+  assert.ok(first.storage.values.get("delay_live"), "saved after the snapshot");
+
+  // Cloudflare restarts the object: a new instance on the same storage, then T1 has left the feed for 20 min.
+  const second = relay({}, {}, first.storage);
+  await second.ready();
+  assert.equal(second.object.restored, 1);
+  body = feed(now, []);
+  await second.object.alarm();
+  const status = await (await second.object.fetch(new Request("https://relay/history/status"))).json();
+  assert.equal(status.trips, 1, "written once gone");
+  assert.equal(status.inMemory, 0);
+  const row = second.object.delays.page()[0];
+  assert.equal(row.trip_id, "T1");
+  assert.deepEqual(JSON.parse(row.stops).map(stop => stop[3]), [60, 120]);
 });
 
 test("a refused call is tried again within a minute", async t => {

@@ -7,8 +7,9 @@ const defaults = { enabled: true, min_interval_seconds: 5, cache_ttl_seconds: 30
   // Delay history (docs/prevision-retards.md). On by default, switched off in /admin; only runs with a Belgian Mobility key.
   collect_delays: true, delay_collect_seconds: 300, delay_history_days: 42 };
 const booleanSettings = new Set(["enabled", "collect_delays"]);
-// Wake-up period of the collection alarm: under the 70 s after which Cloudflare may evict an idle Durable Object.
-const HEARTBEAT_SECONDS = 60;
+// Trips in progress of the delay collection, gzipped, under one storage key (2 MB limit per value).
+const LIVE_KEY = "delay_live";
+const LIVE_MAX_BYTES = 1_900_000;
 const feeds = new Map([
   ["/v1/tec/vehicle-position", 2 * 1024 ** 2],
   ["/v1/tec/trip-update", 8 * 1024 ** 2],
@@ -54,21 +55,17 @@ export class TecRelay {
     this.pending = new Map();
     this.feedRetry = new Map();
     this.generation = 0;
-    // Shown by /history/status: tells whether the object stays in memory between collections.
+    // Shown by /history/status. Cloudflare restarts the object every few minutes, even under load: the trips in
+    // progress are therefore saved after each snapshot and restored here.
     this.startedAt = Math.floor(Date.now() / 1000);
     this.alarms = 0;
-    // A Durable Object with no pending timer is "hibernatable" and leaves memory after only 10 s without a request,
-    // which drops the trips in progress of the delay collection. A pending timer makes it non-hibernatable: it then
-    // stays until 70-140 s without any event, and the collection alarm wakes it every HEARTBEAT_SECONDS.
-    this.keepAlive = setInterval(() => {}, HEARTBEAT_SECONDS * 1000);
-    this.keepAlive.unref?.(); // Node (tests) only: lets the test process exit.
     this.sql = state.storage.sql;
     this.sql.exec(`CREATE TABLE IF NOT EXISTS usage_daily (
       date TEXT NOT NULL, feed TEXT NOT NULL, metric TEXT NOT NULL, total INTEGER NOT NULL,
       PRIMARY KEY (date, feed, metric)
     ) WITHOUT ROWID`);
     state.blockConcurrencyWhile(async () => {
-      const values = await state.storage.get(["settings", "budget", "key"]);
+      const values = await state.storage.get(["settings", "budget", "key", LIVE_KEY]);
       const secret = env.BMC_API_KEY || "";
       const { api_key: legacyKey, ...stored } = values.get("settings") || {};
       // A key typed in /admin is kept with the secret it replaced. Once the BMC_API_KEY secret changes, the
@@ -83,6 +80,14 @@ export class TecRelay {
       this.settings = { ...defaults, ...stored, api_key: this.key ? this.key.value : secret };
       this.budget = values.get("budget") || { calls: [], publicCalls: [], last: 0, publicRetry: 0, subscribedRetry: 0 };
       this.delays = new DelayCollector(this.sql);
+      this.restored = 0;
+      if (values.get(LIVE_KEY)) {
+        try {
+          this.restored = this.delays.restore(await gunzipJson(values.get(LIVE_KEY)));
+        } catch (error) {
+          console.error("Courses en cours illisibles", error);
+        }
+      }
       await this.armCollector();
     });
   }
@@ -155,18 +160,13 @@ export class TecRelay {
   // Every delay_collect_seconds while collecting: reads trip-update (through the shared cache and budget) and keeps
   // the delays. Needs a Belgian Mobility key: the public access allows about 80 calls a day.
   //
-  // The trips in progress only live in memory, and Cloudflare evicts a Durable Object after 70–140 s without any
-  // event: with nothing but a 5 min alarm, every collection started from an empty instance and no trip was ever
-  // seen leaving the feed, so nothing was written. The alarm therefore fires every HEARTBEAT_SECONDS to keep the
-  // object in memory, and only reads the feed once delay_collect_seconds have passed.
+  // A trip is written once it has been missing from the snapshots for 15 min, so the trips in progress must outlive
+  // the instance: Cloudflare drops an idle Durable Object from memory after 10 s, and restarts it every few minutes
+  // even when busy. They are saved after each snapshot (saveDelays) and restored by the constructor.
   async alarm() {
     if (!this.collecting()) return; // not re-armed: armCollector starts it again
     const started = Date.now();
     this.alarms++;
-    if (this.nextCollection && started < this.nextCollection) {
-      await this.state.storage.setAlarm(Math.min(this.nextCollection, started + HEARTBEAT_SECONDS * 1000));
-      return;
-    }
     let wait = this.settings.delay_collect_seconds;
     try {
       // A snapshot the apps fetched since the last collection is used as is: no upstream call.
@@ -181,9 +181,12 @@ export class TecRelay {
         wait = Math.min(wait, Math.max(15, Math.min(60, result.retry || 30)));
       } else if (result !== this.lastCollected) {
         this.lastCollected = result;
-        if (this.delays.ingest(decodeTripUpdates(result.body))) this.record("/v1/tec/delay-history", "snapshots");
+        if (this.delays.ingest(decodeTripUpdates(result.body))) {
+          this.record("/v1/tec/delay-history", "snapshots");
+          if (this.delays.flush()) this.record("/v1/tec/delay-history", "writes");
+          await this.saveDelays();
+        }
       }
-      if (this.delays.flush()) this.record("/v1/tec/delay-history", "writes");
       const now = Math.floor(Date.now() / 1000);
       const today = dateKey(now * 1000);
       if (this.delayPurgeDate !== today) {
@@ -196,9 +199,19 @@ export class TecRelay {
       this.lastAttempt = { at: Math.floor(Date.now() / 1000), error: true };
       console.error("Collecte des retards", error);
     } finally {
-      this.nextCollection = Date.now() + wait * 1000;
-      await this.state.storage.setAlarm(Date.now() + Math.min(wait, HEARTBEAT_SECONDS) * 1000);
+      await this.state.storage.setAlarm(Date.now() + wait * 1000);
     }
+  }
+
+  // One storage row per snapshot (gzipped JSON, ~0.2 MB), instead of one row per trip in progress.
+  async saveDelays() {
+    const bytes = await gzipJson(this.delays.save());
+    this.savedBytes = bytes.byteLength;
+    if (bytes.byteLength > LIVE_MAX_BYTES) {
+      console.warn("Courses en cours trop volumineuses pour être sauvegardées", bytes.byteLength);
+      return;
+    }
+    await this.state.storage.put(LIVE_KEY, bytes);
   }
 
   // GET /history/status — public counters only (no trip data), to check the collection from anywhere.
@@ -206,6 +219,7 @@ export class TecRelay {
     const { perDay, ...status } = this.delays.status();
     return Response.json({ collecting: this.collecting(), interval_seconds: this.settings.delay_collect_seconds,
       keep_days: this.settings.delay_history_days, instance_since: this.startedAt, alarms: this.alarms,
+      restored: this.restored, saved_bytes: this.savedBytes ?? null,
       last_attempt: this.lastAttempt ?? null, ...status,
       per_day: perDay.slice(-14) },
     { headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
@@ -392,6 +406,15 @@ export class TecRelay {
     });
     return Response.json({ ok: true }, { headers });
   }
+}
+
+async function gzipJson(value) {
+  const stream = new Blob([JSON.stringify(value)]).stream().pipeThrough(new CompressionStream("gzip"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+async function gunzipJson(bytes) {
+  return JSON.parse(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text());
 }
 
 async function readFeed(message, limit) {
