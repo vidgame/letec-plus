@@ -618,9 +618,8 @@ async function optionsView() {
       <p class="small">Une icône sur l’écran d’accueil, et le site s’ouvre comme une app.</p>
       ${installed()
         ? `<p class="note">${icon("star")} Déjà installé sur cet appareil.</p>`
-        : installPrompt
-          ? `<button id="install" class="wide">${icon("download")} Installer ce site</button>`
-          : `<details class="more"><summary>Comment faire ?</summary><p>${esc(installSteps())}</p></details>`}
+        : `<button id="install" class="wide">${icon("download")} Installer ce site</button>
+           <p id="install-steps" class="note" hidden>${esc(installSteps())}</p>`}
       <details class="more"><summary>Plus d’infos</summary>
         <p>C’est ce qu’on appelle une « application web » (PWA) : le même site, sans passer par un magasin d’applications. Il s’ouvre en plein écran, marche hors ligne, se met à jour tout seul et se désinstalle comme une app.</p></details>
       <h3>Hors ligne</h3>
@@ -641,8 +640,9 @@ async function optionsView() {
     } catch { /* not available */ }
   };
   usage();
+  // The browser's own installer when it offers one; otherwise (iPhone, Firefox…) the steps to follow.
   document.getElementById("install")?.addEventListener("click", async () => {
-    if (!installPrompt) return;
+    if (!installPrompt) { $("#install-steps").hidden = false; return; }
     await installPrompt.prompt();
     const { outcome } = await installPrompt.userChoice;
     if (outcome === "accepted") installPrompt = undefined;
