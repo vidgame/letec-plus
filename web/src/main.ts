@@ -580,8 +580,23 @@ function alphaView() {
     </div>`;
 }
 
-// The site is not offered for installation (the Android app is): keep the browser's own install banner away.
-window.addEventListener("beforeinstallprompt", e => e.preventDefault());
+// Installing the site (PWA) is offered in the settings only, after the Android app: the browser's own banner is
+// kept away and its prompt saved for the "Installer ce site" button.
+let installPrompt: (Event & { prompt(): Promise<void>; userChoice: Promise<{ outcome: string }> }) | undefined;
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installPrompt = e as typeof installPrompt; });
+window.addEventListener("appinstalled", () => { installPrompt = undefined; if (location.hash === "#o") optionsView(); });
+const installed = () => matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
+
+/** How to install the site when the browser gives no button for it (iPhone, Firefox…), in plain words. */
+function installSteps() {
+  const ua = navigator.userAgent;
+  if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) {
+    return "Sur iPhone ou iPad, dans Safari : touchez le bouton Partager (le carré avec une flèche vers le haut), puis « Sur l’écran d’accueil ».";
+  }
+  if (/Android/.test(ua)) return "Sur Android : ouvrez le menu du navigateur (les trois points ⋮), puis « Installer l’application » ou « Ajouter à l’écran d’accueil ».";
+  if (/Firefox/.test(ua)) return "Firefox sur ordinateur ne sait pas installer les sites : ouvrez cette page dans Chrome ou Edge pour le faire.";
+  return "Sur ordinateur, dans Chrome ou Edge : cliquez sur l’icône d’installation à droite de la barre d’adresse, ou dans le menu ⋮, « Installer LETEC+ ».";
+}
 
 /** Android app download page: the latest release, whatever its version. */
 const APP_URL = "https://github.com/vidgame/letec-plus/releases/latest";
@@ -599,6 +614,13 @@ async function optionsView() {
           <a class="go-here" href="${APP_URL}" target="_blank" rel="noopener noreferrer">${icon("download")} Télécharger pour Android</a>
         </div>
       </div>
+      <h3>Installer ce site comme une application</h3>
+      <p class="small">Sans passer par un magasin d’applications, vous pouvez aussi « installer » ce site (on parle d’« application web » ou de « PWA »). Il garde alors son icône sur l’écran d’accueil ou le bureau, s’ouvre en plein écran sans barre d’adresse, et marche aussi hors ligne. C’est le même site, il se met à jour tout seul, et il se retire comme n’importe quelle application.</p>
+      ${installed()
+        ? `<p class="note">${icon("star")} Ce site est déjà installé sur cet appareil.</p>`
+        : installPrompt
+          ? `<button id="install" class="wide">${icon("download")} Installer ce site</button>`
+          : `<p class="note">${esc(installSteps())}</p>`}
       <h3>Hors ligne</h3>
       <p class="small">Les arrêts et lignes consultés restent disponibles sans réseau. Téléchargez tout le réseau (environ 3 Mo) pour planifier n’importe quel trajet hors ligne.</p>
       <button id="dl" class="wide">${icon("download")} Télécharger tous les horaires</button>
@@ -617,6 +639,13 @@ async function optionsView() {
     } catch { /* not available */ }
   };
   usage();
+  document.getElementById("install")?.addEventListener("click", async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    const { outcome } = await installPrompt.userChoice;
+    if (outcome === "accepted") installPrompt = undefined;
+    optionsView();
+  });
   $("#dl").addEventListener("click", async () => {
     const pg = $<HTMLProgressElement>("#pg");
     pg.hidden = false;
@@ -737,6 +766,7 @@ function layout(kind: string) {
   setSheet(isHome ? "peek" : kind === "n" ? "half" : document.body.dataset.sheet === "full" ? "full" : "half");
   document.querySelectorAll<HTMLAnchorElement>("#chips a").forEach(a => a.classList.toggle("active", a.getAttribute("href") === `#${kind}`));
   $("#settings").classList.toggle("active", kind === "o");
+  $("#settings").title = $("#settings").ariaLabel = kind === "o" ? "Fermer les réglages" : "Réglages";
   document.body.classList.toggle("panel-right", kind === "o");
   $("#q-clear").hidden = !$<HTMLInputElement>("#q").value && (isHome || !wide());
 }
@@ -929,6 +959,12 @@ async function start() {
   layout(location.hash.slice(1).split("/")[0]);
   setupSearch();
   setupPanel();
+  // The gear opens the settings, and closes them when they are open (back to where the user was).
+  $("#settings").addEventListener("click", e => {
+    if (location.hash !== "#o") return;
+    e.preventDefault();
+    if (history.length > 1) history.back(); else location.hash = "#";
+  });
   const { createMap } = await import("./map.ts");
   appMap = createMap($("#map"), {
     stop: async stop => { const s = await stops(); location.hash = `#p/${s.place[stop]}`; },

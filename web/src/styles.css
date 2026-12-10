@@ -128,6 +128,7 @@ progress { width: 100%; accent-color: var(--primary); }
 .app-card .app-icon { width: 44px; height: 44px; flex: none; border-radius: 12px; background: var(--primary); color: var(--on-primary); display: grid; place-items: center; font-weight: 900; font-size: 18px; letter-spacing: -1px; }
 .app-card .go-here { display: inline-flex; min-height: 40px; border-radius: 20px; }
 .note { font-size: 13px; color: var(--muted); line-height: 1.45; }
+.note .i { width: 16px; height: 16px; vertical-align: -3px; color: var(--primary); }
 
 /* ---------- line timetable: departures as a row of chips, as on the phone ---------- */
 .day { min-width: 92px; text-align: center; font-size: 16px; }
