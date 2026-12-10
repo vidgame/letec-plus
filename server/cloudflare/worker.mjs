@@ -16,14 +16,26 @@ const minute = 60_000;
 const day = 24 * 60 * minute;
 const historyDays = 30;
 const dateKey = time => new Date(time).toISOString().slice(0, 10);
-const unavailable = (status, seconds) => new Response("Flux TEC indisponible\n", {
-  status, headers: { "Retry-After": String(seconds), "Cache-Control": "no-store" },
+// The feeds are public and read-only: any site (the LETEC+ website included) may read them. /admin never gets these.
+const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "ETag, Retry-After, X-Letec-Source" };
+// Web browsers always send Origin to the relay; the Android app never does. Everything added for the website (CORS,
+// gzip) is keyed on it, so the app gets byte for byte the responses it got before the website existed.
+const isBrowser = request => request.headers.has("Origin");
+const corsFor = request => isBrowser(request) ? cors : {};
+const unavailable = (request, status, seconds) => new Response("Flux TEC indisponible\n", {
+  status, headers: { ...corsFor(request), "Retry-After": String(seconds), "Cache-Control": "no-store" },
 });
 
 export default {
   fetch(request, env) {
     const path = new URL(request.url).pathname;
     if (path === "/healthz" && request.method === "GET") return new Response("ok\n");
+    if (feeds.has(path) && request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: {
+        ...cors, "Access-Control-Allow-Methods": "GET", "Access-Control-Allow-Headers": "If-None-Match",
+        "Access-Control-Max-Age": "86400",
+      } });
+    }
     if ((feeds.has(path) && request.method === "GET") || path === "/admin" || path === "/admin/settings" ||
         ((path === "/history/trips" || path === "/history/status") && request.method === "GET")) {
       return env.RELAY.get(env.RELAY.idFromName("tec")).fetch(request);
@@ -70,19 +82,28 @@ export class TecRelay {
     if (path.startsWith("/admin")) return this.admin(request, path);
     if (path === "/history/trips") return this.history(request);
     if (path === "/history/status") return this.historyStatus();
-    if (!this.settings.enabled) return unavailable(503, 60);
+    if (!this.settings.enabled) return unavailable(request, 503, 60);
     const result = await this.load(path, true);
     if (!result.body) {
       if (result.status === 429) this.record(path, "rate_limited");
-      return unavailable(result.status, result.retry);
+      return unavailable(request, result.status, result.retry);
     }
     const validators = (request.headers.get("If-None-Match") || "").split(",");
-    const unchanged = validators.some(tag => ["*", result.etag].includes(tag.trim().replace(/^W\//, "")));
-    return new Response(unchanged ? null : result.body, {
+    // The gzip copy has its own ETag (a different representation); either one validates the cached body.
+    const unchanged = validators.some(tag => ["*", result.etag, gzipEtag(result.etag)].includes(tag.trim().replace(/^W\//, "")));
+    // Only web browsers get gzip: they always send Origin to the relay, the Android app never does. For a request
+    // without Origin the response is exactly what it was before gzip existed (same bytes, same headers), and the
+    // compressed copy is made on the first browser request, so no app request ever waits for it.
+    const browser = isBrowser(request);
+    const gzip = browser && !unchanged && acceptsGzip(request.headers.get("Accept-Encoding")) ? await gzipOf(result) : null;
+    return new Response(unchanged ? null : gzip || result.body, {
       status: unchanged ? 304 : 200,
+      ...(gzip ? { encodeBody: "manual" } : {}),
       headers: {
-        "Content-Type": "application/protobuf", "Cache-Control": "no-cache",
-        "X-Letec-Source": result.source, ETag: result.etag,
+        ...corsFor(request), "Content-Type": "application/protobuf", "Cache-Control": "no-cache",
+        "X-Letec-Source": result.source, ETag: gzip ? gzipEtag(result.etag) : result.etag,
+        ...(browser ? { Vary: "Origin, Accept-Encoding", "X-Content-Type-Options": "nosniff" } : {}),
+        ...(gzip ? { "Content-Encoding": "gzip" } : {}),
       },
     });
   }
@@ -366,6 +387,24 @@ async function readFeed(message, limit) {
   } finally {
     await reader.cancel();
   }
+}
+
+/** The feed gzipped, made once per refresh and kept with it; null when it would not be smaller. */
+function gzipOf(result) {
+  result.gzip ??= new Response(new Blob([result.body]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer()
+    .then(packed => packed.byteLength < result.body.byteLength ? packed : null, () => null);
+  return result.gzip;
+}
+
+/** ETag of the gzip copy: the feed's own ETag with a "-gz" suffix inside the quotes. */
+const gzipEtag = etag => etag?.replace(/"$/, '-gz"');
+
+/** True when the client lists gzip in Accept-Encoding without refusing it (q=0). */
+function acceptsGzip(header) {
+  return (header || "").split(",").some(part => {
+    const [coding, ...params] = part.trim().toLowerCase().split(";").map(x => x.trim());
+    return (coding === "gzip" || coding === "*") && !params.some(p => /^q=0(\.0*)?$/.test(p));
+  });
 }
 
 function retrySeconds(value) {

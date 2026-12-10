@@ -129,3 +129,26 @@ test("public status, and history for a GitHub Actions token from the main branch
   for (const kid of ["k2", "k3", "k4"]) assert.equal((await get(await sign(claims, kid))).status, 401);
   assert.equal(keyFetch.mock.callCount(), fetches);
 });
+
+test("browsers get CORS (and gzip when it helps), the app gets the same response as before", async t => {
+  const now = Math.floor(Date.now() / 1000);
+  const trips = Array.from({ length: 40 }, (_, i) => ({ tripId: `T${i}`, startDate: "20251206", routeId: "R1", stops: [
+    { sequence: 1, stopId: "S1", arrival: { delay: 45, time: now } },
+  ] }));
+  t.mock.method(globalThis, "fetch", async () => new Response(feed(now, trips), { status: 200 }));
+  const { object, ready } = relay({ settings: { collect_delays: false } });
+  await ready();
+  const url = "https://relay/v1/tec/trip-update";
+  const app = await object.fetch(new Request(url));
+  assert.equal(app.status, 200);
+  assert.equal(app.headers.get("Access-Control-Allow-Origin"), null);
+  assert.equal(app.headers.get("Content-Encoding"), null);
+  const browser = await object.fetch(new Request(url, { headers: { Origin: "https://vidgame.github.io", "Accept-Encoding": "gzip" } }));
+  assert.equal(browser.status, 200);
+  assert.equal(browser.headers.get("Access-Control-Allow-Origin"), "*");
+  assert.equal(browser.headers.get("Content-Encoding"), "gzip");
+  const { default: worker } = await import("../worker.mjs");
+  const preflight = await worker.fetch(new Request(url, { method: "OPTIONS" }), {});
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("Access-Control-Allow-Origin"), "*");
+});
