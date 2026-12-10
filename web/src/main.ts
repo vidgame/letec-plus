@@ -99,6 +99,8 @@ function placeOfStopId(s: Stops, stopId: string) {
 // ---------- map ----------
 let appMap: AppMap;
 let selectedTrip: string | undefined;
+/** GTFS route_id of the line being looked at (line, timetable or trip page): only its vehicles are drawn. */
+let selectedRoute: string | undefined;
 let pollTimer: number | undefined;
 const poll = (fn: () => void, every = 30_000) => {
   clearInterval(pollTimer);
@@ -119,29 +121,32 @@ async function refreshVehicles() {
         icon: kind + (selected ? "-sel" : estimated ? "-est" : ""), selected, faded: !!selectedTrip && !selected },
     };
   };
-  const features = list.map(v => feature(v.id, v.trip.tripId, byId.get(v.trip.routeId), v.lon, v.lat, false));
+  const shown = selectedRoute ? list.filter(v => v.trip.routeId === selectedRoute) : list;
+  const features = shown.map(v => feature(v.id, v.trip.tripId, byId.get(v.trip.routeId), v.lon, v.lat, false));
   // The metro sends no GPS: its trains are placed from the timetable, unless one of them does report a position.
   const live = new Set(list.map(v => v.trip.tripId));
   const now = brusselsNow();
-  const metros = m.routes.filter(r => r.type === 1).map(r => r.index);
+  const metros = m.routes.filter(r => r.type === 1 && (!selectedRoute || r.id === selectedRoute)).map(r => r.index);
   for (const e of await scheduledPositions(metros, now.date, now.seconds)) {
     const tripId = fullTripId(m, e.trip);
     if (live.has(tripId)) continue;
     // Its id is the trip page: a tap opens it, as for a live vehicle.
     features.push(feature(`#t/${e.route}/${e.pattern.index}/${encodeURIComponent(e.trip.id)}/${e.date}/${e.position}`, tripId, m.routes[e.route], e.lon, e.lat, true));
   }
-  appMap.vehicles(features);
+  appMap.vehicles(features, !!selectedRoute);
   // The count rides on the "Véhicules" chip; a relay problem shows there as a warning sign, explained on hover.
   const problem = status("vehicle-position");
-  $("#live").textContent = list.length ? String(list.length) : problem ? "!" : "";
+  $("#live").textContent = list.length ? String(shown.length) : problem ? "!" : "";
   $("#vehicles-chip").classList.toggle("warn", !!problem && !list.length);
-  $("#vehicles-chip").title = problem ?? `${list.length} véhicules en direct`;
+  $("#vehicles-chip").title = problem ?? `${shown.length} véhicules en direct${selectedRoute ? " sur cette ligne" : ""}`;
 }
 
 // ---------- views ----------
 async function home() {
   selectedTrip = undefined;
   appMap.route([]);
+  // The bare map: its panel is hidden, nothing to list (nearby stops are one tap away on "À proximité").
+  if (document.body.classList.contains("home")) { view.innerHTML = ""; return; }
   const [m, s] = await Promise.all([meta(), stops()]);
   const favs = favourites().map(f => placeOfStopId(s, f.stopId)).filter(place => place >= 0);
   view.innerHTML = `
@@ -286,6 +291,7 @@ async function tripView(routeIndex: number, patternIndex: number, tripId: string
   const trip = pattern?.trips.find(t => t.id === tripId);
   if (!pattern || !trip) return home();
   const r = m.routes[routeIndex];
+  selectedRoute = r?.id;
   selectedTrip = fullTripId(m, trip);
   const ids = [...pattern.stops].map(i => fullStopId(m, s, i));
   view.innerHTML = `
@@ -339,94 +345,161 @@ async function vehicleView(id: string) {
   }
 }
 
-// Journey planner state survives navigation to trip details and back.
+// Journey planner state survives navigation to trip details and back. "when" is empty for "leave now".
 const journeyState: { from?: Place; to?: Place; results?: Journey[]; when?: string; note?: string } = {};
+const nowValue = () => { const n = brusselsNow(); return `${n.date}T${clock(n.minutes)}`; };
 
+/** The position without asking: only when the browser already allows it (no prompt, no error message). */
+async function quietPosition(): Promise<{ lat: number; lon: number } | undefined> {
+  try {
+    if ((await navigator.permissions?.query({ name: "geolocation" }))?.state !== "granted") return undefined;
+    return await new Promise(resolve => navigator.geolocation.getCurrentPosition(
+      p => resolve({ lat: p.coords.latitude, lon: p.coords.longitude }), () => resolve(undefined),
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }));
+  } catch { return undefined; }
+}
+
+/** Itinerary, as in Google Maps: start and destination stacked with a swap button, suggestions under the field
+ * being typed in ("Votre position" first), "Partir maintenant" or a chosen time, and results as soon as both ends
+ * are known: no "Rechercher" button. */
 async function journeyView(fromPlace?: number, toPlace?: number) {
   selectedTrip = undefined;
+  appMap.route([]);
   const s = await stops();
   if (fromPlace !== undefined && !Number.isNaN(fromPlace)) journeyState.from = await placeFromPlace(fromPlace);
   if (toPlace !== undefined && !Number.isNaN(toPlace)) journeyState.to = await placeFromPlace(toPlace);
-  const now = brusselsNow();
-  journeyState.when ??= `${now.date}T${clock(now.minutes)}`;
   view.innerHTML = `
     ${head("Itinéraire")}
-    <div class="pad form">
-      <label>Départ<div class="field"><input id="from" placeholder="Arrêt de départ" autocomplete="off" value="${esc(journeyState.from?.label ?? "")}"><button id="here" class="square" title="Ma position" aria-label="Ma position">${icon("locate")}</button></div></label>
-      <div id="from-list" class="card"></div>
-      <label>Arrivée<div class="field"><input id="to" placeholder="Arrêt d’arrivée" autocomplete="off" value="${esc(journeyState.to?.label ?? "")}"><button id="swap" class="square" title="Inverser" aria-label="Inverser départ et arrivée">${icon("swap")}</button></div></label>
-      <div id="to-list" class="card"></div>
-      <label for="when">Partir après</label>
-      <div class="field"><input id="when" type="datetime-local" value="${esc(journeyState.when)}"><button id="now" class="square" title="Maintenant" aria-label="Partir maintenant">${icon("clock")}</button></div>
-      <button id="go" class="wide primary">Rechercher</button>
-      <p class="muted small">Alpha : trajets directs ou avec une correspondance, horaires théoriques.</p>
+    <div class="pad">
+      <div class="route-form">
+        <div class="rf-icons" aria-hidden="true"><span class="rf-start"></span><span class="rf-dots"></span><span class="rf-end">${icon("pin")}</span></div>
+        <div class="rf-fields">
+          <input id="from" type="search" placeholder="Choisir le point de départ" aria-label="Départ" autocomplete="off" enterkeyhint="next" value="${esc(journeyState.from?.label ?? "")}">
+          <input id="to" type="search" placeholder="Choisir la destination" aria-label="Arrivée" autocomplete="off" enterkeyhint="search" value="${esc(journeyState.to?.label ?? "")}">
+        </div>
+        <button id="swap" class="icon-btn" title="Inverser départ et arrivée" aria-label="Inverser départ et arrivée">${icon("swap")}</button>
+      </div>
+      <div class="rf-when">
+        <select id="when-mode" aria-label="Heure de départ">
+          <option value="now">Partir maintenant</option>
+          <option value="at"${journeyState.when ? " selected" : ""}>Partir à…</option>
+        </select>
+        <input id="when" type="datetime-local" aria-label="Date et heure de départ" value="${esc(journeyState.when || nowValue())}"${journeyState.when ? "" : " hidden"}>
+      </div>
+      <div id="suggest" class="card" role="listbox" aria-label="Suggestions" hidden></div>
     </div>
-    <div class="pad"><p id="journeys-note" class="muted small" hidden></p><div id="journeys" class="card"></div></div>`;
-  const picker = (input: HTMLInputElement, list: HTMLElement, key: "from" | "to") => {
-    input.addEventListener("input", () => {
-      journeyState[key] = undefined;
-      list.innerHTML = searchPlaces(s, input.value, 6).map(p => `<button class="row" data-p="${p}"><span class="pin">${icon("pin")}</span><span class="grow">${esc(s.placeName[p])}</span></button>`).join("");
-    });
-    list.addEventListener("click", async e => {
-      const p = (e.target as HTMLElement).closest<HTMLElement>("[data-p]");
-      if (!p) return;
-      journeyState[key] = await placeFromPlace(Number(p.dataset.p));
-      input.value = journeyState[key]!.label;
-      list.innerHTML = "";
-    });
+    <div class="pad" id="journeys-box"><p id="journeys-note" class="muted small" hidden></p><div id="journeys" class="card"></div>
+      <p class="muted small">Alpha : trajets directs ou avec une correspondance, horaires théoriques.</p></div>`;
+  const from = $<HTMLInputElement>("#from"), to = $<HTMLInputElement>("#to");
+  const suggest = $("#suggest"), mode = $<HTMLSelectElement>("#when-mode"), when = $<HTMLInputElement>("#when");
+  const inputs = { from, to };
+  let active: "from" | "to" = "from";
+
+  const showSuggestions = () => {
+    const query = inputs[active].value.trim();
+    const favs = favourites().map(f => placeOfStopId(s, f.stopId)).filter(p => p >= 0);
+    const places = query ? searchPlaces(s, query, 7) : favs.slice(0, 5);
+    const here = !query && navigator.geolocation
+      ? `<button class="row" data-here><span class="pin">${icon("locate")}</span><span class="grow">Votre position</span></button>` : "";
+    suggest.innerHTML = here + places.map(p => `<button class="row" data-p="${p}"><span class="pin">${icon(favs.includes(p) && !query ? "star" : "pin")}</span><span class="grow">${esc(s.placeName[p])}</span></button>`).join("")
+      + (query && !places.length ? `<p class="empty">Aucun arrêt ne correspond.</p>` : "");
+    suggest.hidden = !suggest.innerHTML;
   };
-  picker($("#from"), $("#from-list"), "from");
-  picker($("#to"), $("#to-list"), "to");
-  $("#here").addEventListener("click", () => locate(async (lat, lon) => {
-    journeyState.from = await placeFromPoint("Ma position", lat, lon);
-    $<HTMLInputElement>("#from").value = "Ma position";
-  }));
+  const choose = (key: "from" | "to", place: Place) => {
+    journeyState[key] = place;
+    inputs[key].value = place.label;
+    suggest.hidden = true;
+    const other = key === "from" ? "to" : "from";
+    if (!journeyState[other]) inputs[other].focus();
+    else { inputs[key].blur(); search(); }
+  };
+  for (const key of ["from", "to"] as const) {
+    const input = inputs[key];
+    input.addEventListener("focus", () => {
+      active = key;
+      // On a phone the keyboard takes half the screen: give the sheet all the height for the suggestions.
+      if (!wide()) setSheet("full");
+      showSuggestions();
+    });
+    input.addEventListener("input", () => { journeyState[key] = undefined; showSuggestions(); });
+    input.addEventListener("keydown", e => {
+      if (e.key === "Enter") { e.preventDefault(); suggest.querySelector<HTMLButtonElement>(".row")?.click(); }
+      if (e.key === "Escape") { suggest.hidden = true; input.blur(); }
+    });
+  }
+  // The suggestion row is tapped before the field loses focus: no blur handler needed to keep it alive.
+  suggest.addEventListener("click", async e => {
+    const row = (e.target as HTMLElement).closest<HTMLElement>("[data-p], [data-here]");
+    if (!row) return;
+    const key = active;
+    if (row.dataset.p) return choose(key, await placeFromPlace(Number(row.dataset.p)));
+    locate(async (lat, lon) => choose(key, await placeFromPoint("Votre position", lat, lon)));
+  });
+  // A tap anywhere else closes the suggestions.
+  const outside = (e: PointerEvent) => {
+    if (!suggest.isConnected) return document.removeEventListener("pointerdown", outside);
+    if (!(e.target as Element).closest?.(".route-form, #suggest")) suggest.hidden = true;
+  };
+  document.addEventListener("pointerdown", outside);
   $("#swap").addEventListener("click", () => {
     [journeyState.from, journeyState.to] = [journeyState.to, journeyState.from];
-    $<HTMLInputElement>("#from").value = journeyState.from?.label ?? "";
-    $<HTMLInputElement>("#to").value = journeyState.to?.label ?? "";
+    [from.value, to.value] = [to.value, from.value];
+    suggest.hidden = true;
+    search();
   });
-  $("#go").addEventListener("click", async () => {
-    journeyState.when = $<HTMLInputElement>("#when").value;
-    if (!journeyState.from?.stops.length || !journeyState.to?.stops.length) {
-      $("#journeys").innerHTML = `<p class="empty">Choisissez un départ et une arrivée dans les listes.</p>`;
-      return;
-    }
+  mode.addEventListener("change", () => {
+    when.hidden = mode.value === "now";
+    journeyState.when = mode.value === "now" ? "" : when.value || nowValue();
+    if (mode.value === "at") when.focus();
+    search();
+  });
+  when.addEventListener("change", () => { if (when.value) { journeyState.when = when.value; search(); } });
+
+  let generation = 0;
+  async function search() {
     const box = $("#journeys");
-    box.innerHTML = `<p class="empty">Calcul…</p>`;
-    box.scrollIntoView({ block: "start", behavior: "smooth" });
-    const [date, time] = journeyState.when.split("T");
+    if (!journeyState.from?.stops.length || !journeyState.to?.stops.length) { box.innerHTML = ""; return; }
+    const mine = ++generation;
+    box.innerHTML = `<p class="empty">Calcul de l’itinéraire…</p>`;
+    const start = journeyState.when || nowValue();
+    const [date, time] = start.split("T");
     const [h, mi] = time.split(":").map(Number);
-    journeyState.results = await plan(journeyState.from, journeyState.to, date, h * 60 + mi);
-    journeyState.note = undefined;
+    let results = await plan(journeyState.from, journeyState.to, date, h * 60 + mi);
+    let note: string | undefined, shownDate = date;
     // Late in the evening there is often nothing left: show the first buses of the next morning instead of nothing.
-    if (!journeyState.results.length) {
+    if (!results.length) {
       const next = addDays(date, 1);
       const morning = await plan(journeyState.from, journeyState.to, next, 4 * 60);
-      if (morning.length) {
-        journeyState.results = morning;
-        journeyState.when = `${next}T04:00`;
-        journeyState.note = "Plus de bus ce jour-là : voici les premiers départs du lendemain.";
-      }
+      if (morning.length) { results = morning; shownDate = next; note = "Plus de bus ce jour-là : voici les premiers départs du lendemain."; }
     }
-    if (!box.isConnected) return;
-    $<HTMLInputElement>("#when").value = journeyState.when;
-    renderJourneys(s);
-    box.scrollIntoView({ block: "start", behavior: "smooth" });
-  });
-  $("#now").addEventListener("click", () => {
-    const n = brusselsNow();
-    $<HTMLInputElement>("#when").value = journeyState.when = `${n.date}T${clock(n.minutes)}`;
-  });
-  if (journeyState.results) renderJourneys(s);
+    if (mine !== generation || !box.isConnected) return;
+    journeyState.results = results;
+    journeyState.note = note;
+    renderJourneys(s, shownDate);
+  }
+
+  if (journeyState.results && journeyState.from && journeyState.to) renderJourneys(s, (journeyState.when || nowValue()).split("T")[0]);
+  else if (journeyState.from && journeyState.to) search();
+  // Start where something is missing: the departure, or the destination when the start is already chosen.
+  const missing = !journeyState.from ? from : !journeyState.to ? to : undefined;
+  if (missing && wide()) missing.focus();
+  // As Google Maps does, start from the current position when the browser already shares it.
+  if (!journeyState.from && !from.value) {
+    const here = await quietPosition();
+    if (here && !journeyState.from && !from.value && from.isConnected) {
+      journeyState.from = await placeFromPoint("Votre position", here.lat, here.lon);
+      from.value = journeyState.from.label;
+      if (document.activeElement === from) to.focus();
+      search();
+    }
+  }
 }
 
-function renderJourneys(s: Stops) {
+function renderJourneys(s: Stops, date: string) {
   const list = journeyState.results ?? [];
   const note = $("#journeys-note");
   note.hidden = !journeyState.note;
   note.textContent = journeyState.note ?? "";
-  const date = journeyState.when!.split("T")[0];
   $("#journeys").innerHTML = list.length ? list.map((j, n) => `
     <details class="journey" data-n="${n}">
       <summary>
@@ -487,6 +560,21 @@ async function infoView() {
   render();
 }
 
+/** What "alpha" means here, opened from the tag next to the logo. */
+function alphaView() {
+  selectedTrip = undefined;
+  appMap.route([]);
+  view.innerHTML = `${head("Version alpha")}
+    <div class="pad">
+      <p>Ce site est une première version de LETEC+ pour le web, encore en test. Des erreurs ou des manques sont possibles.</p>
+      <h3>Ce qui marche</h3>
+      <p class="small">Recherche d’arrêts et de lignes, prochains départs avec retards en direct, véhicules sur la carte, fiches horaires, infos trafic, favoris et horaires hors ligne.</p>
+      <h3>Limites connues</h3>
+      <p class="small">Itinéraires directs ou avec une seule correspondance, calculés sur les horaires théoriques. Le métro de Charleroi n’envoie pas sa position : ses rames sont placées d’après l’horaire.</p>
+      <p class="small muted">Projet indépendant, non affilié au TEC.</p>
+    </div>`;
+}
+
 let installPrompt: (Event & { prompt(): Promise<void> }) | undefined;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installPrompt = e as typeof installPrompt; });
 
@@ -536,6 +624,7 @@ async function lineView(routeIndex: number) {
   const [m, s, timetable] = await Promise.all([meta(), stops(), route(routeIndex)]);
   const r = m.routes[routeIndex];
   if (!r) return home();
+  selectedRoute = r.id;
   const today = brusselsNow().date;
   const list = directions(timetable.patterns);
   view.innerHTML = `${head(`${badge(r, "blue")} Ligne ${esc(r.short)}`)}
@@ -558,6 +647,7 @@ async function linePatternView(routeIndex: number, patternIndex: number, date?: 
   const r = m.routes[routeIndex];
   const pattern = timetable.patterns[patternIndex];
   if (!r || !pattern) return home();
+  selectedRoute = r.id;
   const now = brusselsNow();
   const day = date || now.date;
   const trips = pattern.trips.filter(t => runs(m, t.service, day)).sort((a, b) => a.times[0] - b.times[0]);
@@ -615,7 +705,7 @@ function setSheet(state: Sheet) {
   $("#panel").style.removeProperty("height");
 }
 
-/** Home is the bare map (computer) or the map with the "nearby" sheet lowered (phone); any other view opens the panel. */
+/** Home is the bare map, on every screen; any other view opens the panel. */
 function layout(kind: string) {
   const isHome = kind === "";
   document.body.classList.toggle("home", isHome);
@@ -703,6 +793,7 @@ let routeGeneration = 0;
 async function route_() {
   const generation = ++routeGeneration;
   clearInterval(pollTimer);
+  selectedRoute = undefined;
   const [kind, ...args] = location.hash.slice(1).split("/");
   layout(kind);
   try {
@@ -711,6 +802,7 @@ async function route_() {
     else if (kind === "j") await journeyView(args[0] ? Number(args[0]) : undefined, args[1] ? Number(args[1]) : undefined);
     else if (kind === "i") await infoView();
     else if (kind === "o") await optionsView();
+    else if (kind === "a") alphaView();
     else if (kind === "f") await favouritesView();
     else if (kind === "l" && args[1]) await linePatternView(Number(args[0]), Number(args[1]), args[2], args[3] ? decodeURIComponent(args[3]) : undefined);
     else if (kind === "l") await lineView(Number(args[0]));

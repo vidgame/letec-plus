@@ -88,6 +88,24 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0 0; }
 /* ---------- forms, journeys, alerts ---------- */
 .form label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 6px; font-weight: 500; }
 .field { display: flex; gap: 8px; align-items: center; }
+/* Itinerary, as in Google Maps: start (hollow circle) and destination (pin) joined by dots, swap on the right. */
+.route-form { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.rf-icons { flex: none; width: 24px; align-self: stretch; display: flex; flex-direction: column; align-items: center; justify-content: space-around; padding: 14px 0; }
+.rf-start { width: 14px; height: 14px; border-radius: 50%; border: 2.5px solid var(--muted); flex: none; }
+.rf-dots { flex: 1; width: 0; margin: 4px 0; border-left: 3px dotted var(--line); }
+.rf-end { color: var(--very-late); display: grid; flex: none; }
+.rf-end .i { width: 22px; height: 22px; }
+.rf-fields { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.rf-fields input { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
+.rf-fields input:focus { border-color: var(--primary); outline: 1px solid var(--primary); }
+.rf-fields input::-webkit-search-cancel-button { cursor: pointer; }
+.rf-when { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0 32px; }
+.rf-when select { border: 0; border-radius: 18px; background: var(--soft); padding: 8px 14px; font-weight: 600; color: var(--primary); cursor: pointer; }
+.rf-when input { flex: 1; min-width: 200px; min-height: 0; padding: 7px 12px; border-radius: 18px; font-size: 15px; }
+#suggest { margin-left: 32px; }
+#suggest .row { min-height: 50px; padding: 8px 12px; font-size: 15px; }
+#suggest .pin { width: 34px; height: 34px; border-radius: 50%; color: var(--muted); }
+#suggest .pin .i { width: 18px; height: 18px; }
 .journey { border-bottom: 1px solid var(--line); }
 .journey:last-child { border-bottom: 0; }
 .journey summary { display: flex; align-items: center; gap: 12px; padding: 14px 16px; cursor: pointer; list-style: none; }
@@ -168,6 +186,9 @@ button.chip { border: 0; font: inherit; font-weight: 700; }
 .chip-btn.warn #live { background: var(--late); }
 
 #panel { position: fixed; z-index: 3; background: var(--bg); display: flex; flex-direction: column; }
+/* Home is the bare map, on phones as on computers: the panel only opens for something asked for ("À proximité"
+   included). */
+body.home #panel, body.home #panel-toggle { display: none; }
 #panel.dragging { transition: none !important; }
 #handle { display: none; }
 @media (prefers-reduced-motion: reduce) { #panel, #panel-toggle { transition: none !important; } }
@@ -179,7 +200,6 @@ button.chip { border: 0; font: inherit; font-weight: 700; }
   #chips { top: 14px; left: calc(var(--panel-width) + 8px); right: 60px; }
   #panel { top: 0; bottom: 0; left: 0; width: var(--panel-width); padding-top: 72px; box-shadow: 0 0 20px rgb(0 0 0 / .2); transition: transform .2s; }
   #view { border-top: 1px solid var(--line); }
-  body.home #panel, body.home #panel-toggle { display: none; }
   body.panel-hidden #panel { transform: translateX(-100%); }
   #panel-toggle { position: fixed; z-index: 3; top: 50%; left: var(--panel-width); width: 23px; height: 48px; margin-top: -24px; padding: 0;
     border: 0; border-left: 1px solid var(--line); border-radius: 0 8px 8px 0; background: var(--bg); color: var(--muted);

@@ -20,7 +20,10 @@ function stored<T>(key: string): T | null {
 export type Feature = GeoJSON.Feature<GeoJSON.Geometry, Record<string, unknown>>;
 const empty = (): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", features: [] });
 
-const VEHICLE_LAYERS = ["vehicles", "vehicles-icon", "vehicles-selected"];
+const VEHICLE_LAYERS = ["vehicles-icon", "vehicles-selected"];
+/** Below this zoom the whole network's vehicles (a thousand of them) would cover the map with dots: they only show
+ * from town level, unless a line is selected, whose few vehicles show at any zoom. */
+const VEHICLES_MIN_ZOOM = 11;
 // Material Design pictograms, as in the Android app's ic_tec_bus / ic_tec_metro (24-unit paths).
 const GLYPHS = {
   bus: "M4,16c0,0.88 0.39,1.67 1,2.22V20c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1h8v1c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1.78c0.61,-0.55 1,-1.34 1,-2.22V6c0,-3.5 -3.58,-4 -8,-4s-8,0.5 -8,4v10zM7.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5S6.67,14 7.5,14s1.5,0.67 1.5,1.5S8.33,17 7.5,17zM16.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5zM18,11H6V6h12v5z",
@@ -165,25 +168,14 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
       },
     });
     // Vehicles, as in the Android app: a disc with a bus, tram or metro pictogram (navy, the metro purple); a white
-    // disc ringed in colour when the position is estimated from the timetable. Small dots while zoomed out, the
-    // line number next to the pictogram once there is room. The selected vehicle is drawn blue, large and on top.
+    // disc ringed in colour when the position is estimated from the timetable; the line number next to the pictogram
+    // once there is room. Always pictograms, never bare dots that read as stops. The selected vehicle is drawn blue,
+    // large and on top.
     for (const [name, image] of vehicleIcons()) map.addImage(name, image, { pixelRatio: 2 });
     map.addLayer({
-      id: "vehicles", type: "circle", source: "vehicles", maxzoom: 12.5, filter: ["!", ["get", "selected"]],
-      layout: { "circle-sort-key": ["case", ["get", "faded"], 0, 1] },
-      paint: {
-        "circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 2.5, 12, 4.5],
-        "circle-color": ["case", ["get", "estimated"], "#ffffff", ["get", "color"]],
-        "circle-stroke-color": ["case", ["get", "estimated"], ["get", "color"], "#ffffff"],
-        "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 8, ["case", ["get", "estimated"], 1.2, 0.6], 12, 1.5],
-        "circle-opacity": ["case", ["get", "faded"], 0.35, 1],
-        "circle-stroke-opacity": ["case", ["get", "faded"], 0.35, 1],
-      },
-    });
-    map.addLayer({
-      id: "vehicles-icon", type: "symbol", source: "vehicles", minzoom: 12.5, filter: ["!", ["get", "selected"]],
+      id: "vehicles-icon", type: "symbol", source: "vehicles", minzoom: VEHICLES_MIN_ZOOM, filter: ["!", ["get", "selected"]],
       layout: {
-        "icon-image": ["concat", "letec-", ["get", "icon"]], "icon-size": ["interpolate", ["linear"], ["zoom"], 12.5, 0.72, 16, 0.95],
+        "icon-image": ["concat", "letec-", ["get", "icon"]], "icon-size": ["interpolate", ["linear"], ["zoom"], 8, 0.5, 12.5, 0.72, 16, 0.95],
         "icon-allow-overlap": true, "icon-ignore-placement": true,
         "text-field": ["step", ["zoom"], "", 13.5, ["get", "line"]], "text-font": ["Noto Sans Bold"], "text-size": 12,
         "text-anchor": "left", "text-offset": [1.15, 0], "text-optional": true, "text-padding": 1,
@@ -235,7 +227,11 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
       await set("stops", features);
     },
     route: (features: Feature[]) => set("route", features),
-    vehicles: (features: Feature[]) => set("vehicles", features),
+    /** Vehicles to draw; lineOnly when they are those of one selected line, shown then at every zoom. */
+    async vehicles(features: Feature[], lineOnly = false) {
+      await set("vehicles", features);
+      map.setLayerZoomRange("vehicles-icon", lineOnly ? 0 : VEHICLES_MIN_ZOOM, 24);
+    },
     fit(points: [number, number][], maxZoom = 15) {
       if (!points.length) return;
       const lons = points.map(p => p[0]), lats = points.map(p => p[1]);
