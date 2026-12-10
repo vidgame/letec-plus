@@ -4,6 +4,8 @@ Android app for the TEC public transport network in Wallonia, Belgium: map, offl
 
 The app itself is in French.
 
+LETEC+ is an independent, unofficial app. It is not published, endorsed or supported by LETEC (TEC), the OTW or Belgian Mobility.
+
 ## Features
 
 - MapLibre map (OpenStreetMap / OpenFreeMap), GPS position and nearby stops
@@ -208,4 +210,6 @@ Copyright (C) 2026 vidgame
 
 The LETEC+ source code (Android app, relay servers and tools) is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License, version 3, as published by the Free Software Foundation. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
 
-This license covers the code only. TEC timetables and live data are published by LETEC under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) through Belgian Mobility, and map data is © OpenStreetMap contributors; see [Data](#data).
+The app shows these credits, the licences of the bundled third-party libraries (MapLibre Native under BSD-2-Clause, Protocol Buffers under BSD-3-Clause, AndroidX, Kotlin, kotlinx.coroutines and GTFS Realtime Bindings under Apache 2.0, XZ for Java under 0BSD) and the full Apache 2.0 text in **Paramètres → À propos → Mentions légales et licences** (`app/src/main/res/raw/legal_notices.txt`). Update that file when a dependency is added.
+
+This license covers the code only. TEC timetables and live data are published by LETEC under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) through Belgian Mobility (LETEC+ converts them into compressed blocks, search indexes and estimates), and map data is © OpenStreetMap contributors; see [Data](#data).

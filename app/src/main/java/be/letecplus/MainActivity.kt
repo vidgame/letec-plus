@@ -288,6 +288,18 @@ class MainActivity : ComponentActivity() {
             else DepartureLocation.Unavailable(R.string.tec_journey_position_outside)
     }
 
+    private fun showLegalNotices() {
+        val notices = resources.openRawResource(R.raw.legal_notices).bufferedReader().use { it.readText() }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.tec_settings_legal)
+            .setMessage(notices)
+            .setNegativeButton(R.string.tec_close, null)
+            .setNeutralButton(R.string.legal_open_licence) { _, _ ->
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(CC_BY_LICENCE))) }
+            }
+            .show()
+    }
+
     private fun showSettings() {
         if (settingsPage?.isShowing == true) return
         val scheduleSettings = getSharedPreferences("tec_schedule", MODE_PRIVATE)
@@ -328,6 +340,7 @@ class MainActivity : ComponentActivity() {
                 AppUpdateJob.schedule(this)
             },
             onCheckAppUpdate = { checkAppUpdate(manual = true) },
+            onLegal = ::showLegalNotices,
         ).also { page ->
             page.setOnDismissListener { settingsPage = null }
             page.show()
@@ -620,3 +633,5 @@ class MainActivity : ComponentActivity() {
         destination?.let { outState.putDouble("destination_lat", it.latitude); outState.putDouble("destination_lon", it.longitude) }
     }
 }
+
+private const val CC_BY_LICENCE = "https://creativecommons.org/licenses/by/4.0/deed.fr"
