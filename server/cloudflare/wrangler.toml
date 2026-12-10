@@ -3,6 +3,8 @@ main = "worker.mjs"
 compatibility_date = "2026-10-01"
 workers_dev = true
 preview_urls = false
+# Variables set in the Cloudflare dashboard survive a deploy.
+keep_vars = true
 
 [[durable_objects.bindings]]
 name = "RELAY"
@@ -11,3 +13,8 @@ class_name = "TecRelay"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["TecRelay"]
+
+# Delay history export (docs/prevision-retards.md): GitHub Actions on the main branch of this repository may read
+# GET /history/trips with an OIDC token. Remove to allow only the LETEC_HISTORY_TOKEN secret.
+[vars]
+LETEC_HISTORY_REPOSITORY = "vidgame/letec-plus"

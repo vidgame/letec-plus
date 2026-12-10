@@ -13,3 +13,4 @@ __pycache__/
 *.keystore
 .DS_Store
 dist/
+*.whl
