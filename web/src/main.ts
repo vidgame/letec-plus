@@ -30,6 +30,8 @@ const ICONS: Record<string, string> = {
   download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   timetable: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/>',
+  directions: '<path d="M12 2.5 21.5 12 12 21.5 2.5 12z"/><path d="M9 14v-2.5a1.5 1.5 0 0 1 1.5-1.5H15m-2-2 2 2-2 2"/>',
+  alert: '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>',
 };
 const icon = (name: keyof typeof ICONS) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 const back = () => `<a href="#" class="square" aria-label="Retour">${icon("back")}</a>`;
@@ -366,8 +368,11 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
   selectedTrip = undefined;
   appMap.route([]);
   const s = await stops();
-  if (fromPlace !== undefined && !Number.isNaN(fromPlace)) journeyState.from = await placeFromPlace(fromPlace);
-  if (toPlace !== undefined && !Number.isNaN(toPlace)) journeyState.to = await placeFromPlace(toPlace);
+  const given = (n?: number) => n !== undefined && !Number.isNaN(n);
+  // Ends given in the address (search box, "Itinéraire vers ici"): results of an earlier search no longer apply.
+  if (given(fromPlace) || given(toPlace)) journeyState.results = undefined;
+  if (given(fromPlace)) journeyState.from = await placeFromPlace(fromPlace!);
+  if (given(toPlace)) journeyState.to = await placeFromPlace(toPlace!);
   view.innerHTML = `
     ${head("Itinéraire")}
     <div class="pad">
@@ -715,34 +720,111 @@ function layout(kind: string) {
   $("#q-clear").hidden = !$<HTMLInputElement>("#q").value && (isHome || !wide());
 }
 
+// ---------- recent searches (by stop and route id: indexes change with every timetable) ----------
+interface Recent { kind: "p" | "l"; id: string }
+function recents(): Recent[] {
+  try {
+    const list = JSON.parse(localStorage.getItem("letec.recent") ?? "[]");
+    return Array.isArray(list) ? list.filter(r => (r?.kind === "p" || r?.kind === "l") && typeof r.id === "string") : [];
+  } catch { return []; }
+}
+function remember(entry: Recent) {
+  const list = [entry, ...recents().filter(r => r.kind !== entry.kind || r.id !== entry.id)].slice(0, 6);
+  try { localStorage.setItem("letec.recent", JSON.stringify(list)); } catch { /* private mode */ }
+}
+
+/** "A vers B", "de A à B", "A > B", "A → B": an itinerary typed in the search box. "vers B" alone: to B. */
+const JOURNEY_QUERY = /^\s*(?:de(?:puis)?\s+)?(.+?)(?:\s+(?:vers|à|a|jusqu'?à)\s+|\s*(?:->|→|>)\s*)(.+?)\s*$/i;
+const TO_QUERY = /^\s*(?:vers|aller à|aller a|jusqu'?à)\s+(.+?)\s*$/i;
+
+/** Place rows of the search box, each with a shortcut to an itinerary towards that stop, as in Google Maps. */
+const searchPlaceRow = (s: Stops, place: number, kind = "pin") => `
+  <div class="row-wrap">
+    <a class="row" href="#p/${place}"><span class="pin">${icon(kind as keyof typeof ICONS)}</span>
+      <span class="grow">${esc(s.placeName[place])}<small>${s.placeStops[place].length} point${s.placeStops[place].length > 1 ? "s" : ""} d’arrêt</small></span></a>
+    <a class="go" href="#j//${place}" aria-label="Itinéraire vers ${esc(s.placeName[place])}" title="Itinéraire vers ici">${icon("directions")}</a>
+  </div>`;
+
 function setupSearch() {
   const q = $<HTMLInputElement>("#q"), results = $("#results"), clear = $("#q-clear");
   // On a phone the logo and the "Alpha" tag leave little room: a shorter hint that fits.
-  if (!wide()) q.placeholder = "Arrêt ou ligne";
+  q.placeholder = wide() ? "Arrêt, ligne ou itinéraire" : "Arrêt, ligne, trajet";
   const close = () => { results.hidden = true; results.innerHTML = ""; };
+  const label = (text: string) => `<p class="results-label">${esc(text)}</p>`;
+
+  /** Empty box: shortcuts, recent searches and favourites, as Google Maps does when the box is touched. */
+  const options = (m: Meta, s: Stops) => {
+    const recent = recents().map(r => {
+      if (r.kind === "l") { const route = m.routes.find(x => x.id === r.id); return route ? lineRow(route) : ""; }
+      const place = placeOfStopId(s, r.id);
+      return place >= 0 ? searchPlaceRow(s, place, "clock") : "";
+    }).filter(Boolean);
+    const favs = favourites().map(f => placeOfStopId(s, f.stopId)).filter(p => p >= 0).slice(0, 4);
+    return `
+      <div class="shortcuts">
+        <a class="shortcut" href="#j">${icon("directions")}<span>Itinéraire</span></a>
+        <a class="shortcut" href="#n">${icon("pin")}<span>À proximité</span></a>
+        <a class="shortcut" href="#f">${icon("star")}<span>Favoris</span></a>
+        <a class="shortcut" href="#i">${icon("alert")}<span>Infos trafic</span></a>
+      </div>
+      ${recent.length ? label("Récents") + recent.join("") : ""}
+      ${favs.length ? label("Favoris") + favs.map(p => searchPlaceRow(s, p, "star")).join("") : ""}
+      ${!recent.length && !favs.length ? `<p class="empty small">Tapez un arrêt, une ligne ou un trajet, par exemple « Gosselies vers Fleurus ».</p>` : ""}`;
+  };
+
+  /** Itinerary rows for a typed "A vers B" or "vers B". */
+  const journeyRows = (s: Stops, query: string) => {
+    const both = JOURNEY_QUERY.exec(query), only = TO_QUERY.exec(query);
+    if (only) {
+      const to = searchPlaces(s, only[1], 1)[0];
+      if (to !== undefined) return journeyRow(`#j//${to}`, `Vers ${s.placeName[to]}`);
+    }
+    if (both && both[1].trim().length >= 3 && both[2].trim().length >= 3) {
+      const from = searchPlaces(s, both[1], 1)[0], to = searchPlaces(s, both[2], 1)[0];
+      if (from !== undefined && to !== undefined && from !== to) return journeyRow(`#j/${from}/${to}`, `${s.placeName[from]} → ${s.placeName[to]}`);
+    }
+    return "";
+  };
+  const journeyRow = (href: string, text: string) =>
+    `<a class="row journey-row" href="${href}"><span class="pin">${icon("directions")}</span><span class="grow">Itinéraire<small>${esc(text)}</small></span>${icon("chevron")}</a>`;
+
   const update = async () => {
     clear.hidden = !q.value && (document.body.classList.contains("home") || !wide());
-    if (!q.value.trim()) return close();
     const [m, s] = await Promise.all([meta(), stops()]);
-    const lines = searchLines(m, q.value, 4);
-    const rows = lines.map(lineRow).join("") + searchPlaces(s, q.value, lines.length ? 8 : 10).map(p => placeRow(s, p, "")).join("");
-    results.innerHTML = rows || `<p class="empty">Aucun arrêt ni ligne ne correspond.</p>`;
+    if (document.activeElement !== q && !q.value.trim()) return close();
+    if (!q.value.trim()) {
+      results.innerHTML = options(m, s);
+    } else {
+      const journey = journeyRows(s, q.value);
+      // Stops are still listed after an itinerary: a stop name can contain "à" too.
+      const lines = searchLines(m, q.value, 4);
+      const places = searchPlaces(s, q.value, lines.length ? 8 : 10);
+      results.innerHTML = journey + lines.map(lineRow).join("") + places.map(p => searchPlaceRow(s, p)).join("")
+        || `<p class="empty">Aucun arrêt ni ligne ne correspond. Pour un trajet : « départ vers arrivée ».</p>`;
+    }
     results.hidden = false;
   };
   q.addEventListener("input", () => { update().catch(console.error); });
-  q.addEventListener("focus", () => { if (q.value.trim()) update().catch(console.error); });
+  q.addEventListener("focus", () => { update().catch(console.error); });
   q.addEventListener("keydown", e => {
     if (e.key === "Escape") { close(); q.blur(); }
-    if (e.key === "Enter") results.querySelector<HTMLAnchorElement>("a")?.click();
+    if (e.key === "Enter") results.querySelector<HTMLAnchorElement>("a.row, a.shortcut")?.click();
   });
-  // A result opens its view: the search is done.
-  results.addEventListener("click", e => { if ((e.target as Element).closest("a")) { q.value = ""; close(); q.blur(); } });
+  // A result opens its view: the search is done. Stops and lines opened from here become "Récents".
+  results.addEventListener("click", async e => {
+    const link = (e.target as Element).closest<HTMLAnchorElement>("a");
+    if (!link) return;
+    const [kind, index] = (link.getAttribute("href") ?? "").slice(1).split("/");
+    q.value = ""; close(); q.blur();
+    if (kind === "p") { const s = await stops(); const own = s.placeStops[Number(index)]; if (own?.length) remember({ kind: "p", id: s.id[own[0]] }); }
+    if (kind === "l") { const m = await meta(); const r = m.routes[Number(index)]; if (r) remember({ kind: "l", id: r.id }); }
+  });
   document.addEventListener("pointerdown", e => {
     if (!(e.target as Element).closest("#search, #results")) close();
   });
   // Like Google Maps, the cross clears the search, or closes what is open and goes back to the map.
   clear.addEventListener("click", () => {
-    if (q.value) { q.value = ""; close(); q.focus(); clear.hidden = document.body.classList.contains("home") || !wide(); }
+    if (q.value) { q.value = ""; q.focus(); update().catch(console.error); clear.hidden = document.body.classList.contains("home") || !wide(); }
     else location.hash = "#";
   });
   // "/" jumps to the search box from anywhere, as on many map sites.
