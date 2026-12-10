@@ -78,6 +78,24 @@ test("no collection without a Belgian Mobility key", async t => {
   assert.equal(alarm(), null);
 });
 
+test("the alarm wakes the object every minute but reads the feed only every delay_collect_seconds", async t => {
+  const now = Math.floor(Date.now() / 1000);
+  const calls = t.mock.method(globalThis, "fetch", async () => new Response(feed(now, []), { status: 200 }));
+  const { object, ready, alarm } = relay({ settings: { collect_delays: true, cache_ttl_seconds: 0, min_interval_seconds: 0 } });
+  await ready();
+  await object.alarm();
+  assert.equal(calls.mock.callCount(), 1);
+  for (let i = 0; i < 3; i++) {
+    const before = Date.now();
+    await object.alarm(); // heartbeat: keeps the trips in memory, no upstream call
+    assert.ok(alarm() - before <= 61_000, "woken again within a minute");
+  }
+  assert.equal(calls.mock.callCount(), 1);
+  object.nextCollection = Date.now() - 1;
+  await object.alarm();
+  assert.equal(calls.mock.callCount(), 2);
+});
+
 test("a refused call is tried again within a minute", async t => {
   t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 503 }));
   const { object, ready, alarm } = relay({ settings: { collect_delays: true } });

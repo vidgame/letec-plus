@@ -7,6 +7,8 @@ const defaults = { enabled: true, min_interval_seconds: 5, cache_ttl_seconds: 30
   // Delay history (docs/prevision-retards.md). On by default, switched off in /admin; only runs with a Belgian Mobility key.
   collect_delays: true, delay_collect_seconds: 300, delay_history_days: 42 };
 const booleanSettings = new Set(["enabled", "collect_delays"]);
+// Wake-up period of the collection alarm: under the 70 s after which Cloudflare may evict an idle Durable Object.
+const HEARTBEAT_SECONDS = 60;
 const feeds = new Map([
   ["/v1/tec/vehicle-position", 2 * 1024 ** 2],
   ["/v1/tec/trip-update", 8 * 1024 ** 2],
@@ -144,8 +146,18 @@ export class TecRelay {
 
   // Every delay_collect_seconds while collecting: reads trip-update (through the shared cache and budget) and keeps
   // the delays. Needs a Belgian Mobility key: the public access allows about 80 calls a day.
+  //
+  // The trips in progress only live in memory, and Cloudflare evicts a Durable Object after 70–140 s without any
+  // event: with nothing but a 5 min alarm, every collection started from an empty instance and no trip was ever
+  // seen leaving the feed, so nothing was written. The alarm therefore fires every HEARTBEAT_SECONDS to keep the
+  // object in memory, and only reads the feed once delay_collect_seconds have passed.
   async alarm() {
     if (!this.collecting()) return; // not re-armed: armCollector starts it again
+    const started = Date.now();
+    if (this.nextCollection && started < this.nextCollection) {
+      await this.state.storage.setAlarm(Math.min(this.nextCollection, started + HEARTBEAT_SECONDS * 1000));
+      return;
+    }
     let wait = this.settings.delay_collect_seconds;
     try {
       // A snapshot the apps fetched since the last collection is used as is: no upstream call.
@@ -174,7 +186,8 @@ export class TecRelay {
       this.lastAttempt = { at: Math.floor(Date.now() / 1000), error: true };
       console.error("Collecte des retards", error);
     } finally {
-      await this.state.storage.setAlarm(Date.now() + wait * 1000);
+      this.nextCollection = Date.now() + wait * 1000;
+      await this.state.storage.setAlarm(Date.now() + Math.min(wait, HEARTBEAT_SECONDS) * 1000);
     }
   }
 
