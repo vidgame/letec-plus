@@ -120,16 +120,24 @@ temps réel, heure prévue = heure estimée − retard. Si `unknown_trips` ou `u
 avant d'aller plus loin. Plusieurs archives GTFS peuvent être données (`--gtfs` répété, la plus récente d'abord),
 et plusieurs historiques (`--history` répété, par exemple les artefacts des semaines précédentes).
 
-## Coûts (à mesurer)
+## Coûts
 
-- **Écritures** : une ligne par course et par jour, plus une mise à jour de compteur par course nouvelle et la
-  purge. Les instantanés eux-mêmes ne sont **jamais** écrits ligne par ligne.
-- **Lectures** : `/admin` et `/history/status` ne lisent que `delay_days` (une ligne par jour), jamais
-  `delay_trips`. L'export lit chaque course une fois par semaine.
-- **Stockage** : 1,4 Ko par course en circulation. À mesurer sur une journée complète dans `/history/status`.
-- **CPU** : un décodage de `trip-update` (~0,8 Mo, ~2 ms) toutes les 5 min, plus le cache partagé.
-- **Sauvegarde** : un bloc d'environ 200 Ko écrit toutes les 5 min (une ligne), relu à chaque redémarrage de l'objet.
-- Vérifier les quotas du plan Cloudflare utilisé (lignes écrites par jour, stockage SQLite des Durable Objects).
+Estimés le 10 décembre 2026 avec le GTFS (~20 900 courses un jour de semaine, 30 arrêts en moyenne), à comparer aux
+quotas gratuits des Durable Objects SQLite (par jour : 100 000 lignes écrites, 5 millions lues ; 5 Go stockés) :
+
+| Poste | Par jour | Quota gratuit |
+| --- | --- | --- |
+| Lignes écrites | ~21 000 courses + ~21 000 effacées par la purge (après 42 jours) + 288 sauvegardes + quelques compteurs ≈ **43 000** | 100 000 |
+| Lignes lues | ~21 000 (une par course écrite) + l'export du lundi (~150 000 une fois par semaine) | 5 000 000 |
+| Stockage | ~1,3 Ko par course ≈ 27 Mo par jour, **~1,2 Go** au bout de 42 jours, plus le bloc `delay_live` (~200 Ko) | 5 Go |
+| Requêtes | 288 alarmes | 100 000 |
+| CPU | ~120 ms par collecte (décodage + sauvegarde) | — |
+
+- Les compteurs par jour (`delay_days`) sont mis à jour **une fois par lot**, pas une fois par course.
+- `/admin` et `/history/status` ne lisent que `delay_days`, jamais `delay_trips`.
+- Attention : chaque requête des apps écrit aussi une ligne de statistiques (`usage_daily`), en plus de ce tableau.
+  Les deux partagent les 100 000 lignes écrites par jour.
+- Pour réduire : baisser `delay_history_days` dans `/admin` (stockage), ou décocher la collecte.
 
 ## Calcul et validation
 

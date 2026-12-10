@@ -98,12 +98,21 @@ export class DelayCollector {
   flush({ all = false } = {}) {
     let count = 0;
     const overflow = Math.max(0, this.trips.size - MAX_TRIPS_IN_MEMORY);
+    // One counter update per service date and flush, not per trip: rows written are what the plan limits.
+    const days = new Map();
     for (const [key, trip] of this.trips) {
       if (all || count < overflow || this.lastSnapshot - trip.lastSeen >= TRIP_GONE_SECONDS) {
-        this.write(trip);
+        const added = this.write(trip);
+        const day = days.get(trip.serviceDate) || [0, 0, 0];
+        days.set(trip.serviceDate, day.map((total, i) => total + added[i]));
         this.trips.delete(key);
         count++;
       }
+    }
+    for (const [date, [trips, cancelled, stops]] of days) {
+      this.sql.exec(`INSERT INTO delay_days VALUES (?, ?, ?, ?) ON CONFLICT(service_date) DO UPDATE SET
+        trips = trips + excluded.trips, cancelled = cancelled + excluded.cancelled, stops = stops + excluded.stops`,
+        date, trips, cancelled, stops);
     }
     this.written += count;
     return count;
@@ -123,10 +132,9 @@ export class DelayCollector {
       trip.serviceDate, trip.tripId, trip.routeId, trip.directionId, trip.startTime,
       trip.cancelled ? 1 : 0, trip.delay, JSON.stringify([...stops.values()]),
       Math.min(trip.firstSeen, existing?.first_seen ?? Infinity), trip.lastSeen);
-    // Cancellation of a merged row is not recounted: the counters are for the status page, not for the statistics.
-    this.sql.exec(`INSERT INTO delay_days VALUES (?, ?, ?, ?) ON CONFLICT(service_date) DO UPDATE SET
-      trips = trips + excluded.trips, cancelled = cancelled + excluded.cancelled, stops = stops + excluded.stops`,
-      trip.serviceDate, existing ? 0 : 1, !existing && trip.cancelled ? 1 : 0, stops.size - before.length);
+    // What it adds to the day counters: [trips, cancelled, stops]. Cancellation of a merged row is not recounted:
+    // the counters are for the status page, not for the statistics.
+    return [existing ? 0 : 1, !existing && trip.cancelled ? 1 : 0, stops.size - before.length];
   }
 
   /** Deletes the trips older than `days` days before `now` (seconds). */
