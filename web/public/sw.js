@@ -5,7 +5,8 @@
 //  - map tiles: cached as they are seen, capped
 //  - live data (relay): never cached here, it is only useful fresh
 const SHELL = "letec-shell-v1";
-const DATA = "letec-data-v1";
+// v2: timetable files are stored gzipped (about 2.2 MB for the whole network instead of 23 MB); v1 is dropped.
+const DATA = "letec-data-v2";
 const TILES = "letec-tiles-v1";
 const MAX_TILES = 4000;
 
@@ -41,6 +42,32 @@ async function cacheFirst(request, cacheName) {
   const response = await fetch(request);
   if (response.ok) cache.put(request, response.clone());
   return response;
+}
+
+// Timetable files are kept gzipped by this worker: the browser stores what it downloads decompressed (JSON is ten
+// times larger than its gzip), so the whole network would take 23 MB instead of about 2.2 MB.
+const PACKED = "X-Letec-Packed";
+const canPack = typeof CompressionStream === "function" && typeof DecompressionStream === "function";
+
+async function packed(event) {
+  const request = event.request;
+  const cache = await caches.open(DATA);
+  const cached = await cache.match(request);
+  if (cached) {
+    if (!cached.headers.has(PACKED)) return cached;
+    return new Response(cached.body.pipeThrough(new DecompressionStream("gzip")),
+      { headers: { "Content-Type": cached.headers.get("Content-Type") || "application/json" } });
+  }
+  const response = await fetch(request);
+  if (!response.ok) return response;
+  const type = response.headers.get("Content-Type") || "application/json";
+  const body = await response.arrayBuffer();
+  const store = canPack
+    ? new Response(new Blob([body]).stream().pipeThrough(new CompressionStream("gzip")), { headers: { "Content-Type": type, [PACKED]: "1" } })
+    : new Response(body, { headers: { "Content-Type": type } });
+  // Stored before answering: a page that downloads every file and then measures the cache sees all of them.
+  await cache.put(request, store);
+  return new Response(body, { headers: { "Content-Type": type } });
 }
 
 let trimming = false;
@@ -94,7 +121,7 @@ self.addEventListener("fetch", event => {
     if (path.startsWith("v1/")) return;
     if (request.mode === "navigate") event.respondWith(networkFirst(request, SHELL, "./"));
     else if (path === "data/version.json") event.respondWith(dataVersion(request));
-    else if (path.startsWith("data/")) event.respondWith(cacheFirst(request, DATA));
+    else if (path.startsWith("data/")) event.respondWith(packed(event));
     else if (path.startsWith("assets/")) event.respondWith(cacheFirst(request, SHELL));
     else event.respondWith(networkFirst(request, SHELL));
   } else if (url.hostname === "tiles.openfreemap.org") {

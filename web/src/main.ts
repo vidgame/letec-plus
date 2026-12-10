@@ -584,8 +584,82 @@ function alphaView() {
 // kept away and its prompt saved for the "Installer ce site" button.
 let installPrompt: (Event & { prompt(): Promise<void>; userChoice: Promise<{ outcome: string }> }) | undefined;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installPrompt = e as typeof installPrompt; });
-window.addEventListener("appinstalled", () => { installPrompt = undefined; if (location.hash === "#o") optionsView(); });
+window.addEventListener("appinstalled", () => {
+  installPrompt = undefined;
+  // Installing the site is when the whole timetable is downloaded, without waiting for the first launch.
+  syncOffline();
+  if (location.hash === "#o") optionsView();
+});
 const installed = () => matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
+
+// ---------- whole timetable offline: only for the installed site (PWA), downloaded by itself ----------
+// On the website, only the stops and lines looked at are kept. Once the site is installed, every line is downloaded
+// in the background (at install, then at each new TEC timetable), and the service worker stores it gzipped: about
+// 2.2 MB for the whole network.
+/** A remembered value, or null when storage is blocked, empty or unreadable. */
+function stored<T>(key: string): T | null {
+  try { return JSON.parse(localStorage.getItem(key) ?? "null") as T | null; } catch { return null; }
+}
+const OFFLINE_KEY = "letec.offline";
+const DATA_CACHE = "letec-data-v2"; // same name as in sw.js
+const offline = { running: false, done: 0, total: 0, failed: false };
+
+async function syncOffline() {
+  if (offline.running || !("serviceWorker" in navigator) || !import.meta.env.PROD) return;
+  if ((navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return;
+  const { v } = await version();
+  if (stored<string>(OFFLINE_KEY) === v) return;
+  offline.running = true; offline.failed = false; offline.done = 0; offline.total = 0;
+  drawOffline();
+  try {
+    // The files must go through the service worker to be stored: wait until it controls this page.
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller) {
+      await new Promise(resolve => navigator.serviceWorker.addEventListener("controllerchange", resolve, { once: true }));
+    }
+    await downloadAll((done, total) => { offline.done = done; offline.total = total; drawOffline(); });
+    try { localStorage.setItem(OFFLINE_KEY, JSON.stringify(v)); } catch { /* private mode */ }
+  } catch {
+    offline.failed = true;
+  } finally {
+    offline.running = false;
+    drawOffline();
+  }
+}
+
+/** Space the stored timetable takes on this device, as stored (gzipped). */
+async function timetableBytes() {
+  try {
+    const cache = await caches.open(DATA_CACHE);
+    let bytes = 0;
+    for (const key of await cache.keys()) bytes += (await (await cache.match(key))?.blob())?.size ?? 0;
+    return bytes;
+  } catch { return 0; }
+}
+
+/** The "Hors ligne" line of the settings, kept up to date while the download runs. */
+async function drawOffline() {
+  const box = document.getElementById("offline");
+  if (!box) return;
+  if (!installed()) {
+    box.innerHTML = `<p class="small">Les arrêts et lignes consultés restent disponibles sans réseau. Installez le site pour avoir tous les horaires hors ligne : ils se téléchargent alors tout seuls (environ 2 Mo).</p>`;
+    return;
+  }
+  const { v } = await version();
+  if (offline.running) {
+    const share = offline.total ? offline.done / offline.total : 0;
+    box.innerHTML = `<p class="small">Téléchargement de tous les horaires… ${Math.round(share * 100)} %</p><progress max="1" value="${share}"></progress>`;
+  } else if (offline.failed) {
+    box.innerHTML = `<p class="small">Le téléchargement des horaires n’a pas abouti.</p><button id="dl" class="wide">${icon("download")} Réessayer</button>`;
+    $("#dl").addEventListener("click", () => syncOffline());
+  } else if (stored<string>(OFFLINE_KEY) === v) {
+    const bytes = await timetableBytes();
+    if (!box.isConnected) return;
+    box.innerHTML = `<p class="small">${icon("star")} Tous les horaires sont disponibles hors ligne${bytes ? ` (${megabytes(bytes)} sur cet appareil)` : ""}. Ils se mettent à jour tout seuls.</p>`;
+  } else {
+    box.innerHTML = `<p class="small">Tous les horaires seront téléchargés automatiquement (environ 2 Mo).</p>`;
+  }
+}
 
 /** How to install the site when the browser gives no button for it (iPhone, Firefox…), in plain words. */
 function installSteps() {
@@ -624,23 +698,14 @@ async function optionsView() {
         <p>C’est ce qu’on appelle une « application web » (PWA) : le même site, sans passer par un magasin d’applications. Il s’ouvre en plein écran, marche hors ligne, se met à jour tout seul et se désinstalle comme une app.</p>
         <p><b>Pourquoi c’est sûr :</b> rien n’est installé dans le système. Le site reste dans le navigateur, isolé du reste de l’appareil : il n’a pas accès à vos fichiers, contacts ou photos, et doit vous demander la permission pour votre position. Il ne vient que de cette adresse, en connexion chiffrée (https), et ses mises à jour aussi. Vos favoris et horaires téléchargés restent sur votre appareil, rien n’est envoyé ailleurs.</p></details>
       <h3>Hors ligne</h3>
-      <p class="small">Les arrêts et lignes consultés restent disponibles sans réseau. Téléchargez tout le réseau (environ 3 Mo) pour planifier n’importe quel trajet hors ligne.</p>
-      <button id="dl" class="wide">${icon("download")} Télécharger tous les horaires</button>
-      <progress id="pg" max="1" value="0" hidden></progress>
-      <p class="note">Les horaires téléchargés sont enregistrés dans ce navigateur, sur cet appareil uniquement (le cache du site) : rien n’est envoyé ailleurs. Effacer les données de navigation de ce site les supprime ; ils sont remplacés d’eux-mêmes à chaque nouvel horaire TEC.<span id="usage"></span></p>
+      <div id="offline"></div>
+      <p class="note">Les horaires sont enregistrés dans ce navigateur, sur cet appareil uniquement : rien n’est envoyé ailleurs. Effacer les données de ce site les supprime.</p>
       <h3>À propos</h3>
       <p class="small">LETEC+ web, version alpha. Horaires du ${esc(m.published)} (jeu ${esc(v.v)}), ${m.routes.length} lignes.<br>
       Source : LETEC – Open Data, CC BY 4.0. Carte © OpenStreetMap, OpenFreeMap.<br>
       Projet indépendant, non affilié au TEC.</p>
     </div>`;
-  const usage = async () => {
-    try {
-      const estimate = await navigator.storage?.estimate();
-      const box = document.getElementById("usage");
-      if (box && estimate?.usage) box.textContent = ` Espace utilisé par le site : ${megabytes(estimate.usage)}.`;
-    } catch { /* not available */ }
-  };
-  usage();
+  drawOffline();
   // The browser's own installer when it offers one; otherwise (iPhone, Firefox…) the steps to follow.
   document.getElementById("install")?.addEventListener("click", async () => {
     if (!installPrompt) { $("#install-steps").hidden = false; return; }
@@ -648,19 +713,6 @@ async function optionsView() {
     const { outcome } = await installPrompt.userChoice;
     if (outcome === "accepted") installPrompt = undefined;
     optionsView();
-  });
-  $("#dl").addEventListener("click", async () => {
-    const pg = $<HTMLProgressElement>("#pg");
-    pg.hidden = false;
-    $<HTMLButtonElement>("#dl").disabled = true;
-    try {
-      await downloadAll((done, total) => { pg.value = done / total; });
-      $("#dl").textContent = "Horaires disponibles hors ligne ✓";
-      usage();
-    } catch {
-      $("#dl").textContent = "Échec, réessayer";
-      $<HTMLButtonElement>("#dl").disabled = false;
-    }
   });
 }
 
@@ -985,6 +1037,8 @@ async function start() {
   const chips = $("#chips");
   new ResizeObserver(() => document.documentElement.style.setProperty("--chips-bottom", `${chips.getBoundingClientRect().bottom}px`)).observe(chips);
   if ("serviceWorker" in navigator && import.meta.env.PROD) navigator.serviceWorker.register("sw.js");
+  // The installed site keeps the whole timetable offline, downloaded by itself in the background.
+  if (installed()) syncOffline();
 }
 
 start().catch(error => {
