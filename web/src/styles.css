@@ -223,11 +223,19 @@ body.home #panel, body.home #panel-toggle { display: none; }
 
 /* Computers: a 440 px side panel under the search box, hidden on the bare map, foldable with the tab on its edge. */
 @media (min-width: 800px) {
-  #search { top: 12px; left: 12px; width: calc(var(--panel-width) - 24px); }
-  #results { top: 70px; left: 12px; width: calc(var(--panel-width) - 24px); max-height: min(70vh, 560px); }
-  #chips { top: 16px; left: calc(var(--panel-width) + 8px); right: 64px; }
-  #settings { top: 16px; }
-  #panel { top: 0; bottom: 0; left: 0; width: var(--panel-width); padding-top: 76px; box-shadow: 0 0 20px rgb(0 0 0 / .2); transition: transform .2s; }
+  /* Search bar about 30 % larger than the 416 x 52 px of before (548 x 60 px on a wide screen); the side panel
+     follows its width, without taking more than 42 % of a smaller window. */
+  :root { --panel-width: clamp(420px, 42vw, 572px); }
+  #search { top: 12px; left: 12px; width: calc(var(--panel-width) - 24px); height: 60px; border-radius: 30px; padding: 0 8px 0 10px; }
+  #search .logo { width: 42px; height: 42px; font-size: 20px; }
+  #search .alpha { font-size: 12px; padding: 4px 8px; margin-right: 6px; }
+  #search input { height: 56px; font-size: 17.5px; }
+  #search .icon-btn, #search .directions { width: 44px; height: 44px; }
+  #search .directions::before { top: 12px; bottom: 12px; }
+  #results { top: 78px; left: 12px; width: calc(var(--panel-width) - 24px); max-height: min(70vh, 600px); }
+  #chips { top: 22px; left: calc(var(--panel-width) + 8px); right: 64px; }
+  #settings { top: 20px; }
+  #panel { top: 0; bottom: 0; left: 0; width: var(--panel-width); padding-top: 84px; box-shadow: 0 0 20px rgb(0 0 0 / .2); transition: transform .2s; }
   #view { border-top: 1px solid var(--line); }
   body.panel-hidden #panel { transform: translateX(-100%); }
   /* Settings open on the right, under the gear that opens them. */
