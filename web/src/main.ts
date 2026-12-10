@@ -217,8 +217,8 @@ async function placeView(place: number) {
         <button id="fav" class="square${fav ? " on" : ""}" aria-label="${fav ? "Retirer des favoris" : "Ajouter aux favoris"}" aria-pressed="${fav}">${icon(fav ? "starOn" : "star")}</button>
       </div>
       <div class="actions">
-        <a class="outline" href="#j/${place}/">${icon("up")} <span class="long">Itinéraire depuis ici</span><span class="short">Depuis ici</span></a>
-        <a class="outline" href="#j//${place}">${icon("down")} <span class="long">Itinéraire vers ici</span><span class="short">Vers ici</span></a>
+        <a class="go-here" href="#j//${place}">${icon("directions")} Aller ici</a>
+        <a class="outline" href="#j/${place}/">${icon("up")} Partir d’ici</a>
       </div>
       <hr>
       <div class="section"><h3>Prochains départs</h3><button id="reload" class="square" aria-label="Actualiser">${icon("refresh")}</button></div>

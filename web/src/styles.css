@@ -28,8 +28,6 @@ button.wide { width: 100%; margin: 10px 0; min-height: 50px; display: flex; alig
 .small, small { font-size: 13px; }
 .pad { padding: 10px 18px; }
 
-.outline .short { display: none; }
-@media (max-width: 420px) { .outline .long { display: none; } .outline .short { display: inline; } }
 
 .square { width: 50px; height: 50px; flex: none; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 18px; background: var(--bg); padding: 0; }
 .square.on { background: var(--primary-soft); border-color: var(--primary-soft); color: var(--primary); }
@@ -44,6 +42,10 @@ h3 { font-size: 22px; margin: 18px 0 4px; font-weight: 700; }
 hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0 0; }
 
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+/* "Aller ici", as Google Maps' "Itinéraire" button: the main action of a stop. */
+.go-here { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 50px; border-radius: 25px; background: var(--primary); color: var(--on-primary); font-size: 15px; font-weight: 700; padding: 6px 14px; }
+.go-here:hover { filter: brightness(1.08); }
+@media (min-width: 800px) { .go-here { min-height: 42px; border-radius: 21px; font-size: 14px; } }
 .outline { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 50px; border: 1px solid var(--line); border-radius: 18px; color: var(--primary); font-size: 15px; padding: 6px 10px; text-align: center; }
 
 /* ---------- grouped lists (rounded cards with dividers) ---------- */
