@@ -4,8 +4,10 @@ Application non officielle
 LETEC+ est une application indépendante et non officielle. Elle n'est ni éditée, ni approuvée, ni soutenue par LETEC (TEC), l'OTW ou Belgian Mobility. Les noms LETEC et TEC appartiennent à leurs titulaires et ne servent ici qu'à désigner le réseau dont l'application affiche les données. Les horaires, positions et retards affichés peuvent être incomplets ou inexacts : en cas de doute, vérifiez auprès de l'opérateur.
 
 Données de transport
-Horaires, positions et perturbations : LETEC – Open Data, via Belgian Mobility (https://data.belgianmobility.io/fr/data.html?agency=tec).
+Source : LETEC – Open Data – date de mise à jour affichée sous les horaires et dans « Informations TEC ».
+Horaires, positions et perturbations publiés via Belgian Mobility (https://data.belgianmobility.io/fr/data.html?agency=tec).
 Licence : Creative Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
+Contient des données publiées à l'origine par LETEC, modifiées par LETEC+.
 Modifications : LETEC+ convertit ces données (découpage en blocs compressés, index de recherche, estimations de position et calcul d'itinéraires). Ces traitements sont le fait de LETEC+ et non de LETEC.
 
 Carte
