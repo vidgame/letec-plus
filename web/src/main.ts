@@ -717,6 +717,7 @@ function layout(kind: string) {
   document.body.classList.remove("panel-hidden");
   setSheet(isHome ? "peek" : kind === "n" ? "half" : document.body.dataset.sheet === "full" ? "full" : "half");
   document.querySelectorAll<HTMLAnchorElement>("#chips a").forEach(a => a.classList.toggle("active", a.getAttribute("href") === `#${kind}`));
+  $("#settings").classList.toggle("active", kind === "o");
   $("#q-clear").hidden = !$<HTMLInputElement>("#q").value && (isHome || !wide());
 }
 

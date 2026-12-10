@@ -148,11 +148,11 @@ button.chip { border: 0; font: inherit; font-weight: 700; }
 
 /* ---------- layout, as in Google Maps: the map fills the window; search and shortcuts float over it; a panel
    opens only when there is something to show (side bar on a computer, sliding sheet on a phone) ---------- */
-:root { --panel-width: 408px; --float: 0 1px 2px rgb(60 64 67 / .3), 0 2px 6px 2px rgb(60 64 67 / .15); }
+:root { --panel-width: 440px; --float: 0 1px 2px rgb(60 64 67 / .3), 0 2px 6px 2px rgb(60 64 67 / .15); }
 #view { overflow-y: auto; flex: 1; overscroll-behavior: contain; }
 
-#search { position: fixed; z-index: 6; display: flex; align-items: center; gap: 2px; height: 48px; padding: 0 4px 0 6px;
-  background: var(--bg); border-radius: 24px; box-shadow: var(--float); }
+#search { position: fixed; z-index: 6; display: flex; align-items: center; gap: 2px; height: 52px; padding: 0 6px 0 8px;
+  background: var(--bg); border-radius: 26px; box-shadow: var(--float); }
 #search .logo { flex: none; width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 900;
   font-size: 18px; letter-spacing: -1px; color: var(--navy); }
 #search .logo i { font-style: normal; color: var(--primary); }
@@ -162,7 +162,7 @@ button.chip { border: 0; font: inherit; font-weight: 700; }
   font-size: 11px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; line-height: 1.3; }
 #search .alpha:hover { background: #ffd98a; }
 @media (prefers-color-scheme: dark) { #search .alpha { background: #4a3610; color: #ffd27a; } #search .alpha:hover { background: #5c4414; } }
-#search input { flex: 1; min-width: 0; min-height: 0; height: 44px; padding: 0 6px; background: none; border-radius: 0; font-size: 16px; }
+#search input { flex: 1; min-width: 0; min-height: 0; height: 48px; padding: 0 6px; background: none; border-radius: 0; font-size: 16.5px; }
 #search input:focus-visible { outline: none; }
 #search input::-webkit-search-cancel-button { display: none; }
 .icon-btn { flex: none; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: none; color: var(--muted); }
@@ -171,6 +171,11 @@ button.chip { border: 0; font: inherit; font-weight: 700; }
 #search .directions::before { content: ""; position: absolute; left: -4px; top: 10px; bottom: 10px; border-left: 1px solid var(--line); }
 #search .directions:hover { background: var(--primary-soft); }
 
+/* Settings: a plain gear in the top right corner, as Google Maps keeps its account button there. */
+#settings { position: fixed; z-index: 5; top: 12px; right: 12px; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--bg); color: var(--muted); box-shadow: var(--float); }
+#settings:hover { background: var(--soft); color: var(--ink); }
+#settings.active { background: var(--primary-soft); color: var(--primary); }
 #results { position: fixed; z-index: 7; background: var(--bg); border-radius: 16px; box-shadow: var(--float); overflow-y: auto; padding: 4px 0; }
 #results .row { min-height: 52px; padding: 8px 14px; font-size: 15px; }
 /* Search box: a stop row and its "itinerary to here" button side by side; shortcuts and section labels when empty. */
@@ -210,12 +215,13 @@ body.home #panel, body.home #panel-toggle { display: none; }
 #handle { display: none; }
 @media (prefers-reduced-motion: reduce) { #panel, #panel-toggle { transition: none !important; } }
 
-/* Computers: a 408 px side panel under the search box, hidden on the bare map, foldable with the tab on its edge. */
+/* Computers: a 440 px side panel under the search box, hidden on the bare map, foldable with the tab on its edge. */
 @media (min-width: 800px) {
   #search { top: 12px; left: 12px; width: calc(var(--panel-width) - 24px); }
-  #results { top: 66px; left: 12px; width: calc(var(--panel-width) - 24px); max-height: min(70vh, 560px); }
-  #chips { top: 14px; left: calc(var(--panel-width) + 8px); right: 60px; }
-  #panel { top: 0; bottom: 0; left: 0; width: var(--panel-width); padding-top: 72px; box-shadow: 0 0 20px rgb(0 0 0 / .2); transition: transform .2s; }
+  #results { top: 70px; left: 12px; width: calc(var(--panel-width) - 24px); max-height: min(70vh, 560px); }
+  #chips { top: 16px; left: calc(var(--panel-width) + 8px); right: 64px; }
+  #settings { top: 16px; }
+  #panel { top: 0; bottom: 0; left: 0; width: var(--panel-width); padding-top: 76px; box-shadow: 0 0 20px rgb(0 0 0 / .2); transition: transform .2s; }
   #view { border-top: 1px solid var(--line); }
   body.panel-hidden #panel { transform: translateX(-100%); }
   #panel-toggle { position: fixed; z-index: 3; top: 50%; left: var(--panel-width); width: 23px; height: 48px; margin-top: -24px; padding: 0;
@@ -251,14 +257,21 @@ body.home #panel, body.home #panel-toggle { display: none; }
 /* Phones: search pill and shortcuts on top, the map in full, and a sheet that slides up from the bottom (drag or
    tap its handle: low, half or full height). */
 @media (max-width: 799px) {
-  #search { top: calc(10px + env(safe-area-inset-top)); left: 12px; right: 12px; }
-  #results { top: calc(64px + env(safe-area-inset-top)); left: 12px; right: 12px; max-height: 60vh; }
-  #chips { top: calc(66px + env(safe-area-inset-top)); left: 0; right: 0; padding: 2px 12px 8px; }
+  #search { top: calc(10px + env(safe-area-inset-top)); left: 12px; right: 64px; }
+  #settings { top: calc(14px + env(safe-area-inset-top)); right: 12px; }
+  /* room for the whole hint next to the gear */
+  #search { padding: 0 4px 0 4px; right: 62px; }
+  #search .logo { width: 32px; }
+  #search .alpha { margin-right: 2px; padding: 3px 5px; }
+  #search .directions { margin-left: 4px; }
+  #search input { padding: 0 4px; }
+  #results { top: calc(68px + env(safe-area-inset-top)); left: 12px; right: 12px; max-height: 60vh; }
+  #chips { top: calc(70px + env(safe-area-inset-top)); left: 0; right: 0; padding: 2px 12px 8px; }
   #panel-toggle { display: none; }
   #panel { left: 0; right: 0; bottom: 0; border-radius: 18px 18px 0 0; box-shadow: 0 -2px 14px rgb(0 0 0 / .18); transition: height .25s;
     padding-bottom: env(safe-area-inset-bottom); height: 55vh; height: 55dvh; }
   body[data-sheet="peek"] #panel { height: 30vh; height: 30dvh; }
-  body[data-sheet="full"] #panel { height: calc(100vh - 66px - env(safe-area-inset-top)); height: calc(100dvh - 66px - env(safe-area-inset-top)); }
+  body[data-sheet="full"] #panel { height: calc(100vh - 70px - env(safe-area-inset-top)); height: calc(100dvh - 70px - env(safe-area-inset-top)); }
   body[data-sheet="full"] #chips, body[data-sheet="full"] #results { display: none; }
   #handle { display: flex; flex: none; height: 24px; padding: 0; border: 0; border-radius: 0; background: none; justify-content: center; align-items: center; touch-action: none; cursor: grab; }
   #handle span { width: 36px; height: 4px; border-radius: 2px; background: #bfc4ce; }
