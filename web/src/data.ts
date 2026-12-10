@@ -248,9 +248,19 @@ export async function downloadAll(progress: (done: number, total: number) => voi
   const queue = m.routes.map(r => r.index);
   const worker = async () => {
     for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
-      const response = await fetch(`${DATA}${v}/r/${next}.json`);
-      if (!response.ok) throw new Error(`${response.status}`);
-      await response.arrayBuffer();
+      // Each file is tried three times: one dropped request (or the service worker being replaced by a new version
+      // in the middle) must not throw away the whole download.
+      for (let attempt = 1; ; attempt++) {
+        try {
+          const response = await fetch(`${DATA}${v}/r/${next}.json`);
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          await response.arrayBuffer();
+          break;
+        } catch (error) {
+          if (attempt >= 3) throw new Error(`ligne ${m.routes[next]?.short ?? next} : ${error instanceof Error ? error.message : error}`);
+          await new Promise(resolve => setTimeout(resolve, 800 * attempt));
+        }
+      }
       progress(++done, m.routes.length);
     }
   };

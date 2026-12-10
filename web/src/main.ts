@@ -602,30 +602,39 @@ function stored<T>(key: string): T | null {
 }
 const OFFLINE_KEY = "letec.offline";
 const DATA_CACHE = "letec-data-v2"; // same name as in sw.js
-const offline = { running: false, done: 0, total: 0, failed: false };
+const offline = { running: false, done: 0, total: 0, failed: false, reason: "" };
 
-async function syncOffline() {
-  if (offline.running || !("serviceWorker" in navigator) || !import.meta.env.PROD) return;
-  if ((navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return;
-  const { v } = await version();
-  if (stored<string>(OFFLINE_KEY) === v) return;
-  offline.running = true; offline.failed = false; offline.done = 0; offline.total = 0;
+async function syncOffline(manual = false) {
+  if (offline.running) return;
+  offline.running = true; offline.failed = false; offline.reason = ""; offline.done = 0; offline.total = 0;
   drawOffline();
   try {
+    if (!("serviceWorker" in navigator) || !import.meta.env.PROD) throw new Error("ce navigateur ne peut pas garder le site hors ligne");
+    if (!manual && (navigator as { connection?: { saveData?: boolean } }).connection?.saveData) { offline.running = false; return; }
+    const { v } = await version();
+    // Already there (perhaps downloaded by another window of the site): nothing to fetch.
+    if (stored<string>(OFFLINE_KEY) === v) return;
     // The files must go through the service worker to be stored: wait until it controls this page.
     await navigator.serviceWorker.ready;
     if (!navigator.serviceWorker.controller) {
-      await new Promise(resolve => navigator.serviceWorker.addEventListener("controllerchange", resolve, { once: true }));
+      await new Promise<void>((resolve, reject) => {
+        navigator.serviceWorker.addEventListener("controllerchange", () => resolve(), { once: true });
+        setTimeout(() => reject(new Error("le service worker ne répond pas, rechargez la page")), 15000);
+      });
     }
     await downloadAll((done, total) => { offline.done = done; offline.total = total; drawOffline(); });
     try { localStorage.setItem(OFFLINE_KEY, JSON.stringify(v)); } catch { /* private mode */ }
-  } catch {
+  } catch (error) {
     offline.failed = true;
+    offline.reason = error instanceof Error ? error.message : String(error);
+    console.error("Téléchargement des horaires", error);
   } finally {
     offline.running = false;
     drawOffline();
   }
 }
+// Another window of the site (the browser tab that installed it, say) may finish the download: show it here too.
+window.addEventListener("storage", e => { if (e.key === OFFLINE_KEY) drawOffline(); });
 
 /** Space the stored timetable takes on this device, as stored (gzipped). */
 async function timetableBytes() {
@@ -645,19 +654,21 @@ async function drawOffline() {
     box.innerHTML = `<p class="small">Les arrêts et lignes consultés restent disponibles sans réseau. Installez le site pour avoir tous les horaires hors ligne : ils se téléchargent alors tout seuls (environ 2 Mo).</p>`;
     return;
   }
-  const { v } = await version();
+  const v = await version().then(x => x.v, () => "");
+  if (!box.isConnected) return;
   if (offline.running) {
     const share = offline.total ? offline.done / offline.total : 0;
     box.innerHTML = `<p class="small">Téléchargement de tous les horaires… ${Math.round(share * 100)} %</p><progress max="1" value="${share}"></progress>`;
-  } else if (offline.failed) {
-    box.innerHTML = `<p class="small">Le téléchargement des horaires n’a pas abouti.</p><button id="dl" class="wide">${icon("download")} Réessayer</button>`;
-    $("#dl").addEventListener("click", () => syncOffline());
-  } else if (stored<string>(OFFLINE_KEY) === v) {
+  } else if (v && stored<string>(OFFLINE_KEY) === v) {
     const bytes = await timetableBytes();
     if (!box.isConnected) return;
     box.innerHTML = `<p class="small">${icon("star")} Tous les horaires sont disponibles hors ligne${bytes ? ` (${megabytes(bytes)} sur cet appareil)` : ""}. Ils se mettent à jour tout seuls.</p>`;
+  } else if (offline.failed) {
+    box.innerHTML = `<p class="small">Le téléchargement des horaires n’a pas abouti${offline.reason ? ` (${esc(offline.reason)})` : ""}.</p><button id="dl" class="wide">${icon("download")} Réessayer</button>`;
+    $("#dl").addEventListener("click", () => syncOffline(true));
   } else {
-    box.innerHTML = `<p class="small">Tous les horaires seront téléchargés automatiquement (environ 2 Mo).</p>`;
+    box.innerHTML = `<p class="small">Tous les horaires seront téléchargés automatiquement (environ 2 Mo).</p><button id="dl" class="wide">${icon("download")} Télécharger maintenant</button>`;
+    $("#dl").addEventListener("click", () => syncOffline(true));
   }
 }
 

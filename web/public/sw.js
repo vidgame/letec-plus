@@ -65,8 +65,9 @@ async function packed(event) {
   const store = canPack
     ? new Response(new Blob([body]).stream().pipeThrough(new CompressionStream("gzip")), { headers: { "Content-Type": type, [PACKED]: "1" } })
     : new Response(body, { headers: { "Content-Type": type } });
-  // Stored before answering: a page that downloads every file and then measures the cache sees all of them.
-  await cache.put(request, store);
+  // Stored before answering: a page that downloads every file and then measures the cache sees all of them. A file
+  // that cannot be stored (storage full, cache being replaced) is still answered: storing is a bonus, not a condition.
+  try { await cache.put(request, store); } catch { /* answered anyway */ }
   return new Response(body, { headers: { "Content-Type": type } });
 }
 
