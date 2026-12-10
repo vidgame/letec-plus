@@ -107,6 +107,21 @@ private class TripTables(db: SQLiteDatabase) {
     }
 }
 
+/** Space taken by the offline schedule: its database, and the blocks kept so later updates only fetch patches. */
+internal class ScheduleStorage(val database: Long, val updates: Long) {
+    val total get() = database + updates
+
+    companion object {
+        fun measure(context: Context): ScheduleStorage {
+            val directory = File(context.noBackupFilesDir, "tec")
+            fun size(file: File): Long = if (file.isDirectory) file.listFiles()?.sumOf(::size) ?: 0L else file.length()
+            // The database with its journal; everything else there is the block cache and update leftovers.
+            val database = directory.listFiles()?.filter { it.name.startsWith("schedule-v1.db") }?.sumOf(::size) ?: 0L
+            return ScheduleStorage(database, size(directory) - database)
+        }
+    }
+}
+
 internal class TecSchedule(context: Context) {
     private val preferences = context.getSharedPreferences("tec_schedule", Context.MODE_PRIVATE)
     private val directory = File(context.noBackupFilesDir, "tec")
