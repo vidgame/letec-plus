@@ -270,3 +270,45 @@ class SchedulePublisherTest(unittest.TestCase):
                     self.assertEqual(hashlib.sha256(raw).hexdigest(), block["sha256"])
                     self.assertEqual(raw, self.v2_raw(block["sha256"]))
             self.assertEqual(decoded.read(1), b"")
+
+    def test_shapes_are_published_simplified_like_the_app_does(self):
+        # Along a parallel at 50.4°: 0.0001° of longitude is about 7 m, 0.00003° of latitude about 3.3 m.
+        self.tables["shapes.txt"] = [
+            "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence",
+            "s1,50.400000,4.400000,1",
+            "s1,50.400016,4.400100,2",  # 0.1 m off the line from 1 to 3: dropped
+            "s1,50.400030,4.400200,3",  # 3.3 m off the line from 1 to 5: kept
+            "s1,50.400031,4.400250,3",  # repeated sequence: the app keeps the first one
+            "s1,north,4.400250,4",  # unreadable: the app skips it
+            "s1,50.400015,4.400300,5",  # on the line from 3 to 6: dropped
+            "s1,50.400000,4.400400,6",
+            "s2,50.500000,4.500000,1",
+            "s2,50.500000,4.500100,2",
+        ]
+        manifest = self.publish()
+        rows = self.decode(self.table(manifest, "shapes.txt"))
+        self.assertEqual(rows[0], "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence")
+        self.assertEqual(sorted(rows[1:]), [
+            "s1,50.400000,4.400000,1",
+            "s1,50.400000,4.400400,6",
+            "s1,50.400030,4.400200,3",
+            "s2,50.500000,4.500000,1",
+            "s2,50.500000,4.500100,2",
+        ])
+        rows = self.tables["shapes.txt"]
+        rows[1:] = reversed(rows[1:])
+        # Same blocks whatever the order of the archive, so an unchanged shape keeps its block and patches still apply.
+        self.assertEqual(manifest, self.publish())
+
+    def test_coordinates_are_read_like_the_app(self):
+        from server.publish_schedule import micro_degrees
+        self.assertEqual(micro_degrees("50.4"), 50_400_000)
+        self.assertEqual(micro_degrees("+4.1234565"), 4_123_457)
+        self.assertEqual(micro_degrees("-4.1234565"), -4_123_456)
+        self.assertEqual(micro_degrees("-4.12345651"), -4_123_457)
+        self.assertEqual(micro_degrees("-4.1234566"), -4_123_457)
+        self.assertEqual(micro_degrees(".5"), 500_000)
+        self.assertIsNone(micro_degrees(""))
+        self.assertIsNone(micro_degrees("."))
+        self.assertIsNone(micro_degrees("1e5"))
+        self.assertIsNone(micro_degrees(" 50.4"))

@@ -62,9 +62,11 @@ fait en Python, là où le GTFS est déjà chargé pour publier les horaires.
 - Une course absente des instantanés depuis 15 min est écrite (une seule écriture SQL par course). Le délai se
   mesure sur l'heure du dernier instantané, pas sur l'horloge : une panne du flux n'écrit pas les courses en cours.
 - Une course reprise par TEC après une annulation est enregistrée comme non annulée (le dernier état gagne).
-- Les courses en cours ne vivent qu'en mémoire, et Cloudflare évince un Durable Object après 70 à 140 s sans
-  activité : l'alarme se réveille donc **toutes les 60 s** pour le garder en mémoire, mais ne lit le flux qu'une fois
-  par `delay_collect_seconds`. Sans ce réveil, chaque collecte repartait d'une instance vide et rien n'était écrit.
+- Les courses en cours ne vivent qu'en mémoire. Un Durable Object sans minuterie en attente est « hibernable » et
+  sort de la mémoire **10 s** après la dernière requête ; sinon après 70 à 140 s sans événement. Le relais garde donc
+  une minuterie en attente (`keepAlive`) et l'alarme se réveille **toutes les 60 s**, mais ne lit le flux qu'une fois
+  par `delay_collect_seconds`. Sans les deux, l'instance redémarrait toutes les 20 à 60 s et rien n'était écrit.
+  `/history/status` donne `instance_since` (démarrage de l'instance) et `alarms` pour le vérifier.
 - Si le Durable Object est évincé quand même (déploiement, redémarrage), les courses en cours repartent de zéro et sont fusionnées avec la ligne déjà
   écrite. On perd au pire quelques valeurs.
 
