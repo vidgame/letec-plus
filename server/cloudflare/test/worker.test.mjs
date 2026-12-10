@@ -25,13 +25,16 @@ function relay(stored = {}, env = {}) {
   return { object, ready: () => ready, alarm: () => alarm };
 }
 
-test("collection is off by default, and starts once switched on with a Belgian Mobility key", async () => {
-  const off = relay();
-  await off.ready();
-  assert.equal(off.alarm(), null);
-  const on = relay({ settings: { collect_delays: true } });
+test("collection is on by default with a Belgian Mobility key, and stays off once switched off", async () => {
+  const on = relay();
   await on.ready();
   assert.ok(on.alarm());
+  const off = relay({ settings: { collect_delays: false } });
+  await off.ready();
+  assert.equal(off.alarm(), null);
+  const noKey = relay({}, { BMC_API_KEY: "" });
+  await noKey.ready();
+  assert.equal(noKey.alarm(), null);
 });
 
 test("each alarm reads trip-update once and stores finished trips", async t => {

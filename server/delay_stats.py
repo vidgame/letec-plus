@@ -27,9 +27,13 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-TIMEZONE = ZoneInfo("Europe/Brussels")
+try:
+    TIMEZONE = ZoneInfo("Europe/Brussels")
+except ZoneInfoNotFoundError as error:
+    # Windows has no system time zone database: Python then needs the tzdata package.
+    raise SystemExit("Fuseau Europe/Brussels introuvable, installe-le : pip install tzdata") from error
 SLOT_SECONDS = 30 * 60
 # Below this many observations a bucket is not published: one bad day would decide the prediction.
 MIN_SAMPLES = 8

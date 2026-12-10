@@ -1,7 +1,8 @@
 # Prévision des retards — base de travail
 
 > État : **collecte active, rien n'est visible dans l'app.** Le relais collecte les retards dès qu'il a une clé
-> Belgian Mobility (case à décocher dans `/admin` pour l'arrêter). Le workflow **Retards TEC** exporte l'historique
+> Belgian Mobility (case « Collecter les retards » à décocher dans `/admin` pour l'arrêter). Le workflow
+> **Retards TEC** exporte l'historique
 > chaque semaine, le résout avec le GTFS et évalue les prévisions. L'affichage dans l'app attend 4 semaines de
 > données et une évaluation concluante.
 
@@ -90,9 +91,9 @@ Le nombre de courses par jour se lit dans `/history/status` après une journée 
 
 1. Déployer le Worker (`npx wrangler deploy --config server/cloudflare/wrangler.toml`). Pas de nouvelle
    migration : les tables sont créées au démarrage.
-2. La collecte est **désactivée par défaut**. La démarrer : `/admin` → **Historique des retards** → cocher
-   « Collecter les retards ». Elle ne tourne que si le relais a une clé Belgian Mobility (l'accès public n'autorise
-   qu'environ 80 appels par jour). Pour l'arrêter : décocher la même case.
+2. La collecte est **active par défaut** et démarre au déploiement. Elle ne tourne que si le relais a une clé
+   Belgian Mobility (l'accès public n'autorise qu'environ 80 appels par jour). Pour l'arrêter : `/admin` →
+   **Historique des retards** → décocher « Collecter les retards » (la recocher pour la reprendre).
 3. Elle passe par le même cache et le même budget que les utilisateurs : si une app a demandé `trip-update` il y a
    moins de 30 s, aucun appel supplémentaire n'est fait.
 4. Vérifier qu'elle tourne : `https://<relais>/history/status` (public : compteurs par jour, dernier instantané,
@@ -100,7 +101,8 @@ Le nombre de courses par jour se lit dans `/history/status` après une journée 
 5. Export : le workflow **Retards TEC** (chaque lundi, ou « Run workflow » à la main) lit `/history/trips` avec
    un jeton OIDC de GitHub Actions. Le relais n'accepte que les jetons de la branche `main` du dépôt nommé par
    `LETEC_HISTORY_REPOSITORY` (`wrangler.toml`) : **aucun secret à créer**. Pour un export à la main, définir
-   en plus `wrangler secret put LETEC_HISTORY_TOKEN` (au moins 32 caractères aléatoires) puis :
+   en plus `wrangler secret put LETEC_HISTORY_TOKEN` (au moins 32 caractères aléatoires) puis (sous Windows,
+`pip install tzdata` d'abord : Python n'y trouve pas le fuseau Europe/Brussels) :
 
 ```sh
 LETEC_HISTORY_TOKEN=… python -m server.delay_stats --relay https://<relais> --gtfs gtfs.zip \
@@ -160,7 +162,7 @@ et plusieurs historiques (`--history` répété, par exemple les artefacts des s
 ## Reste à faire
 
 - [x] Lancer `inspect-trip-updates.mjs` sur des instantanés réels et trancher les 4 questions ci-dessus
-- [x] Activer la collecte (par défaut avec une clé), export automatique sans secret (OIDC)
+- [x] Activer la collecte (par défaut avec une clé, case dans `/admin`), export automatique sans secret (OIDC)
 - [ ] Vérifier le volume et les quotas au bout de 2–3 jours (`/history/status`)
 - [ ] Première résolution GTFS (workflow **Retards TEC**) : taux de courses et d'arrêts retrouvés
 - [ ] Remplir le calendrier (fériés, vacances scolaires)
