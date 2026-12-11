@@ -2,18 +2,18 @@
 #
 #   Publier-LETEC.cmd                                              fenêtre
 #   tools\LetecPublisher.ps1 -Build -Notes "…"                     compile, vérifie, signe, sans publier
-#   tools\LetecPublisher.ps1 -Build -Notes "…" -Publish            … et publie (supprime les anciennes releases)
+#   tools\LetecPublisher.ps1 -Build -Notes "…" -Publish            … et publie
 #   tools\LetecPublisher.ps1 -Apk chemin.apk -Notes "…" -Publish   publie une APK de release existante
 #
 # Chaque publication : lit la dernière version sur GitHub, refuse une version inférieure ou égale, signe avec la clé
 # de release (%USERPROFILE%\.letec), crée la release en brouillon, envoie l'APK et update.json, la rend publique,
-# vérifie ce que voient les apps, puis supprime les releases précédentes.
+# vérifie ce que voient les apps. Les anciennes releases restent sur GitHub.
 param(
     [string]$Apk,
     [switch]$Build,
     [string]$Notes = '',
     [switch]$Publish,
-    [switch]$KeepOld,
+    [switch]$KeepOld, # sans effet : les anciennes releases ne sont plus supprimées
     # Dépôt GitHub de destination (propriétaire/nom) et fichier release.properties de la clé ; mémorisés pour la suite.
     [string]$Repo,
     [string]$SigningProperties
@@ -458,30 +458,14 @@ function Publish-Release($Signed, [string]$UpdateJson, $Info, [string]$ReleaseNo
         try { $seen = Get-UrlJson "https://github.com/$Repo/releases/latest/download/update.json" } catch { $seen = $null }
     }
     if (!$seen -or $seen.versionCode -ne $Info.Code) {
-        Stop-Publish 'La release est publiée, mais GitHub ne la montre pas encore comme la dernière version.' 'Attends quelques minutes puis vérifie la page des releases ; les anciennes releases n''ont pas été supprimées.'
+        Stop-Publish 'La release est publiée, mais GitHub ne la montre pas encore comme la dernière version.' 'Attends quelques minutes puis vérifie la page des releases.'
     }
     Write-Log "Publiée : https://github.com/$Repo/releases/tag/$tag"
     $release
 }
 
-# Supprime les releases (et leurs tags) autres que celle qui vient d'être publiée.
-function Remove-OldReleases($Keep) {
-    # Windows PowerShell 5.1 : ConvertFrom-Json rend un tableau JSON comme un seul objet ; ForEach-Object l'énumère.
-    $all = @(Invoke-GhApi @("repos/$Repo/releases?per_page=100") 'La lecture des releases' | ForEach-Object { $_ })
-    $old = @($all | Where-Object { $_.id -ne $Keep.id })
-    $index = 0
-    foreach ($release in $old) {
-        $index++
-        Set-Progress 'Suppression des anciennes versions' (100 * $index / $old.Count) $release.tag_name
-        $result = Invoke-Tool 'gh' @('release', 'delete', $release.tag_name, '--repo', $Repo, '--yes', '--cleanup-tag')
-        if ($result.Code -ne 0) { Write-Log "Impossible de supprimer $($release.tag_name) : $(($result.Errors | Select-Object -First 1) -join ' ')" }
-        else { Write-Log "Ancienne version supprimée : $($release.tag_name)" }
-    }
-    if (!$old.Count) { Write-Log 'Aucune ancienne version à supprimer.' }
-}
-
 # ---------- Enchaînement ----------
-function Invoke-Pipeline([string]$ApkPath, [bool]$FromSource, [string]$ReleaseNotes, [bool]$Send, [bool]$DeleteOld) {
+function Invoke-Pipeline([string]$ApkPath, [bool]$FromSource, [string]$ReleaseNotes, [bool]$Send) {
     $script:LastConsolePercent = -1
     Set-Progress 'Vérifications préalables' -1
     $tools = Get-BuildTools
@@ -510,7 +494,6 @@ function Invoke-Pipeline([string]$ApkPath, [bool]$FromSource, [string]$ReleaseNo
         return @{ Info = $info; Url = $null }
     }
     $release = Publish-Release $signed $json $info $notesText
-    if ($DeleteOld) { Remove-OldReleases $release }
     Set-Progress "LETEC+ $($info.Name) est publiée" 100
     @{ Info = $info; Url = "https://github.com/$Repo/releases/tag/v$($info.Name)" }
 }
@@ -523,7 +506,7 @@ function Format-Error($ErrorRecord) {
 
 if (!$Gui) {
     try {
-        $result = Invoke-Pipeline $Apk $Build.IsPresent $Notes $Publish.IsPresent (-not $KeepOld.IsPresent)
+        $result = Invoke-Pipeline $Apk $Build.IsPresent $Notes $Publish.IsPresent
         if ($result.Url) { Write-Host "Publiée : $($result.Url)" }
     } catch {
         $failure = Format-Error $_
@@ -609,9 +592,8 @@ $source.Controls.AddRange(@($sourceButtons, $selected))
 
 $notesCard = New-Card 'Notes de version (affichées dans l''app)'
 $notesBox = New-Object System.Windows.Forms.TextBox -Property @{ Multiline = $true; ScrollBars = 'Vertical'; Height = 64; Dock = 'Top'; Text = $Notes; Margin = '0,0,0,0' }
-$deleteOld = New-Object System.Windows.Forms.CheckBox -Property @{ Text = 'Supprimer les anciennes versions de GitHub après la publication'; AutoSize = $true; Checked = $true; Margin = '0,8,0,0' }
-$testOnly = New-Object System.Windows.Forms.CheckBox -Property @{ Text = 'Test : tout préparer (compilation, signature) sans publier'; AutoSize = $true; Margin = '0,2,0,0' }
-$notesCard.Controls.AddRange(@($notesBox, $deleteOld, $testOnly))
+$testOnly = New-Object System.Windows.Forms.CheckBox -Property @{ Text = 'Test : tout préparer (compilation, signature) sans publier'; AutoSize = $true; Margin = '0,8,0,0' }
+$notesCard.Controls.AddRange(@($notesBox, $testOnly))
 
 $run = New-Card 'Publication'
 $go = New-Button 'Signer et publier' $true
@@ -640,7 +622,7 @@ $script:Project = $null
 function Show-Status([string]$Text, [System.Drawing.Color]$Color) { $status.Text = $Text; $status.ForeColor = $Color }
 
 function Set-Busy([bool]$Busy) {
-    foreach ($control in $choose, $buildButton, $go, $notesBox, $testOnly, $deleteOld, $refresh, $repoBox, $repoSave, $keyBrowse) { $control.Enabled = -not $Busy }
+    foreach ($control in $choose, $buildButton, $go, $notesBox, $testOnly, $refresh, $repoBox, $repoSave, $keyBrowse) { $control.Enabled = -not $Busy }
     if (-not $Busy) {
         $go.Enabled = [bool]($script:ChosenApk -or $script:FromSource)
         if ($bar.Style -eq 'Marquee') { $bar.Style = 'Continuous'; $bar.Value = 0 }
@@ -774,9 +756,8 @@ $buildButton.Add_Click({
 $go.Add_Click({
     $send = -not $testOnly.Checked
     if ($send) {
-        $what = if ($deleteOld.Checked) { "`n`nLes anciennes versions seront supprimées de GitHub." } else { '' }
         $answer = [System.Windows.Forms.MessageBox]::Show($form,
-            "Publier cette version sur GitHub ? Elle sera proposée à toutes les apps installées.$what",
+            "Publier cette version sur GitHub ? Elle sera proposée à toutes les apps installées.",
             'Publier LETEC+', 'YesNo', 'Question')
         if ($answer -ne 'Yes') { return }
     }
@@ -785,7 +766,7 @@ $go.Add_Click({
     $log.Clear()
     Set-Busy $true
     try {
-        $result = Invoke-Pipeline $script:ChosenApk $script:FromSource $notesBox.Text $send $deleteOld.Checked
+        $result = Invoke-Pipeline $script:ChosenApk $script:FromSource $notesBox.Text $send
         if ($result.Url) {
             $link.Text = $result.Url
             $link.Visible = $true
