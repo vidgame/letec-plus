@@ -33,7 +33,7 @@ button.wide { width: 100%; margin: 10px 0; min-height: 50px; display: flex; alig
 .square.on { background: var(--primary-soft); border-color: var(--primary-soft); color: var(--primary); }
 
 /* ---------- headings ---------- */
-.head { display: flex; align-items: center; gap: 14px; position: sticky; top: 0; background: var(--bg); z-index: 1; padding: 14px 18px 8px; }
+.head { display: flex; align-items: center; gap: 14px; position: sticky; top: 0; background: var(--bg); z-index: 5; padding: 14px 18px 8px; }
 h2 { font-size: 26px; line-height: 1.15; margin: 0; flex: 1; min-width: 0; font-weight: 700; }
 h3 { font-size: 22px; margin: 18px 0 4px; font-weight: 700; }
 .title { font-size: 28px; line-height: 1.15; font-weight: 700; margin: 6px 0 2px; overflow-wrap: anywhere; }
@@ -71,7 +71,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0 0; }
 
 /* ---------- trip: timeline like the phone's "Fiche horaire" ---------- */
 .towards { display: flex; align-items: center; gap: 10px; margin: 6px 0 0; padding: 14px 16px; border-radius: 22px; background: var(--primary-soft); font-size: 20px; font-weight: 700; }
-.timeline { list-style: none; margin: 0; padding: 8px 18px 20px; }
+.timeline { list-style: none; margin: 0; padding: 8px 18px 20px; isolation: isolate; }
 .timeline li { display: grid; grid-template-columns: 58px 22px minmax(0, 1fr) auto; align-items: center; column-gap: 12px; min-height: 54px; position: relative; }
 .timeline li::before { content: ""; grid-column: 2; grid-row: 1; justify-self: center; width: 12px; height: 12px; border-radius: 50%; background: var(--bg); border: 3px solid var(--primary); z-index: 1; }
 .timeline li::after { content: ""; position: absolute; left: calc(58px + 12px + 10px); top: 0; bottom: 0; width: 3px; background: var(--primary-soft); }
