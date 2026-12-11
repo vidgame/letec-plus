@@ -456,7 +456,7 @@ export async function placeFromPoint(label: string, lat: number, lon: number, ra
   const s = await stops();
   const list: { stop: number; walk: number }[] = [];
   for (let i = 0; i < s.id.length; i++) {
-    if (Math.abs(s.lat[i] - lat) > 0.01) continue;
+    if (Math.abs(s.lat[i] - lat) > radius / 111_000) continue;
     const meters = distanceMeters(lat, lon, s.lat[i], s.lon[i]);
     if (meters <= radius) list.push({ stop: i, walk: walkMinutes(meters) });
   }

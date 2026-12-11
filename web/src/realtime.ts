@@ -51,14 +51,22 @@ export async function feed(endpoint: Endpoint): Promise<Feed | undefined> {
   return entry.pending;
 }
 
-export const status = (endpoint: Endpoint) => cache.get(endpoint)?.error;
+/** Past ten minutes, the TEC's last reading is too old to show as live (the relay may be stuck on an old copy). */
+const STALE_SECONDS = 600;
+const isStale = (f: Feed | undefined) => !!f?.timestamp && Date.now() / 1000 - f.timestamp > STALE_SECONDS;
+export const STALE = "Le dernier relevé TEC est trop ancien";
+
+export const status = (endpoint: Endpoint) => {
+  const entry = cache.get(endpoint);
+  return entry?.error ?? (endpoint !== "alert" && isStale(entry?.feed) ? STALE : undefined);
+};
 
 let indexed: { feed: Feed; byTrip: Map<string, TripUpdate> } | undefined;
 
 /** Trip updates keyed by "<trip id>|<YYYYMMDD>". */
 export async function tripUpdates(): Promise<Map<string, TripUpdate> | undefined> {
   const f = await feed("trip-update");
-  if (!f) return undefined;
+  if (!f || isStale(f)) return undefined;
   if (indexed?.feed !== f) {
     const byTrip = new Map<string, TripUpdate>();
     for (const u of f.tripUpdates) {
@@ -107,7 +115,7 @@ export const updateKey = (tripId: string, date: string) => `${tripId}|${compactD
 /** Vehicles seen in the last 3 minutes. */
 export async function vehicles(): Promise<Vehicle[]> {
   const f = await feed("vehicle-position");
-  if (!f) return [];
+  if (!f || isStale(f)) return [];
   const now = Date.now() / 1000;
   return f.vehicles.filter(v => Number.isFinite(v.lat) && Number.isFinite(v.lon) && v.lat !== 0 &&
     (!v.timestamp || now - v.timestamp < 180));

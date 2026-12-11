@@ -421,3 +421,5 @@ label.day input { position: absolute; inset: 0; opacity: 0; cursor: pointer; min
 .rf-day input { flex: 1; min-width: 0; }
 .rf-day .square { width: 36px; height: 36px; flex: none; }
 .rf-day .square[hidden] { display: none; }
+.journey .legend { margin: 0 16px 10px; font-size: 12.5px; color: var(--muted); }
+#live-note { margin-top: 8px; }

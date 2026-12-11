@@ -1,6 +1,6 @@
 import "./styles.css";
 import {
-  departures, downloadAll, fold, meta, nearby, route, runs, scheduledPositions, searchPlaces, stops, version,
+  calendarRange, departures, downloadAll, distanceMeters, fold, meta, nearby, route, runs, scheduledPositions, searchPlaces, stops, version,
   type Departure, type Meta, type Pattern, type Route, type Stops, type Trip,
 } from "./data.ts";
 import {
@@ -13,7 +13,7 @@ import type { AppMap, Feature, VehicleKind } from "./map.ts";
 import { legColor, METRO, NAVY } from "./palette.ts";
 import { debounced, searchAddresses, type FoundPlace } from "./places.ts";
 import {
-  centreOf, journeyKey, journeyWalk, MAX_TRANSFERS, placeFromPlace, placeFromPoint, placeFromRef, plan, planArriving, SORTS, sortJourneys,
+  centreOf, journeyKey, journeyWalk, MAX_TRANSFERS, placeFromPlace, placeFromPoint, placeFromRef, plan, planArriving, type PlaceRef, SORTS, sortJourneys,
   type Journey, type Leg, type Place, type Sort,
 } from "./planner.ts";
 import { gpsLive } from "./gps.ts";
@@ -51,6 +51,7 @@ const ICONS: Record<string, string> = {
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   lines: '<path d="M4 6h16M4 12h16M4 18h10"/>',
   calendar: '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
+  share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4"/>',
 };
 const icon = (name: keyof typeof ICONS) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 const back = () => `<a href="#" class="square" aria-label="Retour">${icon("back")}</a>`;
@@ -445,6 +446,69 @@ const journeyState: {
 } = { sort: "best" };
 const nowValue = () => { const n = brusselsNow(); return `${n.date}T${clock(n.minutes)}`; };
 
+/** What makes a search pointless, with the Android app's words; undefined when it can run. */
+function journeyProblem(m: Meta, s: Stops, date: string, minutes: number): string | undefined {
+  const from = journeyState.from!, to = journeyState.to!;
+  const [aLat, aLon] = centreOf(s, from), [bLat, bLon] = centreOf(s, to);
+  const same = (!!from.ref && JSON.stringify(from.ref) === JSON.stringify(to.ref)) || distanceMeters(aLat, aLon, bLat, bLon) < 30;
+  if (same) return "Choisissez deux points différents.";
+  // Wallonia and around (the same box as the place search).
+  const outside = (p: Place) => p.label === "Votre position" && p.lat !== undefined && p.lon !== undefined &&
+    (p.lat < 49.25 || p.lat > 51.65 || p.lon < 2.45 || p.lon > 6.75);
+  if (outside(from) || outside(to)) return "Votre position est hors de la zone de recherche TEC.";
+  if (journeyState.when && epochOf(date, minutes) < Date.now() - 60_000) {
+    return journeyState.arrive ? "Choisissez une heure d’arrivée à venir." : "Choisissez une heure de départ à venir.";
+  }
+  const { first, last } = calendarRange(m);
+  if (date < first || date > last) {
+    const day = (d: string) => new Intl.DateTimeFormat("fr-BE", { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`)).replace(/^1 /, "1er ");
+    return `Les horaires chargés ne couvrent pas cette date : ils vont du ${day(first)} au ${day(last)}. Une nouvelle version sera chargée dès sa publication.`;
+  }
+  return undefined;
+}
+
+/** A link that reopens this journey: both ends (stop or point) and the chosen time, nothing else. */
+function journeyLink(): string | undefined {
+  const f = journeyState.from, t = journeyState.to;
+  if (!f?.ref || !t?.ref) return undefined;
+  // A position is shared as a plain point, rounded to about ten metres, under a neutral name.
+  const end = (p: Place) => ({ l: p.label === "Votre position" ? "Point de départ" : p.label, r: p.ref!.kind === "point" ? { kind: "point", lat: +p.ref!.lat.toFixed(4), lon: +p.ref!.lon.toFixed(4) } : p.ref });
+  const data: Record<string, unknown> = { f: end(f), t: end(t) };
+  if (journeyState.when) { data.w = journeyState.when; if (journeyState.arrive) data.a = 1; }
+  return `${location.origin}${location.pathname}#js/${encodeURIComponent(JSON.stringify(data))}`;
+}
+
+async function shareJourney() {
+  const url = journeyLink();
+  if (!url) return;
+  const title = `Itinéraire ${journeyState.from!.label} → ${journeyState.to!.label}`;
+  try {
+    if (navigator.share && !wide()) return await navigator.share({ title, url });
+    await navigator.clipboard.writeText(url);
+    appMap.toast("Lien du trajet copié.");
+  } catch (error) {
+    if ((error as Error)?.name !== "AbortError") prompt("Copiez le lien du trajet :", url);
+  }
+}
+
+/** Opens a shared journey link, then shows it as the itinerary page. */
+async function openSharedJourney(text: string) {
+  try {
+    const data = JSON.parse(decodeURIComponent(text)) as { f: { l: string; r: PlaceRef }; t: { l: string; r: PlaceRef }; w?: string; a?: number };
+    const valid = (r: PlaceRef) => r && (r.kind === "stop" ? typeof r.stopId === "string" : Number.isFinite(r.lat) && Number.isFinite(r.lon));
+    if (!valid(data.f?.r) || !valid(data.t?.r)) throw new Error("bad link");
+    const [from, to] = await Promise.all([placeFromRef(String(data.f.l).slice(0, 120), data.f.r), placeFromRef(String(data.t.l).slice(0, 120), data.t.r)]);
+    if (!from || !to) throw new Error("stop gone");
+    const when = typeof data.w === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(data.w) && epochOf(...whenParts(data.w)) > Date.now() - 60_000 ? data.w : "";
+    Object.assign(journeyState, { from, to, results: undefined, when, arrive: !!when && data.a === 1 });
+  } catch {
+    appMap.toast("Ce lien de trajet n’est plus valable : un arrêt a peut-être changé.");
+  }
+  history.replaceState(null, "", "#j");
+  await journeyView();
+}
+const whenParts = (w: string): [string, number] => { const [d, t] = w.split("T"); const [h, m] = t.split(":").map(Number); return [d, h * 60 + m]; };
+
 /** The position without asking: only when the browser already allows it (no prompt, no error message). */
 async function quietPosition(): Promise<{ lat: number; lon: number } | undefined> {
   try {
@@ -526,7 +590,7 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
   if (given(fromPlace)) journeyState.from = await placeFromPlace(fromPlace!);
   if (given(toPlace)) journeyState.to = await placeFromPlace(toPlace!);
   view.innerHTML = `
-    ${head("Itinéraire", `<button id="fav-journey" class="square" hidden></button>`)}
+    ${head("Itinéraire", `<button id="share-journey" class="square" hidden aria-label="Partager ce trajet" title="Partager ce trajet">${icon("share")}</button><button id="fav-journey" class="square" hidden></button>`)}
     <div class="pad">
       <div class="route-form">
         <div class="rf-icons" aria-hidden="true"><span class="rf-start"></span><span class="rf-dots"></span><span class="rf-end">${icon("pin")}</span></div>
@@ -553,6 +617,7 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
     <div class="pad" id="journeys-box">
       <div id="sorts" class="chips sorts" role="group" aria-label="Trier les itinéraires" hidden></div>
       <p id="journeys-note" class="muted small" hidden></p><div id="journeys" class="card"></div>
+      <p id="live-note" class="muted small" hidden></p>
       <p class="muted small">Jusqu’à ${MAX_TRANSFERS} correspondances. Horaires théoriques, avec les retards en direct quand le TEC les publie. Les temps de marche sont estimés ; heures belges.</p></div>`;
   const from = $<HTMLInputElement>("#from"), to = $<HTMLInputElement>("#to");
   const suggest = $("#suggest"), mode = $<HTMLSelectElement>("#when-mode"), when = $<HTMLInputElement>("#when");
@@ -564,6 +629,7 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
   const drawFav = () => {
     const f = journeyState.from, t = journeyState.to;
     favButton.hidden = !f?.ref || !t?.ref;
+    $<HTMLButtonElement>("#share-journey").hidden = favButton.hidden;
     if (favButton.hidden) return;
     const on = isFavouriteJourney({ from: { label: f!.label, ref: f!.ref! }, to: { label: t!.label, ref: t!.ref! } });
     favButton.classList.toggle("on", on);
@@ -571,6 +637,7 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
     favButton.title = favButton.ariaLabel = on ? "Retirer le trajet des favoris" : "Ajouter le trajet aux favoris";
     favButton.setAttribute("aria-pressed", String(on));
   };
+  $("#share-journey").addEventListener("click", () => shareJourney());
   favButton.addEventListener("click", () => {
     const f = journeyState.from, t = journeyState.to;
     if (!f?.ref || !t?.ref) return;
@@ -690,16 +757,26 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
   async function search() {
     const box = $("#journeys");
     if (!journeyState.from?.stops.length || !journeyState.to?.stops.length) {
-      box.innerHTML = journeyState.from && journeyState.to ? `<p class="empty">Aucun arrêt TEC à moins de 2 km de ce lieu.</p>` : "";
+      const here = [journeyState.from, journeyState.to].some(p => p?.label === "Votre position" && !p.stops.length);
+      box.innerHTML = journeyState.from && journeyState.to
+        ? `<p class="empty">${here ? "Votre position est hors de la zone de recherche TEC." : "Aucun arrêt TEC à moins de 2 km de ce lieu."}</p>` : "";
       $("#sorts").hidden = true;
       return;
     }
     const mine = ++generation;
-    box.innerHTML = `<p class="empty">Calcul des trajets possibles…</p>`;
     $("#sorts").hidden = true;
     const start = journeyState.when || nowValue();
     const [date, time] = start.split("T");
     const [h, mi] = time.split(":").map(Number);
+    // As the Android app checks before searching.
+    const problem = journeyProblem(m, s, date, h * 60 + mi);
+    if (problem) {
+      journeyState.results = undefined;
+      box.innerHTML = `<p class="empty">${esc(problem)}</p>`;
+      $("#journeys-note").hidden = true;
+      return;
+    }
+    box.innerHTML = `<p class="empty">Calcul des trajets possibles…</p>`;
     let results: Journey[] = [];
     const arrive = !!journeyState.when && !!journeyState.arrive;
     try {
@@ -732,6 +809,12 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
     const [u, list] = await Promise.all([tripUpdates(), vehicles().catch(() => [] as Vehicle[])]);
     updates = u;
     buses = busesByTrip(list);
+    const note = document.getElementById("live-note");
+    if (note) {
+      const problem = u ? undefined : status("trip-update") ?? "Temps réel indisponible";
+      note.hidden = !problem;
+      note.textContent = problem ? `${problem} : horaires théoriques.` : "";
+    }
     if ($("#journeys").isConnected) renderJourneys(m, s, updates, buses);
     refreshVehicles().catch(() => {});
   };
@@ -825,6 +908,7 @@ function renderJourneys(m: Meta, s: Stops, updates?: Map<string, TripUpdate>, bu
         <span class="legs">${strip}</span>
       </summary>
       <ol class="timeline jl">${steps.join("")}</ol>
+      <p class="legend">Sur la carte : une couleur par étape, les pointillés pour la marche${j.legs.length ? ", et les bus du trajet en direct" : ""}.</p>
       <div class="jactions">
         <button class="outline" data-map>${icon("pin")} Voir sur la carte</button>
         ${j.legs.length ? `<button class="go-here" data-follow>${icon("directions")} Lancer le suivi</button>` : ""}
@@ -1657,6 +1741,7 @@ async function route_() {
     else if (kind === "f") await favouritesView();
     else if (kind === "l" && args[1]) await linePatternView(Number(args[0]), args[1] === "a" ? "a" : Number(args[1]), args[2], args[3] ? decodeURIComponent(args[3]) : undefined);
     else if (kind === "ln") await linesView();
+    else if (kind === "js") await openSharedJourney(args.join("/"));
     else if (kind === "m") await pinView(Number(args[0]), Number(args[1]), args[2] ? decodeURIComponent(args[2]) : undefined);
     else if (kind === "s") await followView();
     else if (kind === "l") await lineView(Number(args[0]));

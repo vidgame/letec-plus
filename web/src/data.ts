@@ -131,6 +131,17 @@ export function runs(m: Meta, service: number, date: string): boolean {
   return day >= 0 && m.services[service]?.[day] === "1";
 }
 
+/** First and last day the loaded timetable has trips on (YYYY-MM-DD). */
+export function calendarRange(m: Meta): { first: string; last: string } {
+  let first = Infinity, last = -1;
+  for (const days of m.services) {
+    const a = days.indexOf("1"), b = days.lastIndexOf("1");
+    if (a >= 0 && a < first) first = a;
+    if (b > last) last = b;
+  }
+  return { first: addDays(m.day0, Number.isFinite(first) ? first : 0), last: addDays(m.day0, Math.max(last, 0)) };
+}
+
 /** Service days to look at for a time window on `date`: trips after midnight belong to the day before. */
 export function serviceDays(date: string, from: number): { date: string; shift: number }[] {
   const days = [{ date, shift: 0 }];
