@@ -1,4 +1,5 @@
 import base64
+import gzip
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPResponse
 from io import BytesIO
@@ -90,6 +91,55 @@ class RelayIntegrationTest(unittest.TestCase):
 
         status, _, body = self.request(POSITIONS, headers={"If-None-Match": headers["ETag"]})
         self.assertEqual((status, body), (304, b""))
+        self.assertEqual(self.upstream_calls, [("vehicle-position", INITIAL_KEY)])
+
+    def test_only_browsers_get_gzip_and_the_app_response_is_unchanged(self):
+        feed = b"vehicle entity; " * 2000
+        self.upstream_responses[("vehicle-position", INITIAL_KEY)] = UpstreamResponse(200, feed)
+        # The Android app: HttpURLConnection always offers gzip, but never sends Origin.
+        app = {"Accept": "application/protobuf", "Accept-Encoding": "gzip", "Cache-Control": "no-cache"}
+        status, headers, body = self.request(POSITIONS, headers=app)
+        self.assertEqual((status, body), (200, feed))
+        self.assertEqual(sorted(headers), sorted([
+            "Server", "Date", "Cache-Control", "X-Content-Type-Options", "Content-Length", "Content-Type", "ETag",
+            "X-Letec-Source"]))  # no CORS headers either: only requests with Origin get them
+        self.assertIsNone(self.server.state.cache["vehicle-position"][1].compressed)  # nothing compressed for it
+
+        browser = {"Origin": "https://example.org", "Accept-Encoding": "gzip, deflate, br"}
+        status, headers, body = self.request(POSITIONS, headers=browser)
+        self.assertEqual(status, 200)
+        self.assertEqual((headers["Content-Encoding"], headers["Vary"]), ("gzip", "Origin, Accept-Encoding"))
+        self.assertLess(len(body), len(feed) // 4)
+        self.assertEqual(gzip.decompress(body), feed)
+        # The gzip copy is another representation: its own ETag, which still validates the cached feed.
+        plain_etag = self.request(POSITIONS, headers=app)[1]["ETag"]
+        self.assertNotEqual(headers["ETag"], plain_etag)
+        self.assertEqual(self.request(POSITIONS, headers={**browser, "If-None-Match": headers["ETag"]})[0], 304)
+
+        for refused in (None, "identity", "gzip;q=0, identity"):
+            plain = {"Origin": "https://example.org", **({"Accept-Encoding": refused} if refused else {})}
+            status, headers, body = self.request(POSITIONS, headers=plain)
+            self.assertEqual((status, body), (200, feed))
+            self.assertNotIn("Content-Encoding", headers)
+        # The app still gets the plain feed after browsers got gzip, and it all came from one upstream call.
+        self.assertEqual(self.request(POSITIONS, headers=app)[2], feed)
+        self.assertEqual(self.upstream_calls, [("vehicle-position", INITIAL_KEY)])
+
+    def test_feeds_allow_cross_origin_reads_but_admin_does_not(self):
+        status, headers, _ = self.request(POSITIONS, headers={"Origin": "https://example.org"})
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["Access-Control-Allow-Origin"], "*")
+        self.assertIn("Retry-After", headers["Access-Control-Expose-Headers"])
+
+        status, headers, _ = self.request(POSITIONS, method="OPTIONS", headers={
+            "Origin": "https://example.org", "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "if-none-match"})
+        self.assertEqual(status, 204)
+        self.assertEqual(headers["Access-Control-Allow-Origin"], "*")
+        self.assertIn("If-None-Match", headers["Access-Control-Allow-Headers"])
+
+        self.assertNotIn("Access-Control-Allow-Origin", self.request("/admin")[1])
+        self.assertEqual(self.request("/admin", method="OPTIONS")[0], 404)
         self.assertEqual(self.upstream_calls, [("vehicle-position", INITIAL_KEY)])
 
     def test_routes_ignore_the_query_string(self):

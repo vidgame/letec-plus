@@ -1,0 +1,20 @@
+{
+  "name": "letec-plus-web",
+  "private": true,
+  "version": "0.1.0-alpha",
+  "type": "module",
+  "scripts": {
+    "data": "python3 tools/build_data.py --output public/data",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "node --test --experimental-strip-types src/*.test.ts && python3 -m unittest discover -s tools -p 'test_*.py'"
+  },
+  "dependencies": {
+    "maplibre-gl": "^6.21.0"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}

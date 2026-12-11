@@ -1,5 +1,6 @@
 """Relais HTTP pour les deux flux GTFS-RT de Belgian Mobility."""
 
+import gzip
 import hashlib
 import http.client
 import json
@@ -108,6 +109,14 @@ class FeedResponse:
     etag: str | None = None
     source: str | None = None
     retry_after: int | None = None
+    # gzip copy, made on the first browser request (b"" when it would not be smaller); not part of the value.
+    compressed: bytes | None = field(default=None, compare=False, repr=False)
+
+    def gzipped(self):
+        if self.compressed is None:
+            packed = gzip.compress(self.body, compresslevel=6, mtime=0)
+            object.__setattr__(self, "compressed", packed if len(packed) < len(self.body) else b"")
+        return self.compressed
 
 
 @dataclass
@@ -304,34 +313,84 @@ class RelayHandler(BaseHTTPRequestHandler):
         if path.startswith(prefix) and endpoint in FEED_LIMITS:
             result = self.server.state.get_feed(endpoint)
             if result.status != 200:
-                self._send(result.status, b"Flux TEC indisponible\n", result.retry_after)
+                self._send(result.status, b"Flux TEC indisponible\n", result.retry_after, cors="Origin" in self.headers)
                 return
             validators = self.headers.get("If-None-Match", "").split(",")
-            unchanged = any(tag.strip().removeprefix("W/") in (result.etag, "*") for tag in validators)
-            self._send(304 if unchanged else 200, b"" if unchanged else result.body, feed=result)
+            # The gzip copy has its own ETag (a different representation); either one validates the cached body.
+            unchanged = any(tag.strip().removeprefix("W/") in (result.etag, gzip_etag(result.etag), "*")
+                            for tag in validators)
+            # Only web browsers get gzip: they always send Origin, the Android app never does. Without Origin the
+            # response is exactly what it was before gzip existed, and nothing is compressed for it.
+            browser = "Origin" in self.headers
+            packed = (browser and not unchanged and accepts_gzip(self.headers.get("Accept-Encoding"))
+                      and result.gzipped()) or b""
+            self._send(304 if unchanged else 200, b"" if unchanged else packed or result.body, feed=result, cors=browser,
+                       encoding="gzip" if packed else None, browser=browser)
             return
         if not handle_admin(self, self.server.state, path):
             self._send(404, b"Introuvable\n")
+
+    def do_OPTIONS(self):
+        # CORS preflight for the public feeds only (a browser sends one when it adds If-None-Match itself).
+        path = self._route()
+        if path.startswith("/v1/tec/") and path.removeprefix("/v1/tec/") in FEED_LIMITS:
+            self.send_response(204)
+            self._cors_headers()
+            self.send_header("Access-Control-Allow-Methods", "GET")
+            self.send_header("Access-Control-Allow-Headers", "If-None-Match")
+            self.send_header("Access-Control-Max-Age", "86400")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self._send(404, b"Introuvable\n")
+
+    def _cors_headers(self):
+        # The feeds are public and read-only: any site (the LETEC+ website included) may read them. /admin never
+        # gets these headers.
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Expose-Headers", "ETag, Retry-After, X-Letec-Source")
 
     def do_POST(self):
         if not handle_admin(self, self.server.state, self._route()):
             self._send(404, b"Introuvable\n")
 
-    def _send(self, status, body, retry_after=None, feed=None):
+    def _send(self, status, body, retry_after=None, feed=None, cors=False, encoding=None, browser=False):
         self.send_response(status)
+        if cors:
+            self._cors_headers()
         self.send_header("Cache-Control", "no-store" if feed is None else "no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
         if status != 304:
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Content-Type", "text/plain; charset=utf-8" if feed is None else "application/protobuf")
         if feed is not None:
-            self.send_header("ETag", feed.etag)
+            if browser:
+                self.send_header("Vary", "Origin, Accept-Encoding")
+            if encoding:
+                self.send_header("Content-Encoding", encoding)
+            self.send_header("ETag", gzip_etag(feed.etag) if encoding == "gzip" else feed.etag)
             self.send_header("X-Letec-Source", feed.source)
         if retry_after is not None:
             self.send_header("Retry-After", str(retry_after))
         self.end_headers()
         if body:
             self.wfile.write(body)
+
+
+def gzip_etag(etag):
+    """ETag of the gzip copy: the feed's own ETag with a "-gz" suffix inside the quotes."""
+    if not etag:
+        return etag
+    return etag[:-1] + '-gz"' if etag.endswith('"') else etag + "-gz"
+
+
+def accepts_gzip(header):
+    """True when Accept-Encoding lists gzip (or *) without refusing it with q=0."""
+    for part in (header or "").lower().split(","):
+        coding, *params = [x.strip() for x in part.split(";")]
+        if coding in ("gzip", "*") and not any(re.fullmatch(r"q=0(\.0*)?", p) for p in params):
+            return True
+    return False
 
 
 class RelayServer(ThreadingHTTPServer):

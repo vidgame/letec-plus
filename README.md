@@ -4,6 +4,8 @@ Android app for the TEC public transport network in Wallonia, Belgium: map, offl
 
 The app itself is in French.
 
+An alpha of the website / PWA lives in [`web/`](web/README.md): static files only, no server of its own.
+
 ## Features
 
 - MapLibre map (OpenStreetMap / OpenFreeMap), GPS position and nearby stops

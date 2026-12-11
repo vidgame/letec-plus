@@ -1,0 +1,1919 @@
+import "./styles.css";
+import {
+  calendarRange, departures, downloadAll, distanceMeters, fold, meta, nearby, route, runs, scheduledPositions, searchPlaces, stops, version,
+  type Departure, type Meta, type Pattern, type Route, type Stops, type Trip,
+} from "./data.ts";
+import {
+  favouriteJourneys, favouriteLines, favouriteStops, followSettings, isFavouriteJourney, removeFavouriteJourney, saveFavouriteStops,
+  saveFollowSettings, setDetailedMap, detailedMap, toggleFavouriteJourney, toggleFavouriteLine,
+} from "./favourites.ts";
+import { Follower, readFollow, type Step } from "./follow.ts";
+import type { Alert, TripUpdate, Vehicle } from "./gtfsrt.ts";
+import type { AppMap, Feature, VehicleKind } from "./map.ts";
+import { legClass, legColor, METRO, NAVY } from "./palette.ts";
+import { debounced, searchAddresses, type FoundPlace } from "./places.ts";
+import {
+  centreOf, journeyKey, journeyWalk, MAX_TRANSFERS, placeFromPlace, placeFromPoint, loadJourney, placeFromRef, plan, planArriving, type PlaceRef, type SavedJourney, SORTS, sortJourneys,
+  type Journey, type Leg, type Place, type Sort,
+} from "./planner.ts";
+import { gpsLive } from "./gps.ts";
+import { alerts, liveTimes, status, tripUpdates, updateKey, vehicles, type Live } from "./realtime.ts";
+import { addDays, brusselsNow, clock, epochOf } from "./time.ts";
+
+// ---------- helpers ----------
+const $ = <T extends HTMLElement>(selector: string, root: ParentNode = document) => root.querySelector<T>(selector)!;
+const esc = (value: unknown) => String(value).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const view = $("#view");
+// TEC gives almost every line the same yellow: like the Android app, badges are navy (blue for the line being looked at).
+const badge = (r: Route, kind = "") => `<span class="badge ${kind}${r.type === 1 ? " metro" : ""}"${r.type === 1 ? ' title="Métro"' : ""}>${esc(r.short || "?")}</span>`;
+const ICONS: Record<string, string> = {
+  back: '<path d="M19 12H5M11 18l-6-6 6-6"/>',
+  next: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  chevron: '<path d="m9 6 6 6-6 6"/>',
+  pin: '<path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/>',
+  star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>',
+  starOn: '<path fill="currentColor" d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>',
+  up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
+  swap: '<path d="M8 20V4M4 8l4-4 4 4M16 4v16M12 16l4 4 4-4"/>',
+  locate: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
+  refresh: '<path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/>',
+  download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  timetable: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/>',
+  directions: '<path d="M12 2.5 21.5 12 12 21.5 2.5 12z"/><path d="M9 14v-2.5a1.5 1.5 0 0 1 1.5-1.5H15m-2-2 2 2-2 2"/>',
+  alert: '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>',
+  walk: '<circle cx="13" cy="4" r="2"/><path d="m9 21 2.5-7L14 16v5M7 11l2.5-3.5L14 9l2 3 3 1M11.5 14 10 9.5"/>',
+  bus: '<rect x="5" y="3" width="14" height="15" rx="3"/><path d="M5 11h14M8 18v2M16 18v2"/>',
+  place: '<path d="M4 20h16M6 20V9l6-5 6 5v11M10 20v-5h4v5"/>',
+  flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+  check: '<path d="m5 12 5 5 9-10"/>',
+  close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  lines: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+  calendar: '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
+  share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4"/>',
+};
+const icon = (name: keyof typeof ICONS) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+const back = () => `<a href="#" class="square" aria-label="Retour">${icon("back")}</a>`;
+const head = (title: string, extra = "") => `<div class="head">${back()}<h2>${title}</h2>${extra}</div>`;
+const placeRow = (s: Stops, place: number, end: string) => `
+  <a class="row" href="#p/${place}"><span class="pin">${icon("pin")}</span>
+    <span class="grow">${esc(s.placeName[place])}<small>${s.placeStops[place].length} point${s.placeStops[place].length > 1 ? "s" : ""} d’arrêt</small></span>
+    <span class="end">${end}${icon("chevron")}</span></a>`;
+const stopLabel = (s: Stops, stop: number) => {
+  const place = s.placeName[s.place[stop]], name = s.name[stop];
+  const rest = name.startsWith(place) ? name.slice(place.length).replace(/^[\s,-]+/, "") : "";
+  return rest || (name !== place ? name : "");
+};
+const fullStopId = (m: Meta, s: Stops, stop: number) => m.stopPrefix + s.id[stop];
+const fullTripId = (m: Meta, trip: Trip) => m.tripPrefix + trip.id;
+const minutesUntil = (date: string, minutes: number) => Math.round((epochOf(date, minutes) - Date.now()) / 60000);
+const loading = (text = "Chargement…") => { view.innerHTML = `<p class="empty">${esc(text)}</p>`; };
+
+/** The address if it is an ordinary web page; anything else (javascript:, data:…) from a feed is dropped. */
+const webLink = (url: string | undefined) => {
+  try { return url && /^https?:$/.test(new URL(url).protocol) ? url : ""; } catch { return ""; }
+};
+
+// "Retour" links that go back in history (the page that opened a trip) rather than home; no inline handlers (CSP).
+view.addEventListener("click", event => {
+  if (!(event.target as Element).closest?.("[data-back]")) return;
+  event.preventDefault();
+  if (history.length > 1) history.back(); else location.hash = "#";
+});
+
+const delayClass = (delay: number) => delay > 5 ? "very-late" : delay > 1 ? "late" : delay < -1 ? "early" : "ontime";
+
+function timeCell(date: string, scheduled: number, live: Live | undefined, showCountdown = true) {
+  if (live?.cancelled) return `<span class="time"><s>${clock(scheduled)}</s><small class="late">Supprimé</small></span>`;
+  if (live?.skipped) return `<span class="time"><s>${clock(scheduled)}</s><small class="late">Arrêt non desservi</small></span>`;
+  const actual = live ? live.minutes : scheduled;
+  const until = minutesUntil(date, actual);
+  const delay = live ? Math.round(live.delay / 60) : 0;
+  const liveTag = live ? `<small class="${delayClass(delay)}"${live.gps ? GPS_TITLE : ""}>${live.gps ? "≈ " : ""}${delay > 0 ? `+${delay} min` : delay < 0 ? `${delay} min` : "à l’heure"}</small>` : "";
+  const countdown = showCountdown && until >= 0 && until < 60 ? `<b class="${live ? "live" : ""}">${until <= 0 ? "maint." : `${until} min`}</b>` : "";
+  const shown = live && Math.abs(delay) >= 1 ? `<s class="old">${clock(scheduled)}</s> ${clock(actual)}` : clock(actual);
+  return `<span class="time">${countdown || shown}${countdown ? `<small>${shown}</small>` : ""}${liveTag}</span>`;
+}
+
+/** Time on the left of a timeline row: scheduled time, or the live one with its delay. */
+function atCell(scheduled: number, live?: Live) {
+  if (live?.cancelled || live?.skipped) return `<span class="at"><s>${clock(scheduled)}</s><small class="late">${live.cancelled ? "Supprimé" : "Non desservi"}</small></span>`;
+  if (!live) return `<span class="at">${clock(scheduled)}</span>`;
+  const delay = Math.round(live.delay / 60);
+  return `<span class="at ${delayClass(delay)}"${live.gps ? GPS_TITLE : ""}>${clock(live.minutes)}<small>${live.gps ? "≈ " : ""}${delay > 0 ? `+${delay} min` : delay < 0 ? `${delay} min` : "à l’heure"}</small></span>`;
+}
+const GPS_TITLE = ` title="Estim. GPS : d’après la position du bus, le TEC ne publie pas de prévision pour cette course"`;
+
+/** Live vehicles by full trip id, for the GPS estimates. */
+const busesByTrip = (list: Vehicle[]) => new Map(list.map(v => [v.trip.tripId, v]));
+
+// ---------- favourites (kept by stop id: indexes change with every timetable) ----------
+const favourites = favouriteStops;
+const saveFavourites = saveFavouriteStops;
+function placeOfStopId(s: Stops, stopId: string) {
+  const i = s.id.indexOf(stopId);
+  return i < 0 ? -1 : s.place[i];
+}
+
+// ---------- map ----------
+let appMap: AppMap;
+let selectedTrip: string | undefined;
+/** GTFS route_id of the line being looked at (line, timetable or trip page): only its vehicles are drawn. */
+let selectedRoute: string | undefined;
+/** Trips of the journey on the map (itinerary, follow-up): only their vehicles are drawn, at every zoom. */
+let selectedTrips: Set<string> | undefined;
+let pollTimer: number | undefined;
+const poll = (fn: () => void, every = 30_000) => {
+  clearInterval(pollTimer);
+  pollTimer = window.setInterval(() => { if (!document.hidden) fn(); }, every);
+};
+
+/** GTFS route_type: 1 is the Charleroi metro, 0 the Liège tram, everything else a bus. */
+const kindOf = (r: Route | undefined): VehicleKind => r?.type === 1 ? "metro" : r?.type === 0 ? "tram" : "bus";
+
+async function refreshVehicles() {
+  const [m, list] = await Promise.all([meta(), vehicles()]);
+  const byId = new Map(m.routes.map(r => [r.id, r]));
+  const feature = (id: string, tripId: string, r: Route | undefined, lon: number, lat: number, estimated: boolean): Feature => {
+    const kind = kindOf(r), selected = selectedTrips ? selectedTrips.has(tripId) : !!selectedTrip && tripId === selectedTrip;
+    return {
+      type: "Feature", geometry: { type: "Point", coordinates: [lon, lat] },
+      properties: { id, line: r?.short ?? "", kind, estimated, color: kind === "metro" ? METRO : NAVY,
+        icon: kind + (selected ? "-sel" : estimated ? "-est" : ""), selected, faded: !!selectedTrip && !selected },
+    };
+  };
+  const trips = selectedTrips;
+  const shown = trips ? list.filter(v => trips.has(v.trip.tripId)) : selectedRoute ? list.filter(v => v.trip.routeId === selectedRoute) : list;
+  const features = shown.map(v => feature(v.id, v.trip.tripId, byId.get(v.trip.routeId), v.lon, v.lat, false));
+  // The metro sends no GPS: its trains are placed from the timetable, unless one of them does report a position.
+  const live = new Set(list.map(v => v.trip.tripId));
+  const now = brusselsNow();
+  const metros = m.routes.filter(r => r.type === 1 && (!selectedRoute || r.id === selectedRoute)).map(r => r.index);
+  for (const e of await scheduledPositions(metros, now.date, now.seconds)) {
+    const tripId = fullTripId(m, e.trip);
+    if (live.has(tripId) || (trips && !trips.has(tripId))) continue;
+    // Its id is the trip page: a tap opens it, as for a live vehicle.
+    features.push(feature(`#t/${e.route}/${e.pattern.index}/${encodeURIComponent(e.trip.id)}/${e.date}/${e.position}`, tripId, m.routes[e.route], e.lon, e.lat, true));
+  }
+  appMap.vehicles(features, !!selectedRoute || !!trips);
+  // The count rides on the "Véhicules" chip; a relay problem shows there as a warning sign, explained on hover.
+  const problem = status("vehicle-position");
+  $("#live").textContent = list.length ? String(shown.length) : problem ? "!" : "";
+  $("#vehicles-chip").classList.toggle("warn", !!problem && !list.length);
+  $("#vehicles-chip").title = problem ?? `${shown.length} véhicules en direct${trips ? " sur ce trajet" : selectedRoute ? " sur cette ligne" : ""}`;
+}
+
+// ---------- views ----------
+async function home() {
+  selectedTrip = undefined;
+  appMap.route([]);
+  // The bare map: its panel is hidden, nothing to list (nearby stops are one tap away on "À proximité").
+  if (document.body.classList.contains("home")) { view.innerHTML = ""; return; }
+  const [m, s] = await Promise.all([meta(), stops()]);
+  const favs = favourites().map(f => placeOfStopId(s, f.stopId)).filter(place => place >= 0);
+  view.innerHTML = `
+    <div class="pad">
+      <div class="section"><h3>Arrêts à proximité</h3><button id="near" class="square" aria-label="Ma position" title="Ma position">${icon("locate")}</button></div>
+      <p id="near-note" class="muted small">Dans un rayon de 2 km autour du centre de la carte.</p>
+      <div id="nearby" class="card"></div>
+      ${favs.length ? `<h3>Favoris</h3><div class="card">${favs.slice(0, 5).map(place => placeRow(s, place, "")).join("")}</div>` : ""}
+    </div>`;
+
+  // Nearby stops follow the map, like the phone's "Arrêts proches" (no location permission needed).
+  const box = $("#nearby");
+  const showNearby = () => {
+    if (!box.isConnected) { appMap.map.off("moveend", showNearby); return; }
+    if (appMap.map.getZoom() < 11) {
+      box.innerHTML = `<p class="empty">Zoomez sur la carte pour voir les arrêts proches.</p>`;
+      return;
+    }
+    const c = appMap.map.getCenter();
+    const seen = new Set<number>();
+    const places = nearby(s, c.lat, c.lng, 2000).map(n => ({ ...n, place: s.place[n.stop] }))
+      .filter(n => !seen.has(n.place) && seen.add(n.place)).slice(0, 12);
+    box.innerHTML = places.length
+      ? places.map(n => placeRow(s, n.place, distance(n.meters))).join("")
+      : `<p class="empty">Aucun arrêt TEC dans un rayon de 2 km.</p>`;
+  };
+  appMap.map.on("moveend", showNearby);
+  showNearby();
+  $("#near").addEventListener("click", () => locate((lat, lon) => {
+    $("#near-note").textContent = "Autour de votre position.";
+    appMap.map.flyTo({ center: [lon, lat], zoom: 15 });
+  }));
+}
+
+const distance = (meters: number) => meters < 1000 ? `${Math.round(meters / 10) * 10} m` : `${(meters / 1000).toFixed(1).replace(".", ",")} km`;
+
+/** Lines whose number starts with the query (or whose name contains it), shortest numbers first. */
+function searchLines(m: Meta, query: string, limit: number): Route[] {
+  const q = fold(query);
+  if (!q) return [];
+  const exact = (r: Route) => fold(r.short) === q;
+  return m.routes.filter(r => fold(r.short).startsWith(q) || (q.length > 3 && fold(r.long).includes(q)))
+    .sort((a, b) => Number(exact(b)) - Number(exact(a)) || a.short.length - b.short.length || a.short.localeCompare(b.short, "fr", { numeric: true }))
+    .slice(0, limit);
+}
+const lineRow = (r: Route) => `<a class="row" href="#l/${r.index}">${badge(r)}<span class="grow">Ligne ${esc(r.short)}<small>${esc(r.long)}</small></span>${icon("chevron")}</a>`;
+
+function locate(done: (lat: number, lon: number) => void) {
+  if (!navigator.geolocation) return alert("Géolocalisation indisponible sur cet appareil.");
+  navigator.geolocation.getCurrentPosition(p => done(p.coords.latitude, p.coords.longitude),
+    () => alert("Position refusée ou indisponible."), { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+}
+
+async function placeView(place: number) {
+  selectedTrip = undefined;
+  const [m, s] = await Promise.all([meta(), stops()]);
+  if (!s.placeName[place]) return home();
+  const own = s.placeStops[place];
+  const fav = favourites().some(f => own.includes(s.id.indexOf(f.stopId)));
+  view.innerHTML = `
+    ${head("Arrêt")}
+    <div class="pad">
+      <div class="section">
+        <div class="grow"><p class="title">${esc(s.placeName[place])}</p>
+          <span class="muted">${own.length} point${own.length > 1 ? "s" : ""} d’arrêt</span></div>
+        <button id="fav" class="square${fav ? " on" : ""}" aria-label="${fav ? "Retirer des favoris" : "Ajouter aux favoris"}" aria-pressed="${fav}">${icon(fav ? "starOn" : "star")}</button>
+      </div>
+      <div class="actions">
+        <a class="go-here" href="#j//${place}">${icon("directions")} Aller ici</a>
+        <a class="outline" href="#j/${place}/">${icon("up")} Partir d’ici</a>
+      </div>
+      <hr>
+      <div class="section"><h3>Prochains départs</h3><button id="reload" class="square" aria-label="Actualiser les départs">${icon("refresh")}</button></div>
+      <p id="deps-note" class="muted small">Horaires prévus pour les 3 prochaines heures, avec les retards en direct ; heure belge.</p>
+      <div id="lines" class="chips" role="group" aria-label="Filtrer par ligne"></div>
+      <div id="deps" class="card"><p class="empty">Chargement des horaires…</p></div>
+    </div>`;
+  $("#fav").addEventListener("click", () => {
+    const list = favourites().filter(f => !own.includes(s.id.indexOf(f.stopId)));
+    if (!fav) list.unshift({ stopId: s.id[own[0]], name: s.placeName[place] });
+    saveFavourites(list);
+    placeView(place);
+  });
+  const points = own.map(i => [s.lon[i], s.lat[i]] as [number, number]);
+  appMap.route(own.map(i => ({ type: "Feature", geometry: { type: "Point", coordinates: [s.lon[i], s.lat[i]] }, properties: { stop: i, main: true } })));
+  appMap.fit(points, 17);
+
+  let list: Departure[] = [];
+  /** Departures after the next three hours (later today, tomorrow…), only when the next three hours have few. */
+  let later: Departure[] = [];
+  let only: number | undefined; // route index chosen in the line filter
+  const box = $("#deps");
+  const lines = $("#lines");
+  const drawLines = () => {
+    const routes = [...new Map([...list, ...later].map(d => [d.route.index, d.route])).values()]
+      .sort((a, b) => a.short.localeCompare(b.short, "fr", { numeric: true }));
+    lines.hidden = routes.length < 2;
+    lines.innerHTML = `<button class="chip${only === undefined ? " on" : ""}" data-r="">Toutes</button>` +
+      routes.map(r => `<button class="chip${only === r.index ? " on" : ""}" data-r="${r.index}" aria-pressed="${only === r.index}">${esc(r.short)}</button>`).join("");
+  };
+  lines.addEventListener("click", e => {
+    const chip = (e.target as HTMLElement).closest<HTMLElement>("[data-r]");
+    if (!chip) return;
+    only = chip.dataset.r ? Number(chip.dataset.r) : undefined;
+    drawLines();
+    draw(lastUpdates); // at once, with the delays already known
+  });
+  let lastUpdates: Awaited<ReturnType<typeof tripUpdates>> | null = null;
+  // Draws the timetable at once (updates === null while the live feed loads), then again with live delays.
+  const draw = (updates: Awaited<ReturnType<typeof tripUpdates>> | null) => {
+    if (!box.isConnected) return;
+    const rows = list.map(d => {
+      const live = updates ? liveTimes(updates.get(updateKey(fullTripId(m, d.trip), d.date)), [...d.pattern.stops].map(i => fullStopId(m, s, i)), d.trip.times, d.date)[d.position] : undefined;
+      return { d, live };
+    }).filter(({ d, live }) => (only === undefined || d.route.index === only) && minutesUntil(d.date, live ? live.minutes : d.minutes) >= -1);
+    const row = (d: Departure, live: Live | undefined, countdown = true) => `
+      <a class="row dep" href="#t/${d.route.index}/${d.pattern.index}/${encodeURIComponent(d.trip.id)}/${d.date}/${d.position}">
+        ${badge(d.route)}
+        <span class="grow">${esc(d.pattern.headsign || s.name[d.pattern.stops[d.pattern.stops.length - 1]])}<small>${esc(stopLabel(s, d.stop))}</small></span>
+        ${timeCell(d.date, d.minutes, live, countdown)}${icon("chevron")}
+      </a>`;
+    const next = later.filter(d => only === undefined || d.route.index === only);
+    let lastDay = "";
+    const laterRows = next.slice(0, 12).map(d => {
+      const day = dayLabel(epochOf(d.date, d.minutes));
+      const label = day !== lastDay ? `<p class="results-label day-label">${esc(day)}</p>` : "";
+      lastDay = day;
+      return label + row(d, undefined, false);
+    }).join("");
+    $("#deps-note").textContent = rows.length || !next.length
+      ? "Horaires prévus pour les 3 prochaines heures, avec les retards en direct ; heure belge."
+      : "Aucun départ dans les 3 prochaines heures. Prochains passages prévus, heure belge :";
+    // Redrawn every 30 seconds: the keyboard focus stays on the same departure.
+    const focusedHref = box.contains(document.activeElement) ? (document.activeElement as HTMLElement).getAttribute("href") : null;
+    box.innerHTML = rows.slice(0, 40).map(({ d, live }) => row(d, live)).join("")
+      + (rows.length ? (updates ? "" : `<p class="empty small">${updates === null ? "Chargement des retards en direct…" : `${esc(status("trip-update") ?? "Temps réel indisponible")} : horaires théoriques.`}</p>`) : "")
+      + laterRows
+      || `<p class="empty">Aucun passage prévu dans les sept prochains jours.</p>`;
+    if (focusedHref) [...box.querySelectorAll<HTMLElement>("a")].find(a => a.getAttribute("href") === focusedHref)?.focus({ preventScroll: true });
+  };
+  let shown = false;
+  const render = async () => {
+    if (!shown) { shown = true; draw(null); }
+    lastUpdates = await tripUpdates();
+    draw(lastUpdates);
+  };
+  const load = async () => {
+    const now = brusselsNow();
+    list = await departures(own, now.date, now.minutes - 2, now.minutes + 180, 80);
+    later = list.length < 6 ? await laterDepartures(own, now.date, now.minutes + 181) : [];
+    drawLines();
+    await render();
+  };
+  $("#reload").addEventListener("click", () => load());
+  await load();
+  poll(load);
+}
+
+/** Departures after `from` today, then on the next days, until a dozen are found or a week has been looked at. */
+async function laterDepartures(at: number[], date: string, from: number): Promise<Departure[]> {
+  const out: Departure[] = [];
+  // Today until midnight; the next days from 00:00 (their night trips come with the day before, once).
+  if (from < 1440) out.push(...await departures(at, date, from, 1439, 20));
+  for (let day = 1; day <= 7 && out.length < 12; day++) out.push(...await departures(at, addDays(date, day), 0, 1439, 20));
+  return out;
+}
+
+/** "Plus tard aujourd’hui", "Demain" or "Mercredi 16 décembre", for a moment in Brussels. */
+function dayLabel(epoch: number): string {
+  const today = brusselsNow().date, that = brusselsNow(epoch).date;
+  if (that === today) return "Plus tard aujourd’hui";
+  if (that === addDays(today, 1)) return "Demain";
+  const text = new Intl.DateTimeFormat("fr-BE", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${that}T12:00:00Z`));
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** A long press on the map, or a place found by address: where it is, the stops around, and a journey to or from it. */
+async function pinView(lat: number, lon: number, label?: string) {
+  selectedTrip = undefined;
+  const s = await stops();
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return home();
+  appMap.route([]);
+  appMap.pin([lat, lon]);
+  const title = label || "Repère sur la carte";
+  const seen = new Set<number>();
+  const near = nearby(s, lat, lon, 800).filter(n => !seen.has(s.place[n.stop]) && seen.add(s.place[n.stop])).slice(0, 8);
+  view.innerHTML = `${head(label ? "Lieu" : "Repère sélectionné")}
+    <div class="pad">
+      <p class="title">${esc(title)}</p>
+      <span class="muted small">${lat.toFixed(5).replace(".", ",")} · ${lon.toFixed(5).replace(".", ",")}</span>
+      <div class="actions">
+        <button class="go-here" data-end="to">${icon("directions")} Itinéraire vers ici</button>
+        <button class="outline" data-end="from">${icon("up")} Partir d’ici</button>
+      </div>
+      <h3>Arrêts proches</h3>
+      <div class="card">${near.length ? near.map(n => placeRow(s, s.place[n.stop], distance(n.meters))).join("") : `<p class="empty">Aucun arrêt TEC dans un rayon de 800 m.</p>`}</div>
+    </div>`;
+  view.querySelectorAll<HTMLButtonElement>("[data-end]").forEach(b => b.addEventListener("click", async () => {
+    const end = b.dataset.end as "from" | "to";
+    journeyState[end] = await placeFromPoint(title, lat, lon);
+    journeyState.results = undefined;
+    location.hash = "#j";
+  }));
+  appMap.fit([[lon, lat]], Math.max(15, appMap.map.getZoom()));
+}
+
+async function tripView(routeIndex: number, patternIndex: number, tripId: string, date: string, position: number) {
+  const [m, s, timetable] = await Promise.all([meta(), stops(), route(routeIndex)]);
+  const pattern: Pattern | undefined = timetable.patterns[patternIndex];
+  const trip = pattern?.trips.find(t => t.id === tripId);
+  if (!pattern || !trip) return home();
+  const r = m.routes[routeIndex];
+  selectedRoute = r?.id;
+  selectedTrip = fullTripId(m, trip);
+  const ids = [...pattern.stops].map(i => fullStopId(m, s, i));
+  view.innerHTML = `
+    <div class="head"><a href="#" class="square" aria-label="Retour" data-back>${icon("back")}</a>
+      ${badge(r, "blue")}<h2>Course</h2></div>
+    <div class="pad">
+      <div class="towards"><span class="grow">Vers ${esc(pattern.headsign)}</span>
+        <a class="square" href="#l/${r.index}/${pattern.index}/${date}/${encodeURIComponent(trip.id)}" aria-label="Fiche horaire de la ligne" title="Fiche horaire de la ligne">${icon("timetable")}</a></div>
+      <p class="muted small">${esc(r.long)}</p>
+      <p class="muted small">Départ de ${esc(s.name[pattern.stops[position]])}</p>
+    </div>
+    <ol id="stops" class="timeline"></ol>`;
+  const coords = [...pattern.stops].map(i => [s.lon[i], s.lat[i]] as [number, number]);
+  appMap.route([
+    { type: "Feature", geometry: { type: "LineString", coordinates: coords }, properties: {} },
+    ...[...pattern.stops].map((stop, i) => ({ type: "Feature", geometry: { type: "Point", coordinates: coords[i] }, properties: { stop, main: i === position } }) as Feature),
+  ]);
+  appMap.fit(coords);
+  const list = $("#stops");
+  const draw = (updates: Awaited<ReturnType<typeof tripUpdates>>, buses?: Map<string, Vehicle>) => {
+    if (!list.isConnected) return;
+    const update = updates?.get(updateKey(selectedTrip!, date));
+    const live = update ? liveTimes(update, ids, trip.times, date) : gpsLive(s, pattern.stops, trip.times, date, buses?.get(selectedTrip!));
+    list.innerHTML = [...pattern.stops].map((stop, i) => {
+      const past = minutesUntil(date, live[i]?.minutes ?? trip.times[i]) < 0;
+      return `<li class="${past ? "past" : ""} ${i === position ? "here" : ""}">
+        ${atCell(trip.times[i], live[i])}<a href="#p/${s.place[stop]}" class="name">${esc(s.name[stop])}</a>${icon("chevron")}</li>`;
+    }).join("");
+  };
+  const render = async () => {
+    const [updates, buses] = await Promise.all([tripUpdates(), vehicles().catch(() => [] as Vehicle[])]);
+    draw(updates, busesByTrip(buses));
+    refreshVehicles().catch(() => {});
+  };
+  // Timetable first, so the stops show at once; live delays follow when the feed arrives.
+  draw(undefined);
+  // Bring the boarding stop into view, as the phone does, instead of always starting at the first stop.
+  list.children[position]?.scrollIntoView({ block: "center" });
+  render();
+  poll(render);
+}
+
+async function vehicleView(id: string) {
+  const [m, list] = await Promise.all([meta(), vehicles()]);
+  const v = list.find(x => x.id === id);
+  const r = v && m.routes.find(x => x.id === v.trip.routeId);
+  if (!v || !r) return;
+  const t = await route(r.index);
+  const tripId = v.trip.tripId.startsWith(m.tripPrefix) ? v.trip.tripId.slice(m.tripPrefix.length) : v.trip.tripId;
+  for (const p of t.patterns) {
+    if (p.trips.some(x => x.id === tripId)) {
+      const date = `${v.trip.startDate.slice(0, 4)}-${v.trip.startDate.slice(4, 6)}-${v.trip.startDate.slice(6, 8)}`;
+      location.hash = `#t/${r.index}/${p.index}/${encodeURIComponent(tripId)}/${date}/${Math.max(0, (v.stopSequence ?? 1) - 1)}`;
+      return;
+    }
+  }
+}
+
+// Journey planner state survives navigation to trip details and back. "when" is empty for "leave now".
+const journeyState: {
+  from?: Place; to?: Place; results?: Journey[]; when?: string; note?: string; date?: string; sort: Sort; open?: string;
+  /** "Arriver à" rather than "Partir à" (with `when`); `by` is the arrival time of the results shown, in minutes. */
+  arrive?: boolean; by?: number;
+} = { sort: "best" };
+const nowValue = () => { const n = brusselsNow(); return `${n.date}T${clock(n.minutes)}`; };
+
+// ---------- journey search in a worker (the page stays fluid), on the page when workers are not available ----------
+let plannerWorker: Worker | null | undefined;
+let planSeq = 0;
+const planWaiting = new Map<number, { resolve: (j: Journey[]) => void; reject: (e: unknown) => void; progress: (t: string) => void }>();
+const inlinePlan = (arrive: boolean, from: Place, to: Place, date: string, minutes: number, progress: (t: string) => void) =>
+  (arrive ? planArriving : plan)(from, to, date, minutes, { onProgress: progress });
+
+function planInBackground(arrive: boolean, from: Place, to: Place, date: string, minutes: number, progress: (t: string) => void): Promise<Journey[]> {
+  if (plannerWorker === undefined) {
+    try {
+      plannerWorker = new Worker(new URL("./planner.worker.ts", import.meta.url), { type: "module" });
+      plannerWorker.onmessage = async (e: MessageEvent<{ id: number; progress?: string; journeys?: SavedJourney[]; error?: string }>) => {
+        const waiting = planWaiting.get(e.data.id);
+        if (!waiting) return;
+        if (e.data.progress) return waiting.progress(e.data.progress);
+        planWaiting.delete(e.data.id);
+        if (e.data.error) return waiting.reject(new Error(e.data.error));
+        const list = await Promise.all((e.data.journeys ?? []).map(loadJourney));
+        waiting.resolve(list.filter((j): j is Journey => !!j));
+      };
+      // A worker that cannot start (old browser, blocked script): every waiting search runs on the page instead.
+      plannerWorker.onerror = () => {
+        plannerWorker = null;
+        for (const [, w] of planWaiting) w.reject(new Error("worker"));
+        planWaiting.clear();
+      };
+    } catch { plannerWorker = null; }
+  }
+  if (!plannerWorker) return inlinePlan(arrive, from, to, date, minutes, progress);
+  const id = ++planSeq;
+  const base = new URL("data/", document.baseURI).href;
+  return new Promise<Journey[]>((resolve, reject) => {
+    planWaiting.set(id, { resolve, reject, progress });
+    plannerWorker!.postMessage({ id, base, arrive, from, to, date, minutes });
+  }).catch(error => {
+    if (plannerWorker !== null) throw error;
+    return inlinePlan(arrive, from, to, date, minutes, progress);
+  });
+}
+
+/** What makes a search pointless, with the Android app's words; undefined when it can run. */
+function journeyProblem(m: Meta, s: Stops, date: string, minutes: number): string | undefined {
+  const from = journeyState.from!, to = journeyState.to!;
+  const [aLat, aLon] = centreOf(s, from), [bLat, bLon] = centreOf(s, to);
+  const same = (!!from.ref && JSON.stringify(from.ref) === JSON.stringify(to.ref)) || distanceMeters(aLat, aLon, bLat, bLon) < 30;
+  if (same) return "Choisissez deux points différents.";
+  // Wallonia and around (the same box as the place search).
+  const outside = (p: Place) => p.label === "Votre position" && p.lat !== undefined && p.lon !== undefined &&
+    (p.lat < 49.25 || p.lat > 51.65 || p.lon < 2.45 || p.lon > 6.75);
+  if (outside(from) || outside(to)) return "Votre position est hors de la zone de recherche TEC.";
+  if (journeyState.when && epochOf(date, minutes) < Date.now() - 60_000) {
+    return journeyState.arrive ? "Choisissez une heure d’arrivée à venir." : "Choisissez une heure de départ à venir.";
+  }
+  const { first, last } = calendarRange(m);
+  if (date < first || date > last) {
+    const day = (d: string) => new Intl.DateTimeFormat("fr-BE", { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`)).replace(/^1 /, "1er ");
+    return `Les horaires chargés ne couvrent pas cette date : ils vont du ${day(first)} au ${day(last)}. Une nouvelle version sera chargée dès sa publication.`;
+  }
+  return undefined;
+}
+
+/** A link that reopens this journey: both ends (stop or point) and the chosen time, nothing else. */
+function journeyLink(): string | undefined {
+  const f = journeyState.from, t = journeyState.to;
+  if (!f?.ref || !t?.ref) return undefined;
+  // A position is shared as a plain point, rounded to about ten metres, under a neutral name.
+  const end = (p: Place) => ({ l: p.label === "Votre position" ? "Point de départ" : p.label, r: p.ref!.kind === "point" ? { kind: "point", lat: +p.ref!.lat.toFixed(4), lon: +p.ref!.lon.toFixed(4) } : p.ref });
+  const data: Record<string, unknown> = { f: end(f), t: end(t) };
+  if (journeyState.when) { data.w = journeyState.when; if (journeyState.arrive) data.a = 1; }
+  return `${location.origin}${location.pathname}#js/${encodeURIComponent(JSON.stringify(data))}`;
+}
+
+async function shareJourney() {
+  const url = journeyLink();
+  if (!url) return;
+  const title = `Itinéraire ${journeyState.from!.label} → ${journeyState.to!.label}`;
+  try {
+    if (navigator.share && !wide()) return await navigator.share({ title, url });
+    await navigator.clipboard.writeText(url);
+    appMap.toast("Lien du trajet copié.");
+  } catch (error) {
+    if ((error as Error)?.name !== "AbortError") prompt("Copiez le lien du trajet :", url);
+  }
+}
+
+/** Opens a shared journey link, then shows it as the itinerary page. */
+async function openSharedJourney(text: string) {
+  try {
+    const data = JSON.parse(decodeURIComponent(text)) as { f: { l: string; r: PlaceRef }; t: { l: string; r: PlaceRef }; w?: string; a?: number };
+    const valid = (r: PlaceRef) => r && (r.kind === "stop" ? typeof r.stopId === "string" : Number.isFinite(r.lat) && Number.isFinite(r.lon));
+    if (!valid(data.f?.r) || !valid(data.t?.r)) throw new Error("bad link");
+    const [from, to] = await Promise.all([placeFromRef(String(data.f.l).slice(0, 120), data.f.r), placeFromRef(String(data.t.l).slice(0, 120), data.t.r)]);
+    if (!from || !to) throw new Error("stop gone");
+    const when = typeof data.w === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(data.w) && epochOf(...whenParts(data.w)) > Date.now() - 60_000 ? data.w : "";
+    Object.assign(journeyState, { from, to, results: undefined, when, arrive: !!when && data.a === 1 });
+  } catch {
+    appMap.toast("Ce lien de trajet n’est plus valable : un arrêt a peut-être changé.");
+  }
+  history.replaceState(null, "", "#j");
+  await journeyView();
+}
+const whenParts = (w: string): [string, number] => { const [d, t] = w.split("T"); const [h, m] = t.split(":").map(Number); return [d, h * 60 + m]; };
+
+/** The position without asking: only when the browser already allows it (no prompt, no error message). */
+async function quietPosition(): Promise<{ lat: number; lon: number } | undefined> {
+  try {
+    if ((await navigator.permissions?.query({ name: "geolocation" }))?.state !== "granted") return undefined;
+    return await new Promise(resolve => navigator.geolocation.getCurrentPosition(
+      p => resolve({ lat: p.coords.latitude, lon: p.coords.longitude }), () => resolve(undefined),
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }));
+  } catch { return undefined; }
+}
+
+/** "1 h 05" or "42 min". */
+const duration = (minutes: number) => minutes >= 60 ? `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}` : `${minutes} min`;
+const changes = (j: Journey) => !j.legs.length ? "à pied" : j.transfers.length === 0 ? "direct" : `${j.transfers.length} correspondance${j.transfers.length > 1 ? "s" : ""}`;
+const delayText = (delay: number) => delay > 0 ? `+${delay} min` : delay < 0 ? `${delay} min` : "à l’heure";
+
+/** Live times of a leg's boarding and alighting stops, in minutes on the journey's date. */
+function legLive(m: Meta, s: Stops, l: Leg, updates: Map<string, TripUpdate> | undefined, buses?: Map<string, Vehicle>): { dep?: Live; arr?: Live } {
+  const id = fullTripId(m, l.trip);
+  const update = updates?.get(updateKey(id, l.date));
+  const bus = buses?.get(id);
+  const live = update ? liveTimes(update, [...l.pattern.stops].map(i => fullStopId(m, s, i)), l.trip.times, l.date)
+    : bus && (!bus.trip.startDate || bus.trip.startDate === l.date.replace(/-/g, "")) ? gpsLive(s, l.pattern.stops, l.trip.times, l.date, bus) : [];
+  const shift = (x?: Live) => x && { ...x, minutes: x.minutes - l.shift };
+  return { dep: shift(live[l.from]), arr: shift(live[l.to]) };
+}
+
+/** The place's position, for the walks drawn at both ends of a journey. */
+function endPoint(s: Stops, place: Place | undefined): [number, number] | undefined {
+  if (!place) return undefined;
+  const [lat, lon] = centreOf(s, place);
+  return Number.isFinite(lat) ? [lon, lat] : undefined;
+}
+
+/** A journey on the map: one colour per leg, dotted walks, the start and the destination. */
+function drawJourney(s: Stops, j: Journey, from?: Place, to?: Place) {
+  const features: Feature[] = [];
+  const coords: [number, number][] = [];
+  const at = (stop: number): [number, number] => [s.lon[stop], s.lat[stop]];
+  const walk = (a: [number, number] | undefined, b: [number, number] | undefined) => {
+    if (!a || !b || (a[0] === b[0] && a[1] === b[1])) return;
+    features.push({ type: "Feature", geometry: { type: "LineString", coordinates: [a, b] }, properties: { walk: true } });
+  };
+  const start = endPoint(s, from), end = endPoint(s, to);
+  if (!j.legs.length) walk(start, end);
+  j.legs.forEach((l, i) => {
+    const color = legColor(i);
+    const line = [...l.pattern.stops.slice(l.from, l.to + 1)].map(at);
+    coords.push(...line);
+    if (i === 0) walk(start, line[0]);
+    else walk(at(j.legs[i - 1].pattern.stops[j.legs[i - 1].to]), line[0]);
+    features.push({ type: "Feature", geometry: { type: "LineString", coordinates: line }, properties: { color } });
+    for (const end of [l.from, l.to]) {
+      const stop = l.pattern.stops[end];
+      features.push({ type: "Feature", geometry: { type: "Point", coordinates: at(stop) }, properties: { stop, main: true, color } });
+    }
+  });
+  if (j.legs.length) { const last = j.legs[j.legs.length - 1]; walk(at(last.pattern.stops[last.to]), end); }
+  if (start) { coords.push(start); features.push({ type: "Feature", geometry: { type: "Point", coordinates: start }, properties: { main: true, end: "from", color: "#5c6577" } }); }
+  if (end) { coords.push(end); features.push({ type: "Feature", geometry: { type: "Point", coordinates: end }, properties: { main: true, end: "to", color: "#d93025" } }); }
+  appMap.route(features);
+  appMap.fit(coords);
+  // Its buses, live, as in the Android app.
+  meta().then(m => {
+    selectedTrips = new Set(j.legs.map(l => fullTripId(m, l.trip)));
+    refreshVehicles().catch(() => {});
+  });
+}
+
+/** Itinerary, as in Google Maps: start and destination stacked with a swap button, suggestions under the field
+ * being typed in ("Votre position" first, then stops, then addresses and places), "Partir maintenant" or a chosen
+ * time, and results as soon as both ends are known: no "Rechercher" button. */
+async function journeyView(fromPlace?: number, toPlace?: number) {
+  selectedTrip = undefined;
+  appMap.route([]);
+  const [m, s] = await Promise.all([meta(), stops()]);
+  const given = (n?: number) => n !== undefined && !Number.isNaN(n);
+  // Ends given in the address (search box, "Itinéraire vers ici"): results of an earlier search no longer apply.
+  if (given(fromPlace) || given(toPlace)) journeyState.results = undefined;
+  if (given(fromPlace)) journeyState.from = await placeFromPlace(fromPlace!);
+  if (given(toPlace)) journeyState.to = await placeFromPlace(toPlace!);
+  view.innerHTML = `
+    ${head("Itinéraire", `<button id="share-journey" class="square" hidden aria-label="Partager ce trajet" title="Partager ce trajet">${icon("share")}</button><button id="fav-journey" class="square" hidden></button>`)}
+    <div class="pad">
+      <div class="route-form">
+        <div class="rf-icons" aria-hidden="true"><span class="rf-start"></span><span class="rf-dots"></span><span class="rf-end">${icon("pin")}</span></div>
+        <div class="rf-fields">
+          <input id="from" type="search" placeholder="Départ : ville, adresse, commerce ou arrêt" aria-label="Départ" autocomplete="off" enterkeyhint="next" value="${esc(journeyState.from?.label ?? "")}">
+          <input id="to" type="search" placeholder="Destination : ville, adresse ou arrêt" aria-label="Destination" autocomplete="off" enterkeyhint="search" value="${esc(journeyState.to?.label ?? "")}">
+        </div>
+        <button id="swap" class="icon-btn" title="Inverser le départ et la destination" aria-label="Inverser le départ et la destination">${icon("swap")}</button>
+      </div>
+      <div class="rf-when">
+        <select id="when-mode" aria-label="Heure du trajet">
+          <option value="now">Partir maintenant</option>
+          <option value="at"${journeyState.when && !journeyState.arrive ? " selected" : ""}>Partir à…</option>
+          <option value="arrive"${journeyState.when && journeyState.arrive ? " selected" : ""}>Arriver à…</option>
+        </select>
+        <span class="rf-day">
+          <button id="day-prev" class="square" type="button" aria-label="Jour précédent" title="Jour précédent">${icon("back")}</button>
+          <input id="when" type="datetime-local" aria-label="Date et heure" value="${esc(journeyState.when || nowValue())}"${journeyState.when ? "" : " hidden"}>
+          <button id="day-next" class="square" type="button" aria-label="Jour suivant" title="Jour suivant">${icon("next")}</button>
+        </span>
+      </div>
+      <div id="suggest" class="card" role="listbox" aria-label="Suggestions" hidden></div>
+    </div>
+    <div class="pad" id="journeys-box">
+      <div id="sorts" class="chips sorts" role="group" aria-label="Trier les itinéraires" hidden></div>
+      <p id="journeys-note" class="muted small" hidden></p><div id="journeys" class="card"></div>
+      <p id="live-note" class="muted small" hidden></p>
+      <p class="muted small">Jusqu’à ${MAX_TRANSFERS} correspondances. Horaires théoriques, avec les retards en direct quand le TEC les publie. Les temps de marche sont estimés ; heures belges.</p></div>`;
+  const from = $<HTMLInputElement>("#from"), to = $<HTMLInputElement>("#to");
+  const suggest = $("#suggest"), mode = $<HTMLSelectElement>("#when-mode"), when = $<HTMLInputElement>("#when");
+  const favButton = $<HTMLButtonElement>("#fav-journey");
+  const inputs = { from, to };
+  let active: "from" | "to" = "from";
+
+  // The star of the journey: as soon as both ends are known.
+  const drawFav = () => {
+    const f = journeyState.from, t = journeyState.to;
+    favButton.hidden = !f?.ref || !t?.ref;
+    $<HTMLButtonElement>("#share-journey").hidden = favButton.hidden;
+    if (favButton.hidden) return;
+    const on = isFavouriteJourney({ from: { label: f!.label, ref: f!.ref! }, to: { label: t!.label, ref: t!.ref! } });
+    favButton.classList.toggle("on", on);
+    favButton.innerHTML = icon(on ? "starOn" : "star");
+    favButton.title = favButton.ariaLabel = on ? "Retirer le trajet des favoris" : "Ajouter le trajet aux favoris";
+    favButton.setAttribute("aria-pressed", String(on));
+  };
+  $("#share-journey").addEventListener("click", () => shareJourney());
+  favButton.addEventListener("click", () => {
+    const f = journeyState.from, t = journeyState.to;
+    if (!f?.ref || !t?.ref) return;
+    // "Votre position" is kept as the place it was: say so in the name.
+    const label = (p: Place) => p.label === "Votre position" ? "Position enregistrée" : p.label;
+    toggleFavouriteJourney({ from: { label: label(f), ref: f.ref }, to: { label: label(t), ref: t.ref } });
+    drawFav();
+  });
+
+  const lookup = debounced(350, signal => searchAddresses(inputs[active].value, signal), list => drawAddresses(list),
+    () => { const box = document.getElementById("addr"); if (box) box.innerHTML = `<p class="empty small">La recherche de lieux est indisponible. Les arrêts TEC restent accessibles.</p>`; });
+  const drawAddresses = (list: FoundPlace[]) => {
+    const box = document.getElementById("addr");
+    if (!box) return;
+    box.innerHTML = list.length
+      ? `<p class="results-label">Lieux</p>` + list.slice(0, 6).map(p => `<button class="row" data-ll="${p.lat},${p.lon}" data-label="${esc(p.name)}"><span class="pin">${icon("place")}</span><span class="grow">${esc(p.name)}<small>${esc(p.address)}</small></span></button>`).join("")
+        + `<p class="attrib">Lieux via Photon · © OpenStreetMap</p>`
+      : `<p class="empty small">Aucun lieu trouvé. Précisez le nom ou ajoutez la ville.</p>`;
+  };
+  const showSuggestions = () => {
+    const query = inputs[active].value.trim();
+    const favs = favourites().map(f => placeOfStopId(s, f.stopId)).filter(p => p >= 0);
+    const places = query ? searchPlaces(s, query, 6) : favs.slice(0, 5);
+    const here = !query && navigator.geolocation
+      ? `<button class="row" data-here><span class="pin">${icon("locate")}</span><span class="grow">Votre position</span></button>` : "";
+    const pinRow = !query ? `<button class="row" data-mappin><span class="pin">${icon("pin")}</span><span class="grow">Repère sur la carte<small>Appui long sur la carte pour en placer un</small></span></button>` : "";
+    suggest.innerHTML = here + places.map(p => `<button class="row" data-p="${p}"><span class="pin">${icon(favs.includes(p) && !query ? "star" : "bus")}</span><span class="grow">${esc(s.placeName[p])}<small>Arrêt TEC</small></span></button>`).join("")
+      + pinRow + (query.length >= 3 ? `<div id="addr"><p class="empty small">Recherche du lieu…</p></div>` : "");
+    suggest.hidden = !suggest.innerHTML;
+    if (query.length >= 3) lookup();
+  };
+  const choose = (key: "from" | "to", place: Place) => {
+    journeyState[key] = place;
+    journeyState.results = undefined;
+    inputs[key].value = place.label;
+    suggest.hidden = true;
+    drawFav();
+    const other = key === "from" ? "to" : "from";
+    if (!journeyState[other]) inputs[other].focus();
+    else { inputs[key].blur(); search(); }
+  };
+  for (const key of ["from", "to"] as const) {
+    const input = inputs[key];
+    input.addEventListener("focus", () => {
+      active = key;
+      // On a phone the keyboard takes half the screen: give the sheet all the height for the suggestions.
+      if (!wide()) setSheet("full");
+      showSuggestions();
+    });
+    input.addEventListener("input", () => { journeyState[key] = undefined; drawFav(); showSuggestions(); });
+    input.addEventListener("keydown", e => {
+      if (e.key === "Enter") { e.preventDefault(); suggest.querySelector<HTMLButtonElement>(".row")?.click(); }
+      if (e.key === "Escape") { suggest.hidden = true; input.blur(); }
+    });
+  }
+  // The suggestion row is tapped before the field loses focus: no blur handler needed to keep it alive.
+  suggest.addEventListener("click", async e => {
+    const row = (e.target as HTMLElement).closest<HTMLElement>("[data-p], [data-here], [data-ll], [data-mappin]");
+    if (!row) return;
+    const key = active;
+    if (row.dataset.p) return choose(key, await placeFromPlace(Number(row.dataset.p)));
+    if (row.dataset.ll) {
+      const [lat, lon] = row.dataset.ll.split(",").map(Number);
+      return choose(key, await placeFromPoint(row.dataset.label ?? "Lieu", lat, lon));
+    }
+    if (row.dataset.mappin !== undefined) {
+      suggest.hidden = true;
+      inputs[key].blur();
+      if (!wide()) setSheet("peek");
+      appMap.toast("Appuyez longuement sur la carte (clic droit sur ordinateur) pour placer un repère, puis choisissez « Itinéraire vers ici » ou « Partir d’ici ».");
+      return;
+    }
+    locate(async (lat, lon) => choose(key, await placeFromPoint("Votre position", lat, lon)));
+  });
+  // A tap anywhere else closes the suggestions.
+  const outside = (e: PointerEvent) => {
+    if (!suggest.isConnected) return document.removeEventListener("pointerdown", outside);
+    if (!(e.target as Element).closest?.(".route-form, #suggest")) suggest.hidden = true;
+  };
+  document.addEventListener("pointerdown", outside);
+  $("#swap").addEventListener("click", () => {
+    [journeyState.from, journeyState.to] = [journeyState.to, journeyState.from];
+    [from.value, to.value] = [to.value, from.value];
+    suggest.hidden = true;
+    drawFav();
+    search();
+  });
+  const drawDay = () => {
+    // Only once a time is chosen; "Jour précédent" makes no sense before today.
+    const today = brusselsNow().date;
+    $<HTMLButtonElement>("#day-prev").hidden = !journeyState.when || journeyState.when.split("T")[0] <= today;
+    $<HTMLButtonElement>("#day-next").hidden = !journeyState.when;
+  };
+  mode.addEventListener("change", () => {
+    when.hidden = mode.value === "now";
+    journeyState.arrive = mode.value === "arrive";
+    journeyState.when = mode.value === "now" ? "" : when.value || nowValue();
+    if (mode.value !== "now") when.focus();
+    drawDay();
+    search();
+  });
+  when.addEventListener("change", () => { if (when.value) { journeyState.when = when.value; drawDay(); search(); } });
+  // A day earlier or later at the same time, as the phone's "Jour précédent" / "Jour suivant".
+  const shiftDay = (days: number) => {
+    const [date, time] = (journeyState.when || nowValue()).split("T");
+    journeyState.when = when.value = `${addDays(date, days)}T${time}`;
+    if (mode.value === "now") { mode.value = "at"; journeyState.arrive = false; }
+    when.hidden = false;
+    drawDay();
+    search();
+  };
+  $("#day-prev").addEventListener("click", () => shiftDay(-1));
+  $("#day-next").addEventListener("click", () => shiftDay(1));
+  drawDay();
+
+  let generation = 0;
+  async function search() {
+    const box = $("#journeys");
+    if (!journeyState.from?.stops.length || !journeyState.to?.stops.length) {
+      const here = [journeyState.from, journeyState.to].some(p => p?.label === "Votre position" && !p.stops.length);
+      box.innerHTML = journeyState.from && journeyState.to
+        ? `<p class="empty">${here ? "Votre position est hors de la zone de recherche TEC." : "Aucun arrêt TEC à moins de 2 km de ce lieu."}</p>` : "";
+      $("#sorts").hidden = true;
+      return;
+    }
+    const mine = ++generation;
+    $("#sorts").hidden = true;
+    const start = journeyState.when || nowValue();
+    const [date, time] = start.split("T");
+    const [h, mi] = time.split(":").map(Number);
+    // As the Android app checks before searching.
+    const problem = journeyProblem(m, s, date, h * 60 + mi);
+    if (problem) {
+      journeyState.results = undefined;
+      box.innerHTML = `<p class="empty">${esc(problem)}</p>`;
+      announce(problem);
+      $("#journeys-note").hidden = true;
+      return;
+    }
+    box.innerHTML = `<p class="empty">Calcul des trajets possibles…</p>`;
+    let results: Journey[] = [];
+    const arrive = !!journeyState.when && !!journeyState.arrive;
+    try {
+      const options = { onProgress: (text: string) => { if (mine === generation && box.isConnected) box.innerHTML = `<p class="empty">${esc(text)}</p>`; } };
+      results = await planInBackground(arrive, journeyState.from, journeyState.to, date, h * 60 + mi, options.onProgress);
+    } catch (error) {
+      console.error(error);
+      if (mine === generation && box.isConnected) box.innerHTML = `<p class="empty">Le calcul a échoué${navigator.onLine ? "" : " : certaines lignes ne sont pas disponibles hors ligne"}. Réessayez.</p>`;
+      return;
+    }
+    if (mine !== generation || !box.isConnected) return;
+    const buses = results.filter(j => j.legs.length);
+    journeyState.results = results;
+    journeyState.date = date;
+    journeyState.open = undefined;
+    // Late in the evening, the first journeys found may be tomorrow's.
+    journeyState.by = arrive ? h * 60 + mi : undefined;
+    journeyState.note = arrive ? `Pour arriver au plus tard à ${clock(h * 60 + mi)} : les départs les plus tardifs d’abord.`
+      : buses.length && buses.every(j => j.depart >= 1440) ? "Plus de bus ce jour-là : voici les premiers départs du lendemain." : undefined;
+    renderJourneys(m, s);
+    const count = Math.min(results.length, 8);
+    announce(count ? `${count} itinéraire${count > 1 ? "s" : ""} trouvé${count > 1 ? "s" : ""}.${journeyState.note ? ` ${journeyState.note}` : ""}` : "Aucun itinéraire trouvé.");
+    refreshLive();
+  }
+
+  // Live delays: at once, then every 30 seconds while the results are shown.
+  let updates: Map<string, TripUpdate> | undefined;
+  let buses: Map<string, Vehicle> | undefined;
+  const refreshLive = async () => {
+    if (!journeyState.results?.length) return;
+    const [u, list] = await Promise.all([tripUpdates(), vehicles().catch(() => [] as Vehicle[])]);
+    updates = u;
+    buses = busesByTrip(list);
+    const note = document.getElementById("live-note");
+    if (note) {
+      const problem = u ? undefined : status("trip-update") ?? "Temps réel indisponible";
+      note.hidden = !problem;
+      note.textContent = problem ? `${problem} : horaires théoriques.` : "";
+    }
+    if ($("#journeys").isConnected) renderJourneys(m, s, updates, buses);
+    refreshVehicles().catch(() => {});
+  };
+  poll(refreshLive);
+
+  drawFav();
+  if (journeyState.results && journeyState.from && journeyState.to) { renderJourneys(m, s); refreshLive(); }
+  else if (journeyState.from && journeyState.to) search();
+  // Start where something is missing: the departure, or the destination when the start is already chosen.
+  const missing = !journeyState.from ? from : !journeyState.to ? to : undefined;
+  if (missing && wide()) missing.focus();
+  // As Google Maps does, start from the current position when the browser already shares it.
+  if (!journeyState.from && !from.value) {
+    const here = await quietPosition();
+    if (here && !journeyState.from && !from.value && from.isConnected) {
+      journeyState.from = await placeFromPoint("Votre position", here.lat, here.lon);
+      from.value = journeyState.from.label;
+      drawFav();
+      if (document.activeElement === from) to.focus();
+      search();
+    }
+  }
+}
+
+/** The follow-up is for a journey about to start (within six hours), not for one days ahead. */
+const followable = (j: Journey) => !!journeyState.date && epochOf(journeyState.date, j.depart) - Date.now() < 6 * 3600_000;
+
+function renderJourneys(m: Meta, s: Stops, updates?: Map<string, TripUpdate>, buses?: Map<string, Vehicle>) {
+  const box = $("#journeys");
+  const all = journeyState.results ?? [];
+  const note = $("#journeys-note");
+  note.hidden = !journeyState.note;
+  note.textContent = journeyState.note ?? "";
+  const sorts = $("#sorts");
+  sorts.hidden = all.length < 2;
+  const arriveBy = journeyState.by !== undefined;
+  const labels = SORTS.map(([key, label]): [Sort, string] => [key, arriveBy && key === "arrival" ? "Départ le plus tard" : label]);
+  sorts.innerHTML = labels.map(([key, label]) => `<button class="chip${journeyState.sort === key ? " on" : ""}" data-sort="${key}" aria-pressed="${journeyState.sort === key}">${esc(label)}</button>`).join("");
+  const list = sortJourneys(all, journeyState.sort, arriveBy).slice(0, 8);
+  const sortLabel = labels.find(([key]) => key === journeyState.sort)?.[1] ?? "";
+  if (!list.length) {
+    box.innerHTML = `<p class="empty">Aucun itinéraire TEC trouvé ${arriveBy ? "pour arriver à cette heure (8 h de trajet au plus)" : journeyState.when ? "après cette heure" : "pour ce départ"}, avec ${MAX_TRANSFERS} correspondances au maximum. Essayez une autre heure ou un arrêt proche.</p>`;
+    return;
+  }
+  const to = journeyState.to, from = journeyState.from;
+  // Live refreshes redraw the list: keep the keyboard focus on the same journey and control.
+  const active = document.activeElement as HTMLElement | null;
+  const activeKey = active && box.contains(active) ? active.closest<HTMLElement>("details")?.dataset.key : undefined;
+  const activePart = active?.matches("summary") ? "summary" : active?.matches("[data-map]") ? "[data-map]" : active?.matches("[data-follow]") ? "[data-follow]" : active?.matches("a") ? "a" : undefined;
+  box.innerHTML = list.map((j, n) => {
+    const key = journeyKey(j);
+    const lives = j.legs.map(l => legLive(m, s, l, updates, buses));
+    const firstDep = lives[0]?.dep, lastArr = lives[lives.length - 1]?.arr;
+    const departLive = firstDep && !firstDep.cancelled && !firstDep.skipped ? firstDep.minutes - j.walkStart : undefined;
+    const arriveLive = lastArr && !lastArr.cancelled && !lastArr.skipped ? lastArr.minutes + j.walkEnd : undefined;
+    const cancelled = lives.some(x => x.dep?.cancelled || x.dep?.skipped || x.arr?.skipped);
+    // A change is at risk when the first bus, late, arrives after the second one leaves (walk included).
+    const risky = j.transfers.some((t, i) => {
+      const arrive = lives[i].arr?.minutes ?? j.legs[i].arrive, leave = lives[i + 1].dep?.minutes ?? j.legs[i + 1].depart;
+      return arrive + t.walk > leave;
+    });
+    const delay = firstDep ? Math.round(firstDep.delay / 60) : undefined;
+    const liveTag = cancelled ? `<span class="tag bad">Course supprimée</span>`
+      : risky ? `<span class="tag bad">Correspondance compromise</span>`
+      : delay !== undefined ? `<span class="tag ${delayClass(delay)}">Départ ${delayText(delay)}</span>` : "";
+    const times = `${clock(departLive ?? j.depart)} → ${clock(arriveLive ?? j.arrive)}`;
+    const strip = j.legs.length
+      ? j.legs.map((l, i) => `<span class="legchip ${legClass(i)}">${badge(l.route, "mini")}</span>`).join(`<span class="legsep" aria-hidden="true">›</span>`)
+      : `<span class="legchip walkchip">${icon("walk")}</span>`;
+    const walkTotal = journeyWalk(j);
+    const steps: string[] = [];
+    const stopName = (stop: number) => esc(s.name[stop]);
+    if (!j.legs.length) {
+      steps.push(`<li class="walk"><span class="at">${clock(j.depart)}</span><span class="name">À pied jusqu’à ${esc(to?.label ?? "la destination")}<small>env. ${j.walkStart} min</small></span></li>`);
+    }
+    j.legs.forEach((l, i) => {
+      const color = legClass(i), live = lives[i];
+      const boardStop = l.pattern.stops[l.from], alightStop = l.pattern.stops[l.to];
+      if (i === 0 && j.walkStart > 0) steps.push(`<li class="walk"><span class="at">${clock(j.depart)}</span><span class="name">À pied jusqu’à ${stopName(boardStop)}<small>env. ${j.walkStart} min</small></span></li>`);
+      if (i > 0) {
+        const t = j.transfers[i - 1];
+        const arrive = lives[i - 1].arr?.minutes ?? j.legs[i - 1].arrive, leave = live.dep?.minutes ?? l.depart;
+        const late = arrive + t.walk > leave;
+        steps.push(`<li class="walk"><span class="at"></span><span class="name">${late ? `<b class="very-late">Correspondance compromise par le retard</b>` : `Correspondance · ${t.wait} min d’attente`}<small>${t.walk ? `${t.walk} min à pied (${t.meters} m) jusqu’à ${stopName(boardStop)}` : "au même arrêt"}</small></span></li>`);
+      }
+      const ride = l.arrive - l.depart, count = l.to - l.from;
+      steps.push(`<li class="board ${color}">${atCell(l.depart, live.dep)}<span class="name">Monter à ${stopName(boardStop)}</span></li>`);
+      steps.push(`<li class="leg ${color}"><span class="at"></span><a class="name" href="#t/${l.route.index}/${l.pattern.index}/${encodeURIComponent(l.trip.id)}/${l.date}/${l.from}">${badge(l.route, "mini")}<span>Direction ${esc(l.pattern.headsign || s.name[l.pattern.stops[l.pattern.stops.length - 1]])}<small>${count} arrêt${count > 1 ? "s" : ""} · ${duration(ride)}${(live.dep ?? live.arr)?.gps ? " · estim. GPS" : live.dep || live.arr ? " · direct" : " · prévu"}</small></span></a>${icon("chevron")}</li>`);
+      steps.push(`<li class="alight ${color}">${atCell(l.arrive, live.arr)}<span class="name">Descendre à ${stopName(alightStop)}</span></li>`);
+    });
+    if (j.legs.length && j.walkEnd > 0) steps.push(`<li class="walk"><span class="at">${clock(arriveLive ?? j.arrive)}</span><span class="name">À pied jusqu’à ${esc(to?.label ?? "la destination")}<small>env. ${j.walkEnd} min</small></span></li>`);
+    return `
+    <details class="journey" data-key="${esc(key)}"${journeyState.open === key ? " open" : ""}>
+      <summary>
+        <span class="grow"><b>${times}</b>
+          <small>${duration((arriveLive ?? j.arrive) - (departLive ?? j.depart))} · ${changes(j)}${j.legs.length && walkTotal ? ` · ${walkTotal} min à pied` : ""}</small>
+          <span class="tags">${n === 0 ? `<span class="tag best">${esc(sortLabel)}</span>` : ""}${liveTag}</span></span>
+        <span class="legs">${strip}</span>
+      </summary>
+      <ol class="timeline jl">${steps.join("")}</ol>
+      <p class="legend">Sur la carte : une couleur par étape, les pointillés pour la marche${j.legs.length ? ", et les bus du trajet en direct" : ""}.</p>
+      <div class="jactions">
+        <button class="outline" data-map>${icon("pin")} Voir sur la carte</button>
+        ${j.legs.length && followable(j) ? `<button class="go-here" data-follow>${icon("directions")} Lancer le suivi</button>` : ""}
+      </div>
+    </details>`;
+  }).join("");
+
+  if (activeKey && activePart) {
+    const details = [...box.querySelectorAll<HTMLElement>("details")].find(d => d.dataset.key === activeKey);
+    details?.querySelector<HTMLElement>(activePart)?.focus({ preventScroll: true });
+  }
+  const byKey = new Map(list.map(j => [journeyKey(j), j]));
+  box.querySelectorAll<HTMLDetailsElement>("details").forEach(d => d.addEventListener("toggle", () => {
+    if (!d.open) { if (journeyState.open === d.dataset.key) journeyState.open = undefined; return; }
+    journeyState.open = d.dataset.key;
+    // One open at a time, as on the phone.
+    box.querySelectorAll<HTMLDetailsElement>("details[open]").forEach(o => { if (o !== d) o.open = false; });
+    drawJourney(s, byKey.get(d.dataset.key!)!, from, to);
+  }));
+  box.querySelectorAll<HTMLButtonElement>("[data-map]").forEach(b => b.addEventListener("click", () => {
+    const j = byKey.get(b.closest<HTMLElement>("details")!.dataset.key!)!;
+    if (!wide()) setSheet("peek");
+    drawJourney(s, j, from, to);
+  }));
+  box.querySelectorAll<HTMLButtonElement>("[data-follow]").forEach(b => b.addEventListener("click", () => {
+    startFollow(byKey.get(b.closest<HTMLElement>("details")!.dataset.key!)!);
+  }));
+  sorts.querySelectorAll<HTMLButtonElement>("[data-sort]").forEach(b => b.addEventListener("click", () => {
+    journeyState.sort = b.dataset.sort as Sort;
+    renderJourneys(m, s, updates, buses);
+  }));
+  // The open journey (or the first one) on the map.
+  const shown = (journeyState.open && byKey.get(journeyState.open)) || list[0];
+  if (!updates) drawJourney(s, shown, from, to);
+}
+
+async function infoView() {
+  selectedTrip = undefined;
+  appMap.route([]);
+  view.innerHTML = `${head("Infos trafic")}
+    <div class="pad"><input id="filter" type="search" placeholder="Filtrer (ligne, commune…)" aria-label="Filtrer les infos trafic">
+      <div id="alerts" class="card"><p class="empty">Chargement…</p></div></div>`;
+  const alertsBox = $("#alerts");
+  const [m, list] = await Promise.all([meta(), alerts()]);
+  // The feed takes a while: if another tab was opened meanwhile, this view is gone and must not be drawn.
+  if (!alertsBox.isConnected) return;
+  const byId = new Map(m.routes.map(r => [r.id, r]));
+  const render = () => {
+    const q = $<HTMLInputElement>("#filter").value.toLowerCase();
+    const shown = list.filter(a => !q || (a.header + " " + a.description).toLowerCase().includes(q) ||
+      a.routes.some(id => byId.get(id)?.short.toLowerCase() === q));
+    $("#alerts").innerHTML = shown.length ? shown.slice(0, 100).map(a => alertCard(a, byId)).join("")
+      : `<p class="empty">${esc(status("alert") ?? "Aucune perturbation en cours.")}</p>`;
+  };
+  $("#filter").addEventListener("input", render);
+  render();
+}
+
+/** What "alpha" means here, opened from the tag next to the logo. */
+function alphaView() {
+  selectedTrip = undefined;
+  appMap.route([]);
+  view.innerHTML = `${head("Version alpha")}
+    <div class="pad">
+      <p>Ce site est une première version de LETEC+ pour le web, encore en test. Des erreurs ou des manques sont possibles.</p>
+      <h3>Ce qui marche</h3>
+      <p class="small">Recherche d’arrêts, de lignes et d’adresses, prochains départs avec retards en direct, véhicules sur la carte, fiches horaires, infos trafic, favoris (arrêts, lignes, trajets), itinéraires jusqu’à ${MAX_TRANSFERS} correspondances avec suivi pas à pas, et horaires hors ligne.</p>
+      <h3>Limites connues</h3>
+      <p class="small">Itinéraires calculés sur les horaires théoriques, les retards en direct s’affichent à côté. Le suivi d’itinéraire s’arrête si la page est fermée. Le métro de Charleroi n’envoie pas sa position : ses rames sont placées d’après l’horaire.</p>
+      <p class="small muted">Projet indépendant, non affilié au TEC.</p>
+    </div>`;
+}
+
+// Installing the site (PWA) is offered in the settings only, after the Android app: the browser's own banner is
+// kept away and its prompt saved for the "Installer ce site" button.
+let installPrompt: (Event & { prompt(): Promise<void>; userChoice: Promise<{ outcome: string }> }) | undefined;
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installPrompt = e as typeof installPrompt; });
+window.addEventListener("appinstalled", () => {
+  installPrompt = undefined;
+  // Installing the site is when the whole timetable is downloaded, without waiting for the first launch.
+  syncOffline();
+  if (location.hash === "#o") optionsView();
+});
+const installed = () => matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
+
+// ---------- whole timetable offline: only for the installed site (PWA), downloaded by itself ----------
+// On the website, only the stops and lines looked at are kept. Once the site is installed, every line is downloaded
+// in the background (at install, then at each new TEC timetable), and the service worker stores it gzipped: about
+// 2.2 MB for the whole network.
+/** A remembered value, or null when storage is blocked, empty or unreadable. */
+function stored<T>(key: string): T | null {
+  try { return JSON.parse(localStorage.getItem(key) ?? "null") as T | null; } catch { return null; }
+}
+const OFFLINE_KEY = "letec.offline";
+const DATA_CACHE = "letec-data-v2"; // same name as in sw.js
+const offline = { running: false, done: 0, total: 0, failed: false, reason: "" };
+
+async function syncOffline(manual = false) {
+  if (offline.running) return;
+  offline.running = true; offline.failed = false; offline.reason = ""; offline.done = 0; offline.total = 0;
+  drawOffline();
+  try {
+    if (!("serviceWorker" in navigator) || !import.meta.env.PROD) throw new Error("ce navigateur ne peut pas garder le site hors ligne");
+    if (!manual && (navigator as { connection?: { saveData?: boolean } }).connection?.saveData) { offline.running = false; return; }
+    const { v } = await version();
+    // Already there (perhaps downloaded by another window of the site): nothing to fetch.
+    if (stored<string>(OFFLINE_KEY) === v) return;
+    // The files must go through the service worker to be stored: wait until it controls this page.
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller) {
+      await new Promise<void>((resolve, reject) => {
+        navigator.serviceWorker.addEventListener("controllerchange", () => resolve(), { once: true });
+        setTimeout(() => reject(new Error("le service worker ne répond pas, rechargez la page")), 15000);
+      });
+    }
+    await downloadAll((done, total) => { offline.done = done; offline.total = total; drawOffline(); });
+    try { localStorage.setItem(OFFLINE_KEY, JSON.stringify(v)); } catch { /* private mode */ }
+  } catch (error) {
+    offline.failed = true;
+    offline.reason = error instanceof Error ? error.message : String(error);
+    console.error("Téléchargement des horaires", error);
+  } finally {
+    offline.running = false;
+    drawOffline();
+  }
+}
+// Another window of the site (the browser tab that installed it, say) may finish the download: show it here too.
+window.addEventListener("storage", e => { if (e.key === OFFLINE_KEY) drawOffline(); });
+
+/** Space the stored timetable takes on this device, as stored (gzipped). */
+async function timetableBytes() {
+  try {
+    const cache = await caches.open(DATA_CACHE);
+    let bytes = 0;
+    for (const key of await cache.keys()) bytes += (await (await cache.match(key))?.blob())?.size ?? 0;
+    return bytes;
+  } catch { return 0; }
+}
+
+/** The "Hors ligne" line of the settings, kept up to date while the download runs. */
+async function drawOffline() {
+  const box = document.getElementById("offline");
+  if (!box) return;
+  if (!installed()) {
+    box.innerHTML = `<p class="small">Les arrêts et lignes consultés restent disponibles sans réseau. Installez le site pour avoir tous les horaires hors ligne : ils se téléchargent alors tout seuls (environ 2 Mo).</p>`;
+    return;
+  }
+  const v = await version().then(x => x.v, () => "");
+  if (!box.isConnected) return;
+  if (offline.running) {
+    const share = offline.total ? offline.done / offline.total : 0;
+    box.innerHTML = `<p class="small">Téléchargement de tous les horaires… ${Math.round(share * 100)} %</p><progress max="1" value="${share}"></progress>`;
+  } else if (v && stored<string>(OFFLINE_KEY) === v) {
+    const bytes = await timetableBytes();
+    if (!box.isConnected) return;
+    box.innerHTML = `<p class="small">${icon("star")} Tous les horaires sont disponibles hors ligne${bytes ? ` (${megabytes(bytes)} sur cet appareil)` : ""}. Ils se mettent à jour tout seuls.</p>`;
+  } else if (offline.failed) {
+    box.innerHTML = `<p class="small">Le téléchargement des horaires n’a pas abouti${offline.reason ? ` (${esc(offline.reason)})` : ""}.</p><button id="dl" class="wide">${icon("download")} Réessayer</button>`;
+    $("#dl").addEventListener("click", () => syncOffline(true));
+  } else {
+    box.innerHTML = `<p class="small">Tous les horaires seront téléchargés automatiquement (environ 2 Mo).</p><button id="dl" class="wide">${icon("download")} Télécharger maintenant</button>`;
+    $("#dl").addEventListener("click", () => syncOffline(true));
+  }
+}
+
+/** How to install the site when the browser gives no button for it (iPhone, Firefox…), in plain words. */
+function installSteps() {
+  const ua = navigator.userAgent;
+  if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) {
+    return "Sur iPhone ou iPad, dans Safari : touchez le bouton Partager (le carré avec une flèche vers le haut), puis « Sur l’écran d’accueil ».";
+  }
+  if (/Android/.test(ua)) return "Sur Android : ouvrez le menu du navigateur (les trois points ⋮), puis « Installer l’application » ou « Ajouter à l’écran d’accueil ».";
+  if (/Firefox/.test(ua)) return "Firefox sur ordinateur ne sait pas installer les sites : ouvrez cette page dans Chrome ou Edge pour le faire.";
+  return "Sur ordinateur, dans Chrome ou Edge : cliquez sur l’icône d’installation à droite de la barre d’adresse, ou dans le menu ⋮, « Installer LETEC+ ».";
+}
+
+/** Android app download page: the latest release, whatever its version. */
+const APP_URL = "https://github.com/vidgame/letec-plus/releases/latest";
+/** The author's GitHub profile, linked at the bottom of the settings. */
+const GITHUB_URL = "https://github.com/vidgame";
+const GITHUB_MARK = "M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.56-.29-5.25-1.28-5.25-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z";
+const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0).replace(".", ",")} Mo`;
+
+async function optionsView() {
+  selectedTrip = undefined;
+  const [m, v] = await Promise.all([meta(), version()]);
+  view.innerHTML = `${head("Réglages")}
+    <div class="pad">
+      <div class="app-card">
+        <span class="app-icon" aria-hidden="true">L+</span>
+        <div class="grow"><b>Installez l’application LETEC+</b>
+          <p>L’application Android est plus stable et plus complète que ce site : alertes avant le départ, suivi de votre trajet même écran éteint, et horaires mis à jour tout seuls et toujours disponibles hors ligne.</p>
+          <a class="go-here" href="${APP_URL}" target="_blank" rel="noopener noreferrer">${icon("download")} Télécharger pour Android</a>
+        </div>
+      </div>
+      <h3>Installer ce site</h3>
+      <p class="small">Téléchargez le site sur votre appareil : une icône sur l’écran d’accueil, et il s’ouvre comme une app.</p>
+      ${installed()
+        ? `<p class="note">${icon("star")} Déjà installé sur cet appareil.</p>`
+        : `<button id="install" class="wide">${icon("download")} Installer ce site</button>
+           <p id="install-steps" class="note" hidden>${esc(installSteps())}</p>`}
+      <details class="more"><summary>Plus d’infos</summary>
+        <p>C’est ce qu’on appelle une « application web » (PWA) : le même site, sans passer par un magasin d’applications. Il s’ouvre en plein écran, marche hors ligne, se met à jour tout seul et se désinstalle comme une app.</p>
+        <p><b>Pourquoi c’est sûr :</b> rien n’est installé dans le système. Le site reste dans le navigateur, isolé du reste de l’appareil : il n’a pas accès à vos fichiers, contacts ou photos, et doit vous demander la permission pour votre position. Il ne vient que de cette adresse, en connexion chiffrée (https), et ses mises à jour aussi. Vos favoris et horaires téléchargés restent sur votre appareil, rien n’est envoyé ailleurs.</p></details>
+      <h3>Hors ligne</h3>
+      <div id="offline"></div>
+      <p class="note">Les horaires sont enregistrés dans ce navigateur, sur cet appareil uniquement : rien n’est envoyé ailleurs. Effacer les données de ce site les supprime.</p>
+      <h3>Carte</h3>
+      <label class="switch"><span class="grow"><b>Fond de carte détaillé</b><small>Affiche les routes en couleur et davantage de points d’intérêt.</small></span>
+        <input type="checkbox" id="opt-detailed"${detailedMap() ? " checked" : ""}></label>
+      <h3>Suivi d’itinéraire</h3>
+      <label class="switch"><span class="grow"><b>Alertes de descente</b><small>Une vibration, et une notification si vous l’autorisez, à l’approche de votre arrêt.</small></span>
+        <input type="checkbox" id="opt-alerts"${followSettings().alerts ? " checked" : ""}></label>
+      <label class="switch"><span class="grow"><b>Validation automatique des étapes</b><small>Passe à l’étape suivante quand votre position le confirme.</small></span>
+        <input type="checkbox" id="opt-auto"${followSettings().automatic ? " checked" : ""}></label>
+      <p class="note">Le suivi marche tant que cette page reste ouverte : l’écran reste allumé pendant le trajet. L’application Android, elle, suit aussi le trajet écran éteint.</p>
+      <h3>À propos</h3>
+      <p class="small">LETEC+ web, version alpha. Horaires du ${esc(m.published)} (jeu ${esc(v.v)}), ${m.routes.length} lignes.<br>
+      Source : LETEC – Open Data, CC BY 4.0. Carte © OpenStreetMap, OpenFreeMap.<br>
+      Projet indépendant, non affilié au TEC.</p>
+      <a class="github" href="${GITHUB_URL}" target="_blank" rel="noopener noreferrer">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${GITHUB_MARK}"/></svg>
+        <span class="grow"><b>Voir sur GitHub</b><small>github.com/vidgame</small></span>
+        <svg class="i arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>
+      </a>
+    </div>`;
+  drawOffline();
+  $<HTMLInputElement>("#opt-detailed").addEventListener("change", e => {
+    const on = (e.target as HTMLInputElement).checked;
+    setDetailedMap(on);
+    appMap.detailed(on);
+  });
+  for (const [id, key] of [["#opt-alerts", "alerts"], ["#opt-auto", "automatic"]] as const) {
+    $<HTMLInputElement>(id).addEventListener("change", e => {
+      const settings = { ...followSettings(), [key]: (e.target as HTMLInputElement).checked };
+      saveFollowSettings(settings);
+      if (follower) { follower.alerts = settings.alerts; follower.automatic = settings.automatic; }
+    });
+  }
+  // The browser's own installer when it offers one; otherwise (iPhone, Firefox…) the steps to follow.
+  document.getElementById("install")?.addEventListener("click", async () => {
+    if (!installPrompt) { $("#install-steps").hidden = false; return; }
+    await installPrompt.prompt();
+    const { outcome } = await installPrompt.userChoice;
+    if (outcome === "accepted") installPrompt = undefined;
+    optionsView();
+  });
+}
+
+/** A disruption as a card that opens, with the lines it touches. */
+function alertCard(a: Alert, byId: Map<string, Route>) {
+  const lines = [...new Map(a.routes.map(id => byId.get(id)).filter((r): r is Route => !!r).map(r => [r.short, r])).values()];
+  return `<details class="alert"><summary>${esc(a.header || "Information")}<div>${lines.slice(0, 12).map(r => badge(r, "mini")).join("")}${lines.length > 12 ? ` +${lines.length - 12}` : ""}</div></summary>
+    <p>${esc(a.description).replace(/\n/g, "<br>")}</p>${webLink(a.url) ? `<p><a href="${esc(webLink(a.url))}" target="_blank" rel="noopener noreferrer">Détails sur letec.be</a></p>` : ""}</details>`;
+}
+
+/** Disruptions of one line, filled in once the feed is there (nothing shown when there are none). */
+async function lineAlerts(box: HTMLElement, m: Meta, r: Route, open: boolean | "few" = false) {
+  const list = (await alerts()).filter(a => a.routes.includes(r.id));
+  // Open on the line page when there are one or two; more would push the directions out of sight.
+  if (open === "few") open = list.length <= 2;
+  if (!box.isConnected || !list.length) return;
+  const byId = new Map(m.routes.map(x => [x.id, x]));
+  box.innerHTML = `<details class="more line-alerts"${open ? " open" : ""}><summary>${icon("alert")} ${list.length} perturbation${list.length > 1 ? "s" : ""} sur cette ligne</summary>
+    <div class="card">${list.slice(0, 20).map(a => alertCard(a, byId)).join("")}</div></details>`;
+}
+
+/** Star of a line (lines and timetables), as in the Android app. */
+function lineStar(r: Route) {
+  const on = favouriteLines().some(f => f.routeId === r.id);
+  return `<button id="fav-line" class="square${on ? " on" : ""}" aria-pressed="${on}" aria-label="${on ? "Retirer la ligne des favoris" : "Ajouter la ligne aux favoris"}" title="${on ? "Retirer la ligne des favoris" : "Ajouter la ligne aux favoris"}">${icon(on ? "starOn" : "star")}</button>`;
+}
+function bindLineStar(r: Route) {
+  document.getElementById("fav-line")?.addEventListener("click", e => {
+    toggleFavouriteLine({ routeId: r.id, short: r.short });
+    (e.currentTarget as HTMLElement).outerHTML = lineStar(r);
+    bindLineStar(r);
+  });
+}
+
+/** Main pattern of each direction of a line: the one with the most trips for each (direction, headsign). */
+function directions(patterns: Pattern[]): Pattern[] {
+  const best = new Map<string, Pattern>();
+  for (const p of patterns) {
+    const key = `${p.direction}|${p.headsign}`;
+    const other = best.get(key);
+    if (!other || p.trips.length > other.trips.length || (p.trips.length === other.trips.length && p.stops.length > other.stops.length)) best.set(key, p);
+  }
+  return [...best.values()].sort((a, b) => a.direction - b.direction || b.trips.length - a.trips.length);
+}
+
+async function lineView(routeIndex: number) {
+  selectedTrip = undefined;
+  const [m, s, timetable] = await Promise.all([meta(), stops(), route(routeIndex)]);
+  const r = m.routes[routeIndex];
+  if (!r) return home();
+  selectedRoute = r.id;
+  const today = brusselsNow().date;
+  const list = directions(timetable.patterns);
+  view.innerHTML = `${head(`${badge(r, "blue")} Ligne ${esc(r.short)}`, lineStar(r))}
+    <div class="pad"><p class="muted">${esc(r.long)}</p>
+      <div id="line-alerts"></div>
+      <h3>Directions</h3>
+      <div class="card">${list.map(p => {
+        const count = p.trips.filter(t => runs(m, t.service, today)).length;
+        return `<a class="row" href="#l/${r.index}/${p.index}"><span class="grow">Vers ${esc(p.headsign || s.name[p.stops[p.stops.length - 1]])}
+          <small>${p.stops.length} arrêts · ${count ? `${count} départ${count > 1 ? "s" : ""} aujourd’hui` : "pas de service aujourd’hui"}</small></span>${icon("chevron")}</a>`;
+      }).join("") || `<p class="empty">Aucune course dans les horaires actuels.</p>`}</div>
+      ${list.length > 1 ? `<a class="outline" href="#l/${r.index}/a">${icon("timetable")} Fiche horaire, tous les sens</a>` : ""}
+    </div>`;
+  bindLineStar(r);
+  lineAlerts($("#line-alerts"), m, r, "few");
+  const all = list.flatMap(p => [...p.stops].map(i => [s.lon[i], s.lat[i]] as [number, number]));
+  appMap.route(list.map(p => ({ type: "Feature", geometry: { type: "LineString", coordinates: [...p.stops].map(i => [s.lon[i], s.lat[i]]) }, properties: {} }) as Feature));
+  appMap.fit(all);
+}
+
+/** Timetable of a line ("Fiche horaire"): a day's departures as chips, one direction or all of them ("a"), and the
+ * stops of the chosen trip. Cancelled trips are struck through when the live feed says so. */
+async function linePatternView(routeIndex: number, patternIndex: number | "a", date?: string, tripId?: string) {
+  const [m, s, timetable] = await Promise.all([meta(), stops(), route(routeIndex)]);
+  const r = m.routes[routeIndex];
+  const mains = directions(timetable.patterns);
+  const all = patternIndex === "a";
+  const pattern = all ? undefined : timetable.patterns[patternIndex];
+  if (!r || (!all && !pattern)) return home();
+  selectedRoute = r.id;
+  const now = brusselsNow();
+  const day = date || now.date;
+  const pool = all ? timetable.patterns : [pattern!];
+  const trips = pool.flatMap(p => p.trips.filter(t => runs(m, t.service, day)).map(t => ({ t, p })))
+    .sort((a, b) => a.t.times[0] - b.t.times[0]);
+  const upcoming = day === now.date ? trips.find(x => x.t.times[x.t.times.length - 1] >= now.minutes) : trips[0];
+  const chosen = trips.find(x => x.t.id === tripId) ?? upcoming ?? trips[trips.length - 1];
+  const shownPattern = chosen?.p ?? pattern ?? mains[0];
+  const trip = chosen?.t;
+  selectedTrip = trip ? fullTripId(m, trip) : undefined;
+  const key = all ? "a" : String(patternIndex);
+  const base = `#l/${r.index}/${key}`;
+  const label = new Intl.DateTimeFormat("fr-BE", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`));
+  const headsign = (p: Pattern) => p.headsign || s.name[p.stops[p.stops.length - 1]];
+  // Directions as chips: "Tous les sens" and each main direction.
+  const dirChips = mains.length > 1 ? `<div class="chips dirs" role="group" aria-label="Sens de circulation">
+      <a class="chip${all ? " on" : ""}" href="#l/${r.index}/a/${day}">Tous les sens</a>
+      ${mains.map(p => `<a class="chip${!all && p.index === patternIndex ? " on" : ""}" href="#l/${r.index}/${p.index}/${day}">Vers ${esc(headsign(p))}</a>`).join("")}
+    </div>` : "";
+  view.innerHTML = `
+    <div class="head"><a href="#l/${r.index}" class="square" aria-label="Retour">${icon("back")}</a>${badge(r, "blue")}<h2>Fiche horaire</h2>${lineStar(r)}</div>
+    <div class="pad">
+      ${dirChips}
+      ${shownPattern ? `<div class="towards"><span class="grow">Vers ${esc(headsign(shownPattern))}</span></div>` : ""}
+      <div id="line-alerts"></div>
+      <div class="section"><h3>Départs</h3>
+        <a class="square" href="${base}/${addDays(day, -1)}" aria-label="Jour précédent">${icon("back")}</a>
+        <label class="day" title="Choisir une date"><span>${esc(label)}</span><input id="pick-day" type="date" value="${day}" aria-label="Choisir une date, ${esc(label)}"></label>
+        <a class="square" href="${base}/${addDays(day, 1)}" aria-label="Jour suivant">${icon("next")}</a></div>
+      <div id="trip-chips" class="chips">${trips.map(({ t, p }) => `<a href="${base}/${day}/${encodeURIComponent(t.id)}" data-trip="${esc(t.id)}" class="chip${t === trip ? " on" : ""}${day === now.date && t.times[0] < now.minutes ? " past" : ""}">${clock(t.times[0])}${all && mains.length > 1 ? `<small>${esc(headsign(p))}</small>` : ""}</a>`).join("")
+        || `<p class="muted">Aucune course ${all ? "" : "dans ce sens "}ce jour-là.</p>`}</div>
+      <p id="cancelled-note" class="small late" hidden></p>
+      ${trip ? `<p class="muted small">Départ de ${esc(s.name[shownPattern.stops[0]])} à ${clock(trip.times[0])} · horaires prévus</p>` : ""}
+    </div>
+    <ol class="timeline">${trip ? [...shownPattern.stops].map((stop, i) => `
+      <li class="${i === 0 ? "here" : ""}"><span class="at">${clock(trip.times[i])}</span><a href="#p/${s.place[stop]}" class="name">${esc(s.name[stop])}</a>${icon("chevron")}</li>`).join("") : ""}</ol>`;
+  bindLineStar(r);
+  lineAlerts($("#line-alerts"), m, r);
+  const picker = $<HTMLInputElement>("#pick-day");
+  picker.addEventListener("change", () => { if (picker.value) location.hash = `${base}/${picker.value}`; });
+  $("#trip-chips .on")?.scrollIntoView({ block: "nearest", inline: "center" });
+  const coords = shownPattern ? [...shownPattern.stops].map(i => [s.lon[i], s.lat[i]] as [number, number]) : [];
+  appMap.route(shownPattern ? [
+    { type: "Feature", geometry: { type: "LineString", coordinates: coords }, properties: {} },
+    ...[...shownPattern.stops].map((stop, i) => ({ type: "Feature", geometry: { type: "Point", coordinates: coords[i] }, properties: { stop, main: i === 0 } }) as Feature),
+  ] : []);
+  appMap.fit(coords);
+  // Trips cancelled today (the live feed only covers the coming hours): struck through, and listed.
+  if (Math.abs(daysApart(now.date, day)) <= 1) {
+    const updates = await tripUpdates();
+    const chips = document.getElementById("trip-chips");
+    if (!updates || !chips?.isConnected) return;
+    const gone: string[] = [];
+    for (const { t } of trips) {
+      if (!updates.get(updateKey(fullTripId(m, t), day))?.trip.canceled) continue;
+      chips.querySelector(`[data-trip="${CSS.escape(t.id)}"]`)?.classList.add("cancelled");
+      gone.push(clock(t.times[0]));
+    }
+    if (gone.length) {
+      const note = $("#cancelled-note");
+      note.hidden = false;
+      note.textContent = `Course${gone.length > 1 ? "s" : ""} supprimée${gone.length > 1 ? "s" : ""} (barrée${gone.length > 1 ? "s" : ""} dans les départs) : ${gone.join(", ")}.`;
+    }
+  }
+}
+const daysApart = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86400000);
+
+/** Every line, as the Android app's "Lignes": a filter by number or destination, and Bus / Métro / Tram. */
+async function linesView(type = "all") {
+  selectedTrip = undefined;
+  appMap.route([]);
+  const m = await meta();
+  const kinds: [string, string, (r: Route) => boolean][] = [
+    ["all", "Toutes", () => true], ["bus", "Bus", r => r.type !== 0 && r.type !== 1],
+    ["metro", "Métro", r => r.type === 1], ["tram", "Tram", r => r.type === 0],
+  ];
+  const present = kinds.filter(([, , test]) => m.routes.some(test));
+  view.innerHTML = `${head("Lignes")}
+    <div class="pad">
+      <input id="lq" type="search" placeholder="Ligne ou destination, p. ex. A1 ou Namur" aria-label="Chercher une ligne" autocomplete="off">
+      <div class="chips" role="group" aria-label="Type de ligne">${present.map(([key, label]) => `<button class="chip${key === type ? " on" : ""}" data-type="${key}" aria-pressed="${key === type}">${label}</button>`).join("")}</div>
+      <div id="fav-lines"></div>
+      <div id="llist" class="card"></div>
+      <button id="lmore" class="wide" hidden>Afficher plus de lignes</button>
+    </div>`;
+  const q = $<HTMLInputElement>("#lq");
+  let shown = 60;
+  const draw = () => {
+    const test = (present.find(([key]) => key === type) ?? kinds[0])[2];
+    const query = q.value.trim();
+    const list = (query ? searchLines(m, query, 400) : [...m.routes].sort((a, b) => a.short.localeCompare(b.short, "fr", { numeric: true }))).filter(test);
+    const favs = favouriteLines().map(f => m.routes.find(r => r.id === f.routeId)).filter((r): r is Route => !!r && test(r));
+    $("#fav-lines").innerHTML = !query && favs.length ? `<p class="results-label">Lignes favorites</p><div class="card">${favs.map(lineRow).join("")}</div>` : "";
+    $("#llist").innerHTML = list.slice(0, shown).map(lineRow).join("") || `<p class="empty">Aucune ligne correspondante.</p>`;
+    $("#lmore").hidden = list.length <= shown;
+  };
+  q.addEventListener("input", () => { shown = 60; draw(); });
+  view.querySelectorAll<HTMLButtonElement>("[data-type]").forEach(b => b.addEventListener("click", () => {
+    type = b.dataset.type!;
+    view.querySelectorAll<HTMLButtonElement>("[data-type]").forEach(x => { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", String(x === b)); });
+    shown = 60;
+    draw();
+  }));
+  $("#lmore").addEventListener("click", () => { shown += 60; draw(); });
+  draw();
+}
+
+/** Disruptions in force on a favourite line or at a favourite stop (the Android app's "Infos trafic", narrowed). */
+async function favouriteAlerts(m: Meta, s: Stops): Promise<Alert[]> {
+  const lines = new Set(favouriteLines().map(f => f.routeId));
+  const stopIds = new Set<string>();
+  for (const f of favourites()) {
+    const place = placeOfStopId(s, f.stopId);
+    if (place >= 0) for (const stop of s.placeStops[place]) stopIds.add(fullStopId(m, s, stop));
+  }
+  if (!lines.size && !stopIds.size) return [];
+  return (await alerts()).filter(a => a.routes.some(r => lines.has(r)) || a.stops.some(x => stopIds.has(x)));
+}
+
+async function favouritesView() {
+  selectedTrip = undefined;
+  appMap.route([]);
+  const [m, s] = await Promise.all([meta(), stops()]);
+  const favs = favourites().map(f => placeOfStopId(s, f.stopId)).filter(place => place >= 0);
+  const lines = favouriteLines().map(f => m.routes.find(r => r.id === f.routeId)).filter((r): r is Route => !!r);
+  const trips = favouriteJourneys();
+  view.innerHTML = `${head("Favoris")}
+    <div class="pad">
+      <div id="fav-alerts"></div>
+      <h3>Arrêts favoris</h3>
+      ${favs.length ? `<div class="card">${favs.map(place => placeRow(s, place, "")).join("")}</div>` : `<p class="muted small">Ouvrez un arrêt et touchez son étoile pour retrouver ses départs ici.</p>`}
+      <h3>Lignes favorites</h3>
+      ${lines.length ? `<div class="card">${lines.map(lineRow).join("")}</div>` : `<p class="muted small">Touchez l’étoile d’une ligne pour retrouver ses horaires ici.</p>`}
+      <h3>Trajets favoris</h3>
+      ${trips.length ? `<div class="card">${trips.map((f, i) => `<div class="row-wrap">
+          <button class="row" data-trip="${i}"><span class="pin">${icon("directions")}</span><span class="grow">${esc(f.from.label)} → ${esc(f.to.label)}<small>Calculer l’itinéraire maintenant</small></span></button>
+          <button class="go" data-remove="${i}" aria-label="Retirer le trajet des favoris" title="Retirer le trajet des favoris">${icon("close")}</button></div>`).join("")}</div>`
+        : `<p class="muted small">Calculez un trajet puis touchez son étoile pour le retrouver ici.</p>`}
+    </div>`;
+  favouriteAlerts(m, s).then(list => {
+    const box = document.getElementById("fav-alerts");
+    if (!box?.isConnected || !list.length) return;
+    const byId = new Map(m.routes.map(r => [r.id, r]));
+    // Folded when there are more than two, so the favourites themselves stay in sight.
+    box.innerHTML = `<details class="more line-alerts"${list.length <= 2 ? " open" : ""}><summary>${icon("alert")} ${list.length} perturbation${list.length > 1 ? "s" : ""} sur vos favoris</summary>
+      <div class="card">${list.slice(0, 20).map(a => alertCard(a, byId)).join("")}</div></details>`;
+  }).catch(() => {});
+  view.querySelectorAll<HTMLButtonElement>("[data-trip]").forEach(b => b.addEventListener("click", async () => {
+    const f = trips[Number(b.dataset.trip)];
+    const [from, to] = await Promise.all([placeFromRef(f.from.label, f.from.ref), placeFromRef(f.to.label, f.to.ref)]);
+    if (!from || !to) { appMap.toast("Un arrêt de ce trajet n’existe plus dans les horaires actuels."); return; }
+    Object.assign(journeyState, { from, to, results: undefined, when: "" });
+    location.hash = "#j";
+  }));
+  view.querySelectorAll<HTMLButtonElement>("[data-remove]").forEach(b => b.addEventListener("click", () => {
+    removeFavouriteJourney(Number(b.dataset.remove));
+    favouritesView();
+  }));
+}
+
+// ---------- journey follow-up ("Lancer le suivi") ----------
+let follower: Follower | undefined;
+let followUpdates: Map<string, TripUpdate> | undefined;
+let followBuses: Map<string, Vehicle> | undefined;
+
+async function startFollow(j: Journey) {
+  const settings = followSettings();
+  // The alert before the stop is a notification when allowed (asked once, at this tap); a vibration otherwise.
+  if (settings.alerts && typeof Notification !== "undefined" && Notification.permission === "default") {
+    try { await Notification.requestPermission(); } catch { /* refused or not offered */ }
+  }
+  const [s, { v }] = await Promise.all([stops(), version()]);
+  const to = journeyState.to, from = journeyState.from;
+  if (!to || !from) return;
+  const [lat, lon] = centreOf(s, to);
+  follower?.stop();
+  follower = Follower.create(s, j, v, journeyState.date ?? brusselsNow().date, from.label, { label: to.label, lat, lon },
+    settings.automatic, settings.alerts, followChanged);
+  follower.start();
+  location.hash = "#s";
+}
+
+function stopFollow() {
+  follower?.stop();
+  follower = undefined;
+  appMap.me(null);
+  drawFollowChip();
+}
+
+function followChanged() {
+  const f = follower;
+  appMap.me(f?.fix ? [f.fix.lat, f.fix.lon] : null);
+  drawFollowChip();
+  if (location.hash === "#s" && f) drawFollow(f);
+}
+
+/** While a journey is followed, a chip over the map leads back to it from anywhere. */
+function drawFollowChip() {
+  const chips = $("#chips");
+  let chip = document.getElementById("follow-chip");
+  if (!follower || location.hash === "#s") { chip?.remove(); return; }
+  if (!chip) {
+    chip = document.createElement("a");
+    chip.id = "follow-chip";
+    chip.className = "chip-btn active";
+    chip.setAttribute("href", "#s");
+    chips.prepend(chip);
+  }
+  chip.innerHTML = `${icon("directions")} Suivi · étape ${follower.state.step + 1}/${follower.steps.length}`;
+}
+
+async function followView() {
+  selectedTrip = undefined;
+  const [s, { v }] = await Promise.all([stops(), version()]);
+  if (!follower) {
+    const settings = followSettings();
+    follower = await Follower.resume(s, v, settings.automatic, settings.alerts, followChanged);
+    follower?.start();
+  }
+  if (!follower) {
+    view.innerHTML = `${head("Suivi d’itinéraire")}<div class="pad"><p class="muted">Aucun suivi en cours. Calculez un itinéraire, ouvrez-le, puis touchez « Lancer le suivi ».</p>
+      <a class="go-here" href="#j">${icon("directions")} Itinéraire</a></div>`;
+    return;
+  }
+  const f = follower;
+  drawJourney(s, f.journey, undefined, await placeFromPoint(f.state.to.label, f.state.to.lat, f.state.to.lon));
+  drawFollow(f);
+  const tick = async () => {
+    const [u, list] = await Promise.all([tripUpdates(), vehicles().catch(() => [] as Vehicle[])]);
+    followUpdates = u;
+    followBuses = busesByTrip(list);
+    if (follower !== f) return;
+    const step = f.step;
+    const m = await meta();
+    const live = step.kind === "ride" ? legLive(m, s, f.journey.legs[step.leg], followUpdates, followBuses).arr : undefined;
+    f.progress(live && !live.cancelled ? live.minutes : undefined);
+    if (location.hash === "#s") drawFollow(f);
+  };
+  tick();
+  poll(tick, 15_000);
+}
+
+/** What a step says, as in the Android app ("Montez à…", "Préparez-vous à descendre à…"). */
+function stepText(f: Follower, step: Step, m: Meta, s: Stops): { icon: keyof typeof ICONS; title: string; lines: string[]; action: string; color?: string } {
+  const j = f.journey;
+  const at = (minutes: number) => clock(minutes);
+  const until = (epoch: number) => {
+    const min = Math.round((epoch - Date.now()) / 60000);
+    if (min < 0) return "";
+    if (min === 0) return " · maintenant";
+    return brusselsNow(epoch).date !== brusselsNow().date ? ` · ${dayLabel(epoch).toLowerCase()}` : ` · dans ${duration(min)}`;
+  };
+  if (step.kind === "walk") {
+    const d = f.distanceTo(step.lat, step.lon);
+    const next = step.leg >= 0 ? j.legs[step.leg] : undefined;
+    const lines = [d !== undefined ? `À ${Math.round(d)} m à vol d’oiseau` : `Environ ${Math.max(1, step.minutes)} min à pied`];
+    if (next) lines.push(`${lineName(next.route)} · départ à ${at(next.depart)}${until(f.at(step.leg, "from"))}`);
+    return { icon: "walk", title: `Marchez jusqu’à ${step.name}`, lines, action: "Étape suivante" };
+  }
+  if (step.kind === "board") {
+    const l = j.legs[step.leg], live = legLive(m, s, l, followUpdates, followBuses).dep;
+    const leave = live && !live.cancelled ? live.minutes : l.depart;
+    const lines = [`${lineName(l.route)} · direction ${l.pattern.headsign || s.name[l.pattern.stops[l.pattern.stops.length - 1]]}`,
+      `Départ à ${at(leave)}${live ? ` (${live.cancelled ? "course supprimée" : `${live.gps ? "estim. GPS, " : ""}${delayText(Math.round(live.delay / 60))}`})` : " · horaire prévu"}${until(f.at(step.leg, "from", leave))}`];
+    return { icon: "bus", title: `Montez à ${s.name[l.pattern.stops[l.from]]}`, lines, action: "Je suis à bord", color: legClass(step.leg) };
+  }
+  if (step.kind === "ride") {
+    const l = j.legs[step.leg], live = legLive(m, s, l, followUpdates, followBuses).arr;
+    const arrive = live && !live.cancelled ? live.minutes : l.arrive;
+    const name = s.name[l.pattern.stops[l.to]];
+    // Stops left, from the timetable (shifted by the live delay when known).
+    const delay = live ? live.delay / 60 : 0;
+    const nowMinutes = (Date.now() - epochOf(f.state.date, 0)) / 60000;
+    let left = 0;
+    for (let i = l.from + 1; i <= l.to; i++) if (l.trip.times[i] - l.shift + delay >= nowMinutes) left++;
+    const title = f.approach === "here" ? `Descendez ici · ${name}` : f.approach === "prepare" ? `Préparez-vous à descendre à ${name}` : `Descendez à ${name}`;
+    return { icon: "flag", title, color: legClass(step.leg), action: "Je suis descendu",
+      lines: [`${name} · arrivée prévue à ${at(arrive)}${live ? ` (${live.gps ? "estim. GPS, " : ""}${delayText(Math.round(live.delay / 60))})` : ""}`, left ? `${left} arrêt${left > 1 ? "s" : ""} restant${left > 1 ? "s" : ""}` : "Prochain arrêt"] };
+  }
+  return { icon: "check", title: "Arrivée à destination", lines: [`${f.state.to.label} · itinéraire terminé`], action: "Terminer" };
+}
+const lineName = (r: Route) => `${r.type === 1 ? "Métro" : r.type === 0 ? "Tram" : "Bus"} ${r.short}`;
+
+let lastFollowAnnounce = "";
+async function drawFollow(f: Follower) {
+  const [m, s] = await Promise.all([meta(), stops()]);
+  if (location.hash !== "#s" || follower !== f) return;
+  const step = f.step, text = stepText(f, step, m, s);
+  const total = f.steps.length, index = f.state.step;
+  // A new step, or "Préparez-vous à descendre": read aloud once.
+  const said = `${index}|${f.approach ?? ""}`;
+  if (said !== lastFollowAnnounce) { lastFollowAnnounce = said; announce(`Étape ${index + 1} sur ${total} : ${text.title}.`); }
+  const upcoming = f.steps.slice(index + 1).map(x => { const t = stepText(f, x, m, s); return `<li class="${t.color ?? ""}">${icon(t.icon)}<span>${esc(t.title)}</span></li>`; }).join("");
+  const keepPanel = view.querySelector(".follow") !== null;
+  const html = `${keepPanel ? "" : head("Suivi d’itinéraire")}
+    <div class="pad follow">
+      <p class="muted small">Étape ${index + 1} sur ${total} · ${esc(f.state.from)} → ${esc(f.state.to.label)}</p>
+      <div class="step-card${f.approach ? ` ${f.approach}` : ""} ${text.color ?? ""}">
+        <span class="step-icon">${icon(text.icon)}</span>
+        <div class="grow"><p class="step-title">${esc(text.title)}</p>${text.lines.map(x => `<p class="step-line">${esc(x)}</p>`).join("")}</div>
+      </div>
+      <button id="step-next" class="go-here wide-btn">${icon(step.kind === "arrive" ? "check" : "next")} ${esc(text.action)}</button>
+      <p class="note">${f.positionError ? esc(f.positionError) : f.fix ? (f.automatic ? `${icon("locate")} Position suivie : les étapes avancent toutes seules. Gardez cette page ouverte.` : `${icon("locate")} Position suivie.`) : "Recherche de votre position…"}</p>
+      ${upcoming ? `<h3>Ensuite</h3><ol class="steps">${upcoming}</ol>` : ""}
+      <button id="follow-stop" class="outline wide-btn">${icon("close")} Arrêter le suivi</button>
+    </div>`;
+  const focused = document.activeElement?.id;
+  if (keepPanel) view.querySelector(".follow")!.outerHTML = html; else view.innerHTML = html;
+  // Redrawn every few seconds: the keyboard focus stays on the same button.
+  if (focused) document.getElementById(focused)?.focus();
+  $("#step-next").addEventListener("click", () => {
+    if (f.step.kind === "arrive") { stopFollow(); location.hash = "#"; return; }
+    f.next();
+  });
+  $("#follow-stop").addEventListener("click", () => { stopFollow(); location.hash = "#j"; });
+}
+
+// ---------- layout: floating search, side panel (computer) or sliding sheet (phone) ----------
+const wide = () => window.innerWidth >= 800;
+type Sheet = "peek" | "half" | "full";
+const sheetHeights = (): Record<Sheet, number> => ({
+  peek: Math.round(window.innerHeight * 0.3),
+  half: Math.round(window.innerHeight * 0.55),
+  full: window.innerHeight - Math.round($("#search").getBoundingClientRect().bottom) - 8,
+});
+function setSheet(state: Sheet) {
+  document.body.dataset.sheet = state;
+  $("#panel").style.removeProperty("height");
+}
+
+/** Home is the bare map, on every screen; any other view opens the panel. */
+function layout(kind: string) {
+  const isHome = kind === "";
+  document.body.classList.toggle("home", isHome);
+  document.body.classList.remove("panel-hidden");
+  setSheet(isHome ? "peek" : kind === "n" ? "half" : document.body.dataset.sheet === "full" ? "full" : "half");
+  document.querySelectorAll<HTMLAnchorElement>("#chips a").forEach(a => a.classList.toggle("active", a.getAttribute("href") === `#${kind}`));
+  $("#settings").classList.toggle("active", kind === "o");
+  $("#settings").title = $("#settings").ariaLabel = kind === "o" ? "Fermer les réglages" : "Réglages";
+  document.body.classList.toggle("panel-right", kind === "o");
+  $("#q-clear").hidden = !$<HTMLInputElement>("#q").value && (isHome || !wide());
+}
+
+// ---------- recent searches (by stop and route id: indexes change with every timetable) ----------
+interface Recent { kind: "p" | "l"; id: string }
+function recents(): Recent[] {
+  try {
+    const list = JSON.parse(localStorage.getItem("letec.recent") ?? "[]");
+    return Array.isArray(list) ? list.filter(r => (r?.kind === "p" || r?.kind === "l") && typeof r.id === "string") : [];
+  } catch { return []; }
+}
+function remember(entry: Recent) {
+  const list = [entry, ...recents().filter(r => r.kind !== entry.kind || r.id !== entry.id)].slice(0, 6);
+  try { localStorage.setItem("letec.recent", JSON.stringify(list)); } catch { /* private mode */ }
+}
+
+/** "A vers B", "de A à B", "A > B", "A → B": an itinerary typed in the search box. "vers B" alone: to B. */
+const JOURNEY_QUERY = /^\s*(?:de(?:puis)?\s+)?(.+?)(?:\s+(?:vers|à|a|jusqu'?à)\s+|\s*(?:->|→|>)\s*)(.+?)\s*$/i;
+const TO_QUERY = /^\s*(?:vers|aller à|aller a|jusqu'?à)\s+(.+?)\s*$/i;
+
+/** Place rows of the search box, each with a shortcut to an itinerary towards that stop, as in Google Maps. */
+const searchPlaceRow = (s: Stops, place: number, kind = "pin") => `
+  <div class="row-wrap">
+    <a class="row" href="#p/${place}"><span class="pin">${icon(kind as keyof typeof ICONS)}</span>
+      <span class="grow">${esc(s.placeName[place])}<small>${s.placeStops[place].length} point${s.placeStops[place].length > 1 ? "s" : ""} d’arrêt</small></span></a>
+    <a class="go" href="#j//${place}" aria-label="Itinéraire vers ${esc(s.placeName[place])}" title="Itinéraire vers ici">${icon("directions")}</a>
+  </div>`;
+
+function setupSearch() {
+  const q = $<HTMLInputElement>("#q"), results = $("#results"), clear = $("#q-clear");
+  // On narrow phones (under 360 px) the logo and the "Alpha" tag leave little room: a shorter hint that fits.
+  q.placeholder = window.innerWidth >= 360 ? "Arrêt, ligne ou itinéraire" : "Arrêt, ligne, trajet";
+  const close = () => { results.hidden = true; results.innerHTML = ""; };
+  const label = (text: string) => `<p class="results-label">${esc(text)}</p>`;
+
+  /** Empty box: shortcuts, recent searches and favourites, as Google Maps does when the box is touched. */
+  const options = (m: Meta, s: Stops) => {
+    const recent = recents().map(r => {
+      if (r.kind === "l") { const route = m.routes.find(x => x.id === r.id); return route ? lineRow(route) : ""; }
+      const place = placeOfStopId(s, r.id);
+      return place >= 0 ? searchPlaceRow(s, place, "clock") : "";
+    }).filter(Boolean);
+    const favs = favourites().map(f => placeOfStopId(s, f.stopId)).filter(p => p >= 0).slice(0, 4);
+    const trips = favouriteJourneys().slice(0, 3);
+    const tripRows = trips.map((f, i) => `<button class="row journey-row" data-fav-trip="${i}"><span class="pin">${icon("directions")}</span><span class="grow">${esc(f.from.label)} → ${esc(f.to.label)}<small>Trajet favori</small></span>${icon("chevron")}</button>`).join("");
+    return `
+      <div class="shortcuts">
+        <a class="shortcut" href="#j">${icon("directions")}<span>Itinéraire</span></a>
+        <a class="shortcut" href="#n">${icon("pin")}<span>À proximité</span></a>
+        <a class="shortcut" href="#ln">${icon("lines")}<span>Lignes</span></a>
+        <a class="shortcut" href="#f">${icon("star")}<span>Favoris</span></a>
+        <a class="shortcut" href="#i">${icon("alert")}<span>Infos trafic</span></a>
+      </div>
+      ${recent.length ? label("Récents") + recent.join("") : ""}
+      ${favs.length || trips.length ? label("Favoris") + tripRows + favs.map(p => searchPlaceRow(s, p, "star")).join("") : ""}
+      ${!recent.length && !favs.length && !trips.length ? `<p class="empty small">Tapez un arrêt, une ligne ou un trajet, par exemple « Gosselies vers Fleurus ».</p>` : ""}`;
+  };
+
+  /** Itinerary rows for a typed "A vers B" or "vers B". */
+  const journeyRows = (s: Stops, query: string) => {
+    const both = JOURNEY_QUERY.exec(query), only = TO_QUERY.exec(query);
+    if (only) {
+      const to = searchPlaces(s, only[1], 1)[0];
+      if (to !== undefined) return journeyRow(`#j//${to}`, `Vers ${s.placeName[to]}`);
+    }
+    if (both && both[1].trim().length >= 3 && both[2].trim().length >= 3) {
+      const from = searchPlaces(s, both[1], 1)[0], to = searchPlaces(s, both[2], 1)[0];
+      if (from !== undefined && to !== undefined && from !== to) return journeyRow(`#j/${from}/${to}`, `${s.placeName[from]} → ${s.placeName[to]}`);
+    }
+    return "";
+  };
+  const journeyRow = (href: string, text: string) =>
+    `<a class="row journey-row" href="${href}"><span class="pin">${icon("directions")}</span><span class="grow">Itinéraire<small>${esc(text)}</small></span>${icon("chevron")}</a>`;
+
+  const update = async () => {
+    clear.hidden = !q.value && (document.body.classList.contains("home") || !wide());
+    const [m, s] = await Promise.all([meta(), stops()]);
+    if (document.activeElement !== q && !q.value.trim()) return close();
+    if (!q.value.trim()) {
+      results.innerHTML = options(m, s);
+      // Disruptions on the favourites, once the feed is there: one row above everything, to the Favoris page.
+      favouriteAlerts(m, s).then(list => {
+        if (!list.length || q.value.trim() || results.hidden || results.querySelector(".fav-alert")) return;
+        results.insertAdjacentHTML("afterbegin", `<a class="row fav-alert" href="#f"><span class="pin warn">${icon("alert")}</span><span class="grow">${list.length} perturbation${list.length > 1 ? "s" : ""} sur vos favoris<small>Lignes ou arrêts favoris touchés</small></span>${icon("chevron")}</a>`);
+      }).catch(() => {});
+    } else {
+      const journey = journeyRows(s, q.value);
+      // Stops are still listed after an itinerary: a stop name can contain "à" too.
+      const lines = searchLines(m, q.value, 4);
+      const places = searchPlaces(s, q.value, lines.length ? 8 : 10);
+      // A line number ("21", "M3", "E83") lists its lines first; a stop name lists its stops first, so Enter opens
+      // the stop rather than a line whose route description happens to contain the name.
+      const byNumber = lines.some(r => fold(r.short).startsWith(fold(q.value)));
+      const lineRows = lines.map(lineRow).join(""), placeRows = places.map(p => searchPlaceRow(s, p)).join("");
+      const local = journey + (byNumber ? lineRows + placeRows : placeRows + lineRows);
+      // Addresses, towns and shops (Photon) under the stops, as in Google Maps.
+      const wantsPlaces = q.value.trim().length >= 3 && !journey;
+      results.innerHTML = (local || (wantsPlaces ? "" : `<p class="empty">Aucun arrêt ni ligne ne correspond. Pour un trajet : « départ vers arrivée ».</p>`))
+        + (wantsPlaces ? `<div id="q-addr"><p class="empty small">Recherche des lieux…</p></div>` : "");
+      if (wantsPlaces) lookup();
+    }
+    results.hidden = false;
+  };
+  const lookup = debounced(350, signal => searchAddresses(q.value, signal), list => {
+    const box = document.getElementById("q-addr");
+    if (!box) return;
+    box.innerHTML = list.length
+      ? `<p class="results-label">Lieux</p>` + list.slice(0, 5).map(p => `<a class="row" href="#m/${p.lat.toFixed(5)}/${p.lon.toFixed(5)}/${encodeURIComponent(p.name)}"><span class="pin">${icon("place")}</span><span class="grow">${esc(p.name)}<small>${esc(p.address)}</small></span></a>`).join("")
+        + `<p class="attrib">Lieux via Photon · © OpenStreetMap</p>`
+      : results.querySelector(".row") ? "" : `<p class="empty">Aucun arrêt, ligne ni lieu ne correspond. Pour un trajet : « départ vers arrivée ».</p>`;
+  }, () => { const box = document.getElementById("q-addr"); if (box) box.innerHTML = ""; });
+  q.addEventListener("input", () => { update().catch(console.error); });
+  q.addEventListener("focus", () => { update().catch(console.error); });
+  q.addEventListener("keydown", e => {
+    if (e.key === "Escape") { close(); q.blur(); }
+    if (e.key === "Enter") results.querySelector<HTMLAnchorElement>("a.row, a.shortcut")?.click();
+  });
+  // A result opens its view: the search is done. Stops and lines opened from here become "Récents".
+  results.addEventListener("click", async e => {
+    const favTrip = (e.target as Element).closest<HTMLElement>("[data-fav-trip]");
+    if (favTrip) {
+      const f = favouriteJourneys()[Number(favTrip.dataset.favTrip)];
+      q.value = ""; close(); q.blur();
+      const [from, to] = f ? await Promise.all([placeFromRef(f.from.label, f.from.ref), placeFromRef(f.to.label, f.to.ref)]) : [];
+      if (!from || !to) return;
+      Object.assign(journeyState, { from, to, results: undefined, when: "" });
+      if (location.hash === "#j") route_(); else location.hash = "#j";
+      return;
+    }
+    const link = (e.target as Element).closest<HTMLAnchorElement>("a");
+    if (!link) return;
+    const [kind, index] = (link.getAttribute("href") ?? "").slice(1).split("/");
+    q.value = ""; close(); q.blur();
+    if (kind === "p") { const s = await stops(); const own = s.placeStops[Number(index)]; if (own?.length) remember({ kind: "p", id: s.id[own[0]] }); }
+    if (kind === "l") { const m = await meta(); const r = m.routes[Number(index)]; if (r) remember({ kind: "l", id: r.id }); }
+  });
+  document.addEventListener("pointerdown", e => {
+    if (!(e.target as Element).closest("#search, #results")) close();
+  });
+  // Like Google Maps, the cross clears the search, or closes what is open and goes back to the map.
+  clear.addEventListener("click", () => {
+    if (q.value) { q.value = ""; q.focus(); update().catch(console.error); clear.hidden = document.body.classList.contains("home") || !wide(); }
+    else location.hash = "#";
+  });
+  // "/" jumps to the search box from anywhere, as on many map sites.
+  document.addEventListener("keydown", e => {
+    if (e.key === "/" && !(e.target as Element).closest?.("input, textarea")) { e.preventDefault(); q.focus(); }
+  });
+}
+
+function setupPanel() {
+  const panel = $("#panel"), handle = $("#handle"), toggle = $("#panel-toggle");
+  toggle.addEventListener("click", () => {
+    const hidden = document.body.classList.toggle("panel-hidden");
+    toggle.title = toggle.ariaLabel = hidden ? "Afficher le panneau" : "Masquer le panneau";
+  });
+  // Phone sheet: drag the handle (it snaps to low, half or full height) or tap it to go one step up.
+  let startY = 0, startHeight = 0, dragging = false, moved = false;
+  handle.addEventListener("pointerdown", e => {
+    if (wide()) return;
+    dragging = true; moved = false; startY = e.clientY; startHeight = panel.getBoundingClientRect().height;
+    handle.setPointerCapture(e.pointerId);
+    panel.classList.add("dragging");
+  });
+  handle.addEventListener("pointermove", e => {
+    if (!dragging) return;
+    const dy = e.clientY - startY;
+    if (Math.abs(dy) > 6) moved = true;
+    const { peek, full } = sheetHeights();
+    panel.style.height = `${Math.min(full, Math.max(peek * 0.6, startHeight - dy))}px`;
+  });
+  const end = () => {
+    if (!dragging) return;
+    dragging = false;
+    panel.classList.remove("dragging");
+    const heights = sheetHeights(), now = panel.getBoundingClientRect().height;
+    const current = (document.body.dataset.sheet ?? "half") as Sheet;
+    const order: Sheet[] = ["peek", "half", "full"];
+    const next = moved
+      ? order.reduce((best, s) => Math.abs(heights[s] - now) < Math.abs(heights[best] - now) ? s : best, current)
+      : current === "full" ? "half" : order[order.indexOf(current) + 1];
+    setSheet(next);
+  };
+  handle.addEventListener("pointerup", end);
+  handle.addEventListener("pointercancel", end);
+  // From the keyboard (Enter or Space: a click without a pointer), one step up, back to half from full.
+  handle.addEventListener("click", e => {
+    if (e.detail !== 0 || wide()) return;
+    const current = (document.body.dataset.sheet ?? "half") as Sheet;
+    setSheet(current === "full" ? "half" : current === "half" ? "full" : "half");
+  });
+}
+
+/** Says something to screen readers without moving the focus (results found, a new follow-up step). */
+function announce(text: string) {
+  const box = document.getElementById("announce");
+  if (!box) return;
+  box.textContent = "";
+  // A fresh text, a moment later, is read even when it is the same as the last one.
+  setTimeout(() => { box.textContent = text; }, 50);
+}
+
+// ---------- router ----------
+let routeGeneration = 0;
+async function route_() {
+  const generation = ++routeGeneration;
+  clearInterval(pollTimer);
+  selectedRoute = undefined;
+  selectedTrips = undefined;
+  const [kind, ...args] = location.hash.slice(1).split("/");
+  layout(kind);
+  if (kind !== "m") appMap?.pin(null);
+  drawFollowChip();
+  try {
+    if (kind === "p") await placeView(Number(args[0]));
+    else if (kind === "t") await tripView(Number(args[0]), Number(args[1]), decodeURIComponent(args[2]), args[3], Number(args[4]));
+    else if (kind === "j") await journeyView(args[0] ? Number(args[0]) : undefined, args[1] ? Number(args[1]) : undefined);
+    else if (kind === "i") await infoView();
+    else if (kind === "o") await optionsView();
+    else if (kind === "a") alphaView();
+    else if (kind === "f") await favouritesView();
+    else if (kind === "l" && args[1]) await linePatternView(Number(args[0]), args[1] === "a" ? "a" : Number(args[1]), args[2], args[3] ? decodeURIComponent(args[3]) : undefined);
+    else if (kind === "ln") await linesView();
+    else if (kind === "js") await openSharedJourney(args.join("/"));
+    else if (kind === "m") await pinView(Number(args[0]), Number(args[1]), args[2] ? decodeURIComponent(args[2]) : undefined);
+    else if (kind === "s") await followView();
+    else if (kind === "l") await lineView(Number(args[0]));
+    else if (kind === "n") await home();
+    else await home();
+    // Selection may have changed (trip opened or left): restyle the vehicles now rather than at the next poll.
+    if (appMap) refreshVehicles().catch(() => {});
+  } catch (error) {
+    console.error(error);
+    // A view left before it finished loading must not replace the one shown now with its error.
+    if (generation !== routeGeneration) return;
+    view.innerHTML = `<p class="empty">Impossible de charger les horaires${navigator.onLine ? "" : " hors ligne : ouvrez cette page une fois connecté"}.</p>`;
+  }
+  view.scrollTop = 0;
+}
+
+async function start() {
+  // Timetables first: they download while the much larger map library is still on its way.
+  meta().catch(() => {});
+  stops().catch(() => {});
+  // The browser reopens the page where it was left: "À proximité" would cover half the map at every start. A page
+  // opened on it starts on the bare map instead (links to a stop, a line or a trip still open them).
+  if (location.hash === "#n") history.replaceState(null, "", location.pathname + location.search);
+  layout(location.hash.slice(1).split("/")[0]);
+  setupSearch();
+  setupPanel();
+  // The gear opens the settings, and closes them when they are open (back to where the user was).
+  $("#settings").addEventListener("click", e => {
+    if (location.hash !== "#o") return;
+    e.preventDefault();
+    if (history.length > 1) history.back(); else location.hash = "#";
+  });
+  const { createMap } = await import("./map.ts");
+  appMap = createMap($("#map"), {
+    stop: async stop => { const s = await stops(); location.hash = `#p/${s.place[stop]}`; },
+    vehicle: id => { if (id.startsWith("#t/")) location.hash = id; else vehicleView(id); },
+    pin: (lat, lon) => { location.hash = `#m/${lat.toFixed(5)}/${lon.toFixed(5)}`; },
+  }, $<HTMLButtonElement>("#vehicles-chip"));
+  window.addEventListener("hashchange", route_);
+  loading();
+  if (location.hash !== "#s" && readFollow()) {
+    const [s, { v }] = await Promise.all([stops(), version()]);
+    const settings = followSettings();
+    follower = await Follower.resume(s, v, settings.automatic, settings.alerts, followChanged);
+    follower?.start();
+  }
+  await route_();
+  const s = await stops();
+  appMap.showStops(s, new Set((await meta()).routes.filter(r => r.type === 1).map(r => r.index)));
+  refreshVehicles();
+  // Every 10 s: estimated metros move smoothly; live positions are only fetched again once they are 20 s old.
+  setInterval(() => { if (!document.hidden) refreshVehicles().catch(() => {}); }, 10_000);
+  // Map buttons on phones ride just above the sheet, whatever its height (none on the bare map).
+  const panel = $("#panel");
+  new ResizeObserver(() => document.documentElement.style.setProperty("--sheet-height", `${panel.getBoundingClientRect().height}px`)).observe(panel);
+  if ("serviceWorker" in navigator && import.meta.env.PROD) navigator.serviceWorker.register("sw.js");
+  // The installed site keeps the whole timetable offline, downloaded by itself in the background.
+  if (installed()) syncOffline();
+}
+
+start().catch(error => {
+  console.error(error);
+  // The map library did not arrive (offline before the first visit, or a just-replaced build): say so plainly.
+  view.innerHTML = `<p class="empty">Impossible de charger la carte. Vérifiez la connexion puis rechargez la page.</p>`;
+});

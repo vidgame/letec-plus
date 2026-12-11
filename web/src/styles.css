@@ -1,0 +1,437 @@
+/* Same look as the Android app (res/values/colors.xml): white, ink, TEC-neutral navy badges and one blue accent. */
+:root {
+  --primary: #3154c9; --primary-soft: #e7edff; --navy: #292f40; --ink: #191e2b; --muted: #4a5366;
+  --line: #dde1e9; --soft: #f1f3f7; --bg: #ffffff; --map: #e9ebef; --on-primary: #ffffff;
+  --early: #21549b; --ok: #216148; --late: #8a4700; --very-late: #a12636;
+  font-family: Roboto, "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--ink);
+  -webkit-text-size-adjust: 100%;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --primary: #8fa6ff; --primary-soft: #26304f; --navy: #dfe4f0; --ink: #eef0f5; --muted: #a3abbb;
+    --line: #2e3546; --soft: #1c2230; --bg: #121620; --map: #1c2230; --on-primary: #0d1530;
+    --early: #9cc0ff; --ok: #7fd1a8; --late: #f0a35a; --very-late: #ff8a96;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--map); }
+#map { position: fixed; inset: 0; }
+a { color: inherit; text-decoration: none; }
+button, input, select { font: inherit; color: inherit; }
+svg.i { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+input { width: 100%; min-height: 50px; padding: 12px 14px; border: 0; border-radius: 15px; background: var(--soft); font-size: 16px; color: var(--ink); }
+input:focus-visible, button:focus-visible, a:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+/* Read by screen readers only (results found, follow-up steps). */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+button { cursor: pointer; border: 1px solid var(--line); background: var(--bg); border-radius: 16px; padding: 12px 14px; }
+button.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); font-weight: 600; }
+button.wide { width: 100%; margin: 10px 0; min-height: 50px; display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 600; }
+.muted { color: var(--muted); }
+.small, small { font-size: 13px; }
+.pad { padding: 10px 18px; }
+
+
+.square { width: 50px; height: 50px; flex: none; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 18px; background: var(--bg); padding: 0; }
+.square.on { background: var(--primary-soft); border-color: var(--primary-soft); color: var(--primary); }
+
+/* ---------- headings ---------- */
+.head { display: flex; align-items: center; gap: 14px; position: sticky; top: 0; background: var(--bg); z-index: 5; padding: 14px 18px 8px; }
+h2 { font-size: 26px; line-height: 1.15; margin: 0; flex: 1; min-width: 0; font-weight: 700; }
+h3 { font-size: 22px; margin: 18px 0 4px; font-weight: 700; }
+.title { font-size: 28px; line-height: 1.15; font-weight: 700; margin: 6px 0 2px; overflow-wrap: anywhere; }
+.section { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+.section h3 { flex: 1; }
+hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0 0; }
+
+.actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+/* "Aller ici", as Google Maps' "Itinéraire" button: the main action of a stop. */
+.go-here { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 50px; border-radius: 25px; background: var(--primary); color: var(--on-primary); font-size: 15px; font-weight: 700; padding: 6px 14px; }
+.go-here:hover { filter: brightness(1.08); }
+@media (min-width: 800px) { .go-here { min-height: 42px; border-radius: 21px; font-size: 14px; } }
+.outline { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 50px; border: 1px solid var(--line); border-radius: 18px; color: var(--primary); font-size: 15px; padding: 6px 10px; text-align: center; }
+
+/* ---------- grouped lists (rounded cards with dividers) ---------- */
+.card { border: 1px solid var(--line); border-radius: 22px; overflow: hidden; margin: 10px 0; }
+.card:empty { display: none; }
+.row { display: flex; align-items: center; gap: 14px; padding: 14px 14px 14px 16px; min-height: 64px; border: 0; border-bottom: 1px solid var(--line); text-align: left; background: none; border-radius: 0; width: 100%; font-size: 16px; font-weight: 600; }
+.row:last-child { border-bottom: 0; }
+.row:hover { background: var(--soft); }
+.row small, .grow small { display: block; color: var(--muted); font-weight: 400; margin-top: 2px; }
+.row .end { margin-left: auto; color: var(--primary); font-weight: 700; white-space: nowrap; display: flex; align-items: center; gap: 2px; }
+.row .end .i, .row > .i:last-child { color: var(--muted); width: 22px; height: 22px; }
+.pin { width: 46px; height: 46px; flex: none; display: grid; place-items: center; border-radius: 14px; background: var(--soft); color: var(--primary); }
+.grow { flex: 1; min-width: 0; }
+.badge { display: inline-block; min-width: 46px; text-align: center; font-weight: 700; font-size: 17px; border-radius: 10px; padding: 7px 8px; background: var(--navy); color: var(--bg); flex: none; font-variant-numeric: tabular-nums; }
+.badge.metro { background: #6040a8; color: #ffffff; }
+.badge.blue { background: var(--primary); color: var(--on-primary); }
+.badge.mini { min-width: 32px; font-size: 13px; padding: 3px 6px; border-radius: 7px; }
+.time { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--primary); font-weight: 700; font-size: 18px; }
+.time small { display: block; font-size: 13px; font-weight: 600; }
+.time .old { color: var(--muted); font-size: 13px; font-weight: 400; }
+.late { color: var(--late) !important; } .very-late { color: var(--very-late) !important; } .early { color: var(--early) !important; } .ontime { color: var(--ok) !important; }
+.empty { padding: 18px; color: var(--muted); }
+
+/* ---------- trip: timeline like the phone's "Fiche horaire" ---------- */
+.towards { display: flex; align-items: center; gap: 10px; margin: 6px 0 0; padding: 14px 16px; border-radius: 22px; background: var(--primary-soft); font-size: 20px; font-weight: 700; }
+.timeline { list-style: none; margin: 0; padding: 8px 18px 20px; isolation: isolate; }
+.timeline li { display: grid; grid-template-columns: 58px 22px minmax(0, 1fr) auto; align-items: center; column-gap: 12px; min-height: 54px; position: relative; }
+.timeline li::before { content: ""; grid-column: 2; grid-row: 1; justify-self: center; width: 12px; height: 12px; border-radius: 50%; background: var(--bg); border: 3px solid var(--primary); z-index: 1; }
+.timeline li::after { content: ""; position: absolute; left: calc(58px + 12px + 10px); top: 0; bottom: 0; width: 3px; background: var(--primary-soft); }
+.timeline li:first-child::after { top: 50%; } .timeline li:last-child::after { bottom: 50%; }
+.timeline .at { grid-column: 1; grid-row: 1; color: var(--primary); font-weight: 700; font-variant-numeric: tabular-nums; }
+.timeline .at small { display: block; font-size: 12px; font-weight: 600; }
+.timeline .name { grid-column: 3; grid-row: 1; font-size: 17px; overflow-wrap: anywhere; }
+.timeline .i { grid-column: 4; grid-row: 1; color: var(--muted); width: 22px; height: 22px; }
+.timeline li.past { opacity: .45; }
+.timeline li.here::before { width: 18px; height: 18px; background: var(--primary); }
+.timeline li.here .name { font-weight: 700; }
+.timeline li.walk .name { color: var(--muted); font-size: 14px; }
+.timeline li.walk::before { border-style: dotted; width: 8px; height: 8px; border-width: 2px; border-color: var(--muted); }
+.timeline li.leg .name { display: flex; align-items: center; gap: 10px; font-weight: 700; }
+
+/* ---------- forms, journeys, alerts ---------- */
+.form label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 6px; font-weight: 500; }
+.field { display: flex; gap: 8px; align-items: center; }
+/* Itinerary, as in Google Maps: start (hollow circle) and destination (pin) joined by dots, swap on the right. */
+.route-form { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.rf-icons { flex: none; width: 24px; align-self: stretch; display: flex; flex-direction: column; align-items: center; justify-content: space-around; padding: 14px 0; }
+.rf-start { width: 14px; height: 14px; border-radius: 50%; border: 2.5px solid var(--muted); flex: none; }
+.rf-dots { flex: 1; width: 0; margin: 4px 0; border-left: 3px dotted var(--line); }
+.rf-end { color: var(--very-late); display: grid; flex: none; }
+.rf-end .i { width: 22px; height: 22px; }
+.rf-fields { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.rf-fields input { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
+.rf-fields input:focus { border-color: var(--primary); outline: 1px solid var(--primary); }
+.rf-fields input::-webkit-search-cancel-button { cursor: pointer; }
+.rf-when { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0 32px; }
+.rf-when select { border: 0; border-radius: 18px; background: var(--soft); padding: 8px 14px; font-weight: 600; color: var(--primary); cursor: pointer; }
+.rf-when input { flex: 1; min-width: 200px; min-height: 0; padding: 7px 12px; border-radius: 18px; font-size: 15px; }
+#suggest { margin-left: 32px; }
+#suggest .row { min-height: 50px; padding: 8px 12px; font-size: 15px; }
+#suggest .pin { width: 34px; height: 34px; border-radius: 50%; color: var(--muted); }
+#suggest .pin .i { width: 18px; height: 18px; }
+.journey { border-bottom: 1px solid var(--line); }
+.journey:last-child { border-bottom: 0; }
+.journey summary { display: flex; align-items: center; gap: 12px; padding: 14px 16px; cursor: pointer; list-style: none; }
+.journey summary::-webkit-details-marker { display: none; }
+.journey summary b { font-size: 18px; }
+.journey[open] summary { background: var(--primary-soft); }
+.legs { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.alert { border-bottom: 1px solid var(--line); padding: 14px 16px; }
+.alert:last-child { border-bottom: 0; }
+.alert summary { cursor: pointer; font-weight: 600; }
+.alert summary div { margin-top: 8px; display: flex; gap: 4px; flex-wrap: wrap; }
+.alert p { font-size: 15px; line-height: 1.5; }
+.alert a { color: var(--primary); font-weight: 600; }
+progress { width: 100%; accent-color: var(--primary); }
+/* Settings: the Android app, offered instead of installing the site. */
+.app-card { display: flex; gap: 14px; align-items: flex-start; margin: 14px 0 4px; padding: 14px 16px; border-radius: 18px; background: var(--primary-soft); }
+.app-card .grow p { margin: 2px 0 10px; font-size: 14px; line-height: 1.45; }
+.app-card .app-icon { width: 44px; height: 44px; flex: none; border-radius: 12px; background: var(--primary); color: var(--on-primary); display: grid; place-items: center; font-weight: 900; font-size: 18px; letter-spacing: -1px; }
+.app-card .go-here { display: inline-flex; min-height: 40px; border-radius: 20px; }
+/* Settings: link to the author's GitHub, a quiet card at the bottom. */
+.github { display: flex; align-items: center; gap: 14px; margin: 16px 0 8px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 18px; color: var(--ink); text-decoration: none; transition: background .15s, border-color .15s; }
+.github:hover { background: var(--soft); border-color: var(--muted); }
+.github:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.github svg.i:first-child { width: 28px; height: 28px; fill: currentColor; stroke: none; }
+.github .grow { display: flex; flex-direction: column; gap: 1px; font-size: 15px; }
+.github small { color: var(--muted); font-weight: 400; }
+.github .arrow { width: 18px; height: 18px; color: var(--muted); }
+.note { font-size: 13px; color: var(--muted); line-height: 1.45; }
+.more { margin: 6px 0; font-size: 14px; }
+.more summary { cursor: pointer; color: var(--primary); font-weight: 600; padding: 4px 0; }
+.more p { margin: 4px 0 8px; color: var(--muted); line-height: 1.45; font-size: 13.5px; }
+.note .i { width: 16px; height: 16px; vertical-align: -3px; color: var(--primary); }
+
+/* ---------- line timetable: departures as a row of chips, as on the phone ---------- */
+.day { min-width: 92px; text-align: center; font-size: 16px; }
+.day::first-letter { text-transform: uppercase; }
+.chips { display: flex; gap: 8px; overflow-x: auto; padding: 6px 0 10px; scroll-snap-type: x proximity; }
+.chip { flex: none; scroll-snap-align: center; min-width: 76px; padding: 12px 14px; border-radius: 16px; text-align: center; font-weight: 700; font-size: 17px; font-variant-numeric: tabular-nums; color: var(--ink); background: var(--soft); }
+.chip.past { color: var(--muted); font-weight: 500; }
+.chip.on { background: var(--primary); color: var(--on-primary); }
+.towards .square { width: 46px; height: 46px; border-radius: 16px; border-color: transparent; color: var(--primary); }
+.head .badge.blue { font-size: 18px; }
+h2 .badge { vertical-align: 3px; margin-right: 6px; }
+
+/* ---------- traffic: one card per disruption, chevron instead of the browser marker ---------- */
+.alert summary { list-style: none; display: block; position: relative; padding-right: 30px; line-height: 1.35; }
+.alert summary::-webkit-details-marker { display: none; }
+.alert summary::after { content: ""; position: absolute; right: 4px; top: 4px; width: 9px; height: 9px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform .15s; }
+.alert[open] summary::after { transform: rotate(225deg); top: 9px; }
+.alert[open] summary { color: var(--primary); }
+@media (prefers-reduced-motion: reduce) { .alert summary::after { transition: none; } }
+[hidden] { display: none !important; }
+button.chip { border: 0; font: inherit; font-weight: 700; }
+#lines { margin-top: 4px; }
+#lines .chip { min-width: 52px; padding: 8px 12px; font-size: 15px; border-radius: 12px; }
+
+/* ---------- layout, as in Google Maps: the map fills the window; search and shortcuts float over it; a panel
+   opens only when there is something to show (side bar on a computer, sliding sheet on a phone) ---------- */
+:root { --panel-width: 440px; --float: 0 1px 2px rgb(60 64 67 / .3), 0 2px 6px 2px rgb(60 64 67 / .15); }
+#view { overflow-y: auto; flex: 1; overscroll-behavior: contain; }
+
+#search { position: fixed; z-index: 6; display: flex; align-items: center; gap: 2px; height: 52px; padding: 0 6px 0 8px;
+  background: var(--bg); border-radius: 26px; box-shadow: var(--float); }
+#search .logo { flex: none; width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 900;
+  font-size: 18px; letter-spacing: -1px; color: var(--navy); }
+#search .logo i { font-style: normal; color: var(--primary); }
+#search .logo:hover { background: var(--soft); }
+/* "Alpha" tag: noticeable (amber, next to the logo on every screen) without shouting. */
+#search .alpha { flex: none; margin-right: 4px; padding: 3px 7px; border-radius: 7px; background: #ffe6ad; color: #6e4300;
+  font-size: 11px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; line-height: 1.3; }
+#search .alpha:hover { background: #ffd98a; }
+@media (prefers-color-scheme: dark) { #search .alpha { background: #4a3610; color: #ffd27a; } #search .alpha:hover { background: #5c4414; } }
+#search input { flex: 1; min-width: 0; min-height: 0; height: 48px; padding: 0 6px; background: none; border-radius: 0; font-size: 16.5px; }
+#search input:focus-visible { outline: none; }
+#search:has(input:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
+#search input::-webkit-search-cancel-button { display: none; }
+.icon-btn { flex: none; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: none; color: var(--muted); }
+.icon-btn:hover { background: var(--soft); }
+/* Itinerary button: in the search bar on computers; on phones a round blue button bottom right of the map. */
+#search .directions { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: var(--primary); position: relative; margin-left: 6px; }
+#search .directions::before { content: ""; position: absolute; left: -4px; top: 10px; bottom: 10px; border-left: 1px solid var(--line); }
+#search .directions:hover { background: var(--primary-soft); }
+#map .fab-ctrl { background: none; box-shadow: none; }
+#map .fab { width: 56px; height: 56px; border-radius: 18px; display: grid; place-items: center; background: var(--primary); color: var(--on-primary);
+  box-shadow: 0 2px 8px rgb(0 0 0 / .28); transition: filter .15s; }
+#map .fab:hover { filter: brightness(1.08); }
+#map .fab:focus-visible { outline: 3px solid var(--primary-soft); outline-offset: 2px; }
+#map .fab .i { width: 26px; height: 26px; stroke-width: 2.2; }
+#map .maplibregl-ctrl-group button { border-radius: 0; }
+
+/* Settings: a plain gear in the top right corner, as Google Maps keeps its account button there. */
+#settings { position: fixed; z-index: 5; top: 12px; right: 12px; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--bg); color: var(--muted); box-shadow: var(--float); }
+#settings:hover { background: var(--soft); color: var(--ink); }
+#settings.active { background: var(--primary-soft); color: var(--primary); }
+#toast { position: fixed; z-index: 8; left: 50%; bottom: 24px; transform: translateX(-50%); max-width: min(92vw, 460px); padding: 10px 16px;
+  border-radius: 12px; background: var(--ink); color: var(--bg); font-size: 14px; line-height: 1.4; box-shadow: var(--float); text-align: center; }
+#results { position: fixed; z-index: 7; background: var(--bg); border-radius: 16px; box-shadow: var(--float); overflow-y: auto; padding: 4px 0; }
+#results .row { min-height: 52px; padding: 8px 14px; font-size: 15px; }
+/* Search box: a stop row and its "itinerary to here" button side by side; shortcuts and section labels when empty. */
+.row-wrap { display: flex; align-items: center; border-bottom: 1px solid var(--line); }
+.row-wrap:last-child { border-bottom: 0; }
+.row-wrap .row { border-bottom: 0; flex: 1; min-width: 0; }
+.row-wrap .go { flex: none; width: 40px; height: 40px; margin-right: 10px; border-radius: 50%; display: grid; place-items: center; color: var(--primary); }
+.row-wrap .go:hover { background: var(--primary-soft); }
+.row-wrap .go .i { width: 22px; height: 22px; }
+#results .pin { width: 36px; height: 36px; border-radius: 50%; }
+#results .pin .i { width: 19px; height: 19px; }
+.journey-row .pin { background: var(--primary-soft); }
+.results-label { margin: 10px 16px 2px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.shortcuts { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 8px 8px 4px; border-bottom: 1px solid var(--line); }
+.shortcut { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 2px; border-radius: 12px; font-size: 12.5px; font-weight: 600; text-align: center; }
+.shortcut .i { width: 38px; height: 38px; padding: 9px; border-radius: 50%; background: var(--primary-soft); color: var(--primary); }
+.shortcut:hover { background: var(--soft); }
+
+#chips { position: fixed; z-index: 4; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px 2px 8px; }
+#chips::-webkit-scrollbar { display: none; }
+.chip-btn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px 0 10px; border: 0; border-radius: 17px;
+  background: var(--bg); color: var(--ink); font-size: 14px; font-weight: 500; box-shadow: var(--float); white-space: nowrap; cursor: pointer; }
+.chip-btn .i { width: 18px; height: 18px; color: var(--muted); }
+.chip-btn:hover { background: var(--soft); }
+.chip-btn.active, .chip-btn[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary); }
+.chip-btn.active .i, .chip-btn[aria-pressed="true"] .i { color: var(--primary); }
+#live { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; background: var(--primary); color: var(--on-primary); border-radius: 9px; padding: 1px 6px; }
+#live:empty { display: none; }
+.chip-btn[aria-pressed="false"] #live { background: var(--muted); }
+.chip-btn.warn #live { background: var(--late); }
+
+#panel { position: fixed; z-index: 3; background: var(--bg); display: flex; flex-direction: column; }
+/* Home is the bare map, on phones as on computers: the panel only opens for something asked for ("À proximité"
+   included). */
+body.home #panel, body.home #panel-toggle { display: none; }
+#panel.dragging { transition: none !important; }
+#handle { display: none; }
+@media (prefers-reduced-motion: reduce) { #panel, #panel-toggle { transition: none !important; } }
+
+/* Computers: a 440 px side panel under the search box, hidden on the bare map, foldable with the tab on its edge. */
+@media (min-width: 800px) {
+  /* Search bar about 15 % larger than the 416 x 52 px of before (478 x 56 px on a wide screen); the side panel
+     follows its width, without taking more than 38 % of a smaller window. */
+  :root { --panel-width: clamp(420px, 38vw, 502px); }
+  #search { top: 12px; left: 12px; width: calc(var(--panel-width) - 24px); height: 56px; border-radius: 28px; padding: 0 7px 0 9px; }
+  #search .logo { width: 40px; height: 40px; font-size: 19px; }
+  #search .alpha { font-size: 11.5px; padding: 3px 7px; margin-right: 5px; }
+  #search input { height: 52px; font-size: 17px; }
+  #search .icon-btn, #search .directions { width: 42px; height: 42px; }
+  #search .directions::before { top: 11px; bottom: 11px; }
+  #map .fab-ctrl { display: none; }
+  #results { top: 74px; left: 12px; width: calc(var(--panel-width) - 24px); max-height: min(70vh, 580px); }
+  #chips { top: 20px; left: calc(var(--panel-width) + 8px); right: 64px; }
+  #settings { top: 18px; }
+  #panel { top: 0; bottom: 0; left: 0; width: var(--panel-width); padding-top: 80px; box-shadow: 0 0 20px rgb(0 0 0 / .2); transition: transform .2s; }
+  #view { border-top: 1px solid var(--line); }
+  body.panel-hidden #panel { transform: translateX(-100%); }
+  /* Settings open on the right, under the gear that opens them. */
+  body.panel-right #panel { left: auto; right: 0; padding-top: 72px; box-shadow: 0 0 20px rgb(0 0 0 / .2); }
+  body.panel-right #panel-toggle { display: none; }
+  body.panel-right #chips { right: calc(var(--panel-width) + 8px); }
+  #panel-toggle { position: fixed; z-index: 3; top: 50%; left: var(--panel-width); width: 23px; height: 48px; margin-top: -24px; padding: 0;
+    border: 0; border-left: 1px solid var(--line); border-radius: 0 8px 8px 0; background: var(--bg); color: var(--muted);
+    box-shadow: 2px 1px 4px rgb(0 0 0 / .18); display: grid; place-items: center; transition: left .2s; }
+  #panel-toggle .i { transition: transform .2s; }
+  body.panel-hidden #panel-toggle { left: 0; }
+  body.panel-hidden #panel-toggle .i { transform: rotate(180deg); }
+  /* text sized for a big screen and a mouse */
+  .head { padding: 12px 20px 8px; gap: 12px; }
+  h2 { font-size: 22px; }
+  .title { font-size: 24px; }
+  h3 { font-size: 17px; margin-top: 16px; }
+  .pad { padding: 8px 20px; }
+  .row { min-height: 54px; padding: 10px 14px; gap: 12px; font-size: 15px; }
+  .pin { width: 38px; height: 38px; border-radius: 11px; }
+  .pin .i { width: 20px; height: 20px; }
+  .square { width: 40px; height: 40px; border-radius: 50%; }
+  input { min-height: 44px; padding: 10px 14px; border-radius: 12px; font-size: 15px; }
+  .card { border-radius: 14px; margin: 8px 0; }
+  .badge { min-width: 40px; font-size: 15px; padding: 5px 7px; border-radius: 8px; }
+  .time { font-size: 16px; }
+  .towards { font-size: 17px; padding: 10px 14px; border-radius: 14px; }
+  .timeline li { min-height: 44px; }
+  .timeline .name { font-size: 15px; }
+  .chip { min-width: 64px; padding: 9px 12px; font-size: 15px; border-radius: 12px; }
+  .outline { min-height: 42px; border-radius: 21px; font-size: 14px; }
+  button.wide { min-height: 44px; border-radius: 22px; }
+  .empty { padding: 14px 20px; }
+  #lines { flex-wrap: wrap; overflow: visible; }
+}
+
+/* Phones: search pill and shortcuts on top, the map in full, and a sheet that slides up from the bottom (drag or
+   tap its handle: low, half or full height). */
+@media (max-width: 799px) {
+  #search { top: calc(10px + env(safe-area-inset-top)); left: 12px; right: 64px; }
+  #settings { top: calc(14px + env(safe-area-inset-top)); right: 12px; }
+  /* room for the whole hint next to the gear */
+  #search { padding: 0 4px 0 4px; right: 62px; }
+  #search .logo { width: 32px; }
+  #search .alpha { margin-right: 2px; padding: 3px 5px; }
+  #search input { padding: 0 4px; }
+  #results { top: calc(68px + env(safe-area-inset-top)); left: 12px; right: 12px; max-height: 60vh; }
+  #chips { top: calc(70px + env(safe-area-inset-top)); left: 0; right: 0; padding: 2px 12px 8px; }
+  #panel-toggle { display: none; }
+  #panel { left: 0; right: 0; bottom: 0; border-radius: 18px 18px 0 0; box-shadow: 0 -2px 14px rgb(0 0 0 / .18); transition: height .25s;
+    padding-bottom: env(safe-area-inset-bottom); height: 55vh; height: 55dvh; }
+  body[data-sheet="peek"] #panel { height: 30vh; height: 30dvh; }
+  body[data-sheet="full"] #panel { height: calc(100vh - 70px - env(safe-area-inset-top)); height: calc(100dvh - 70px - env(safe-area-inset-top)); }
+  body[data-sheet="full"] #chips, body[data-sheet="full"] #results { display: none; }
+  #handle { display: flex; flex: none; height: 24px; padding: 0; border: 0; border-radius: 0; background: none; justify-content: center; align-items: center; touch-action: none; cursor: grab; }
+  #handle span { width: 36px; height: 4px; border-radius: 2px; background: #bfc4ce; }
+  /* Map buttons stay just above the sheet; a sheet pulled up to full height covers them. The itinerary button
+     only shows on the bare map, as in Google Maps. */
+  #map .maplibregl-ctrl-bottom-right { bottom: var(--sheet-height, 0px); padding-bottom: env(safe-area-inset-bottom); }
+  body:not(.home) #map .maplibregl-ctrl-bottom-right { padding-bottom: 0; }
+  body:not(.home) #map .fab-ctrl, #search .directions { display: none; }
+  #map .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group { border-radius: 14px; overflow: hidden; box-shadow: 0 1px 6px rgb(0 0 0 / .22); }
+  #map .maplibregl-ctrl-bottom-right .maplibregl-ctrl { margin: 0 12px 12px 0; }
+  #map .maplibregl-ctrl-group button { width: 44px; height: 44px; }
+  /* readable at arm's length: nothing under 14 px, darker secondary text */
+  .small, small, .row small, .grow small { font-size: 14px; }
+  .head { padding: 2px 14px 8px; gap: 10px; }
+  h2 { font-size: 21px; }
+  .title { font-size: 23px; }
+  h3 { font-size: 18px; margin-top: 12px; }
+  .pad { padding: 4px 14px 10px; }
+  .row { min-height: 58px; padding: 10px 12px 10px 14px; gap: 12px; font-size: 16px; }
+  .pin { width: 40px; height: 40px; border-radius: 12px; }
+  .square { width: 42px; height: 42px; border-radius: 50%; }
+  input { min-height: 46px; padding: 10px 14px; border-radius: 12px; }
+  .card { border-radius: 16px; margin: 8px 0; }
+  .empty { padding: 14px; }
+}
+
+/* ---------- additions: places, journeys, follow-up, lines ---------- */
+.attrib { margin: 4px 16px 8px; font-size: 11.5px; color: var(--muted); }
+.day-label { margin: 12px 16px 2px; }
+#deps .day-label { padding-top: 6px; border-top: 1px solid var(--line); margin: 0; padding: 10px 16px 4px; }
+
+/* Journey results: sort chips, one card per journey with its legs as coloured badges, tags for live news. */
+.sorts { padding-top: 2px; scrollbar-width: none; }
+.sorts::-webkit-scrollbar { display: none; }
+@media (min-width: 800px) { .sorts { flex-wrap: wrap; row-gap: 6px; } }
+.sorts .chip, .dirs .chip { min-width: 0; padding: 8px 12px; font-size: 14px; border-radius: 18px; font-weight: 600; }
+.journey summary .grow b { font-variant-numeric: tabular-nums; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.tags:empty { display: none; }
+.tag { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 8px; background: var(--soft); color: var(--muted); }
+.tag.best { background: var(--primary-soft); color: var(--primary); }
+.tag.bad { background: #fde8ea; color: var(--very-late); }
+@media (prefers-color-scheme: dark) { .tag.bad { background: #3d1c22; } }
+.legs { align-items: center; max-width: 46%; }
+.legchip { display: inline-flex; border-bottom: 3px solid var(--leg, var(--primary)); padding-bottom: 2px; border-radius: 2px; }
+.walkchip { border-bottom-color: var(--muted); color: var(--muted); }
+.walkchip .i { width: 20px; height: 20px; }
+.legsep { color: var(--muted); font-size: 14px; }
+.jl { padding-top: 4px; }
+/* Each bus in its colour: a dot where you get on, the line along the ride, a dot where you get off; dots on foot. */
+.jl li.board::before, .jl li.alight::before { border-color: var(--leg, var(--primary)); }
+.jl li.leg::before { visibility: hidden; }
+.jl li.board::after, .jl li.alight::after, .jl li.leg::after { background: var(--leg, var(--primary)); }
+.jl li.board::after { top: 50%; bottom: 0; } .jl li.alight::after { top: 0; bottom: 50%; } .jl li.leg::after { top: 0; bottom: 0; }
+.jl li.walk::after { background: repeating-linear-gradient(to bottom, var(--muted) 0 3px, transparent 3px 7px); opacity: .6; width: 2px; margin-left: .5px; }
+.jl li.leg { min-height: 64px; }
+.jl li.leg .name { display: flex; align-items: center; gap: 10px; font-weight: 700; }
+.jl li.leg .name small { font-weight: 400; }
+.jl .name small { display: block; color: var(--muted); font-size: 13px; font-weight: 400; }
+.jactions { display: flex; gap: 10px; padding: 0 16px 16px; flex-wrap: wrap; }
+.jactions > * { flex: 1; min-width: 150px; min-height: 44px; }
+.jactions button.outline { background: var(--bg); cursor: pointer; }
+button.go-here { border: 0; cursor: pointer; }
+
+/* Settings: switches */
+.switch { display: flex; align-items: center; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.switch b { font-weight: 600; }
+.switch small { display: block; color: var(--muted); margin-top: 2px; line-height: 1.4; }
+.switch input { appearance: none; -webkit-appearance: none; flex: none; width: 46px; height: 28px; min-height: 0; padding: 0; border-radius: 14px; background: var(--line); position: relative; cursor: pointer; transition: background .15s; }
+.switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #ffffff; box-shadow: 0 1px 3px rgb(0 0 0 / .3); transition: transform .15s; }
+.switch input:checked { background: var(--primary); }
+.switch input:checked::after { transform: translateX(18px); }
+@media (prefers-reduced-motion: reduce) { .switch input, .switch input::after { transition: none; } }
+
+/* Follow-up: the current step in a big card, the next ones in a quiet list. */
+.follow .step-card { display: flex; gap: 14px; align-items: flex-start; margin: 8px 0 12px; padding: 16px; border-radius: 20px; background: var(--primary-soft); border-left: 6px solid var(--leg, var(--primary)); }
+.follow .step-card.prepare { background: #fff4e0; }
+.follow .step-card.here { background: #ffe3e3; }
+@media (prefers-color-scheme: dark) { .follow .step-card.prepare { background: #3a2c12; } .follow .step-card.here { background: #3d1c22; } }
+.step-icon { flex: none; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: var(--bg); color: var(--leg, var(--primary)); }
+.step-title { margin: 2px 0 6px; font-size: 21px; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+.step-line { margin: 2px 0; font-size: 15px; color: var(--ink); }
+.wide-btn { width: 100%; margin: 8px 0; min-height: 52px; font-size: 16px; }
+.steps { list-style: none; margin: 4px 0 12px; padding: 0; }
+.steps li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 15px; color: var(--muted); }
+.steps li .i { width: 20px; height: 20px; color: var(--leg, var(--muted)); flex: none; }
+#follow-chip { order: -1; }
+
+/* Line timetable: date picker on the day, two-line chips (time and direction), cancelled trips struck through. */
+label.day { position: relative; display: inline-grid; place-items: center; min-height: 40px; padding: 0 10px; border-radius: 14px; cursor: pointer; font-weight: 700; }
+label.day:hover { background: var(--soft); }
+label.day input { position: absolute; inset: 0; opacity: 0; cursor: pointer; min-height: 0; padding: 0; }
+.chip small { display: block; font-size: 11px; font-weight: 500; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; opacity: .8; }
+.chip.cancelled { text-decoration: line-through; color: var(--very-late); }
+.chip.on.cancelled { color: var(--on-primary); }
+.dirs { padding-bottom: 6px; }
+.line-alerts { margin: 8px 0 0; }
+.line-alerts summary { color: var(--late); }
+.line-alerts summary .i { width: 18px; height: 18px; vertical-align: -3px; }
+#lmore { margin-top: 4px; }
+
+/* The marker dropped on the map. */
+.map-pin { cursor: default; filter: drop-shadow(0 2px 2px rgb(0 0 0 / .35)); }
+
+/* Journey time: mode, then the day's arrows around the date and time. */
+.rf-day { display: inline-flex; flex: 1 1 250px; align-items: center; gap: 2px; min-width: 0; }
+.rf-day input { flex: 1; min-width: 0; }
+.rf-day .square { width: 36px; height: 36px; flex: none; }
+.rf-day .square[hidden] { display: none; }
+.journey .legend { margin: 0 16px 10px; font-size: 12.5px; color: var(--muted); }
+#live-note { margin-top: 8px; }
+.alert-title { display: flex; align-items: center; gap: 8px; color: var(--late); }
+.alert-title .i { width: 20px; height: 20px; }
+.fav-alert .pin.warn { color: var(--late); }
+/* Leg colours, as LEG_COLORS in palette.ts (classes: the CSP forbids style attributes). */
+.leg-0 { --leg: #3154c9; } .leg-1 { --leg: #d9480f; } .leg-2 { --leg: #2b8a3e; } .leg-3 { --leg: #9c36b5; } .leg-4 { --leg: #0b7285; }
+@media (prefers-color-scheme: dark) {
+  .leg-0 { --leg: #8fa6ff; } .leg-1 { --leg: #ffa94d; } .leg-2 { --leg: #69db7c; } .leg-3 { --leg: #da77f2; } .leg-4 { --leg: #4dd4e0; }
+}
+.steps li .i { color: var(--leg, var(--muted)); }
