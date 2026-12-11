@@ -6,3 +6,5 @@ const DARK = typeof matchMedia === "function" && matchMedia("(prefers-color-sche
 /** One colour per leg of a journey (map and step list), readable on the light and the dark map. */
 export const LEG_COLORS = DARK ? ["#8fa6ff", "#ffa94d", "#69db7c", "#da77f2", "#4dd4e0"] : ["#3154c9", "#d9480f", "#2b8a3e", "#9c36b5", "#0b7285"];
 export const legColor = (i: number) => LEG_COLORS[i % LEG_COLORS.length];
+/** The same colours as classes for the lists (.leg-0 … .leg-4 in styles.css): the CSP forbids style attributes. */
+export const legClass = (i: number) => `leg-${i % LEG_COLORS.length}`;
