@@ -140,7 +140,7 @@
     <string name="tec_settings_source">Source des données TEC</string>
     <string name="tec_settings_about">À propos</string>
     <string name="tec_settings_legal">Mentions légales et licences</string>
-    <string name="legal_open_licence">Licence CC BY 4.0</string>
+    <string name="legal_open_licence">Licence des données (CC BY 4.0)</string>
     <string name="unofficial_notice">LETEC+ est une application indépendante et non officielle, sans lien avec LETEC (TEC), l’OTW ou Belgian Mobility.</string>
     <string name="tec_data_refresh">Dernière actualisation du direct : %1$s</string>
     <string name="tec_data_live_date">Date du dernier relevé : %1$s</string>
