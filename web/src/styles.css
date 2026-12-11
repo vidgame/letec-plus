@@ -185,9 +185,15 @@ button.chip { border: 0; font: inherit; font-weight: 700; }
 #search input::-webkit-search-cancel-button { display: none; }
 .icon-btn { flex: none; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: none; color: var(--muted); }
 .icon-btn:hover { background: var(--soft); }
-#search .directions { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: var(--primary); position: relative; margin-left: 6px; }
-#search .directions::before { content: ""; position: absolute; left: -4px; top: 10px; bottom: 10px; border-left: 1px solid var(--line); }
-#search .directions:hover { background: var(--primary-soft); }
+/* Map buttons, bottom right: the round blue "Itinéraire" button, then zoom and "my position" above it. */
+#map .fab-ctrl { background: none; box-shadow: none; }
+#map .fab { width: 56px; height: 56px; border-radius: 18px; display: grid; place-items: center; background: var(--primary); color: var(--on-primary);
+  box-shadow: 0 2px 8px rgb(0 0 0 / .28); transition: filter .15s; }
+#map .fab:hover { filter: brightness(1.08); }
+#map .fab:focus-visible { outline: 3px solid var(--primary-soft); outline-offset: 2px; }
+#map .fab .i { width: 26px; height: 26px; stroke-width: 2.2; }
+#map .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group { border-radius: 14px; overflow: hidden; box-shadow: 0 1px 6px rgb(0 0 0 / .22); }
+#map .maplibregl-ctrl-group button { border-radius: 0; }
 
 /* Settings: a plain gear in the top right corner, as Google Maps keeps its account button there. */
 #settings { position: fixed; z-index: 5; top: 12px; right: 12px; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
@@ -244,8 +250,7 @@ body.home #panel, body.home #panel-toggle { display: none; }
   #search .logo { width: 40px; height: 40px; font-size: 19px; }
   #search .alpha { font-size: 11.5px; padding: 3px 7px; margin-right: 5px; }
   #search input { height: 52px; font-size: 17px; }
-  #search .icon-btn, #search .directions { width: 42px; height: 42px; }
-  #search .directions::before { top: 11px; bottom: 11px; }
+  #search .icon-btn { width: 42px; height: 42px; }
   #results { top: 74px; left: 12px; width: calc(var(--panel-width) - 24px); max-height: min(70vh, 580px); }
   #chips { top: 20px; left: calc(var(--panel-width) + 8px); right: 64px; }
   #settings { top: 18px; }
@@ -295,7 +300,6 @@ body.home #panel, body.home #panel-toggle { display: none; }
   #search { padding: 0 4px 0 4px; right: 62px; }
   #search .logo { width: 32px; }
   #search .alpha { margin-right: 2px; padding: 3px 5px; }
-  #search .directions { margin-left: 4px; }
   #search input { padding: 0 4px; }
   #results { top: calc(68px + env(safe-area-inset-top)); left: 12px; right: 12px; max-height: 60vh; }
   #chips { top: calc(70px + env(safe-area-inset-top)); left: 0; right: 0; padding: 2px 12px 8px; }
@@ -307,7 +311,13 @@ body.home #panel, body.home #panel-toggle { display: none; }
   body[data-sheet="full"] #chips, body[data-sheet="full"] #results { display: none; }
   #handle { display: flex; flex: none; height: 24px; padding: 0; border: 0; border-radius: 0; background: none; justify-content: center; align-items: center; touch-action: none; cursor: grab; }
   #handle span { width: 36px; height: 4px; border-radius: 2px; background: #bfc4ce; }
-  #map .maplibregl-ctrl-top-right { top: calc(var(--chips-bottom, 110px) - 6px); }
+  /* Map buttons stay just above the sheet; a sheet pulled up to full height covers them. The itinerary button
+     only shows on the bare map, as in Google Maps. */
+  #map .maplibregl-ctrl-bottom-right { bottom: var(--sheet-height, 0px); padding-bottom: env(safe-area-inset-bottom); }
+  body:not(.home) #map .maplibregl-ctrl-bottom-right { padding-bottom: 0; }
+  body:not(.home) #map .fab-ctrl { display: none; }
+  #map .maplibregl-ctrl-bottom-right .maplibregl-ctrl { margin: 0 12px 12px 0; }
+  #map .maplibregl-ctrl-group button { width: 44px; height: 44px; }
   /* readable at arm's length: nothing under 14 px, darker secondary text */
   .small, small, .row small, .grow small { font-size: 14px; }
   .head { padding: 2px 14px 8px; gap: 10px; }

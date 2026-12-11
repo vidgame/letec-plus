@@ -872,8 +872,8 @@ const searchPlaceRow = (s: Stops, place: number, kind = "pin") => `
 
 function setupSearch() {
   const q = $<HTMLInputElement>("#q"), results = $("#results"), clear = $("#q-clear");
-  // On a phone the logo and the "Alpha" tag leave little room: a shorter hint that fits.
-  q.placeholder = wide() ? "Arrêt, ligne ou itinéraire" : "Arrêt, ligne, trajet";
+  // On narrow phones (under 360 px) the logo and the "Alpha" tag leave little room: a shorter hint that fits.
+  q.placeholder = window.innerWidth >= 360 ? "Arrêt, ligne ou itinéraire" : "Arrêt, ligne, trajet";
   const close = () => { results.hidden = true; results.innerHTML = ""; };
   const label = (text: string) => `<p class="results-label">${esc(text)}</p>`;
 
@@ -1030,6 +1030,9 @@ async function start() {
   // Timetables first: they download while the much larger map library is still on its way.
   meta().catch(() => {});
   stops().catch(() => {});
+  // The browser reopens the page where it was left: "À proximité" would cover half the map at every start. A page
+  // opened on it starts on the bare map instead (links to a stop, a line or a trip still open them).
+  if (location.hash === "#n") history.replaceState(null, "", location.pathname + location.search);
   layout(location.hash.slice(1).split("/")[0]);
   setupSearch();
   setupPanel();
@@ -1052,9 +1055,9 @@ async function start() {
   refreshVehicles();
   // Every 10 s: estimated metros move smoothly; live positions are only fetched again once they are 20 s old.
   setInterval(() => { if (!document.hidden) refreshVehicles().catch(() => {}); }, 10_000);
-  // Map controls on phones sit just under the floating shortcuts, whatever their height.
-  const chips = $("#chips");
-  new ResizeObserver(() => document.documentElement.style.setProperty("--chips-bottom", `${chips.getBoundingClientRect().bottom}px`)).observe(chips);
+  // Map buttons on phones ride just above the sheet, whatever its height (none on the bare map).
+  const panel = $("#panel");
+  new ResizeObserver(() => document.documentElement.style.setProperty("--sheet-height", `${panel.getBoundingClientRect().height}px`)).observe(panel);
   if ("serviceWorker" in navigator && import.meta.env.PROD) navigator.serviceWorker.register("sw.js");
   // The installed site keeps the whole timetable offline, downloaded by itself in the background.
   if (installed()) syncOffline();

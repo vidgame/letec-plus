@@ -1,5 +1,5 @@
 // MapLibre map: OpenFreeMap tiles (free, no key), served stops, live vehicles and the selected trip or journey.
-import { AttributionControl, GeolocateControl, Map as MapLibreMap, NavigationControl, setWorkerUrl, type GeoJSONSource, type LngLatBoundsLike, type MapLayerMouseEvent } from "maplibre-gl";
+import { AttributionControl, GeolocateControl, Map as MapLibreMap, NavigationControl, setWorkerUrl, type IControl, type GeoJSONSource, type LngLatBoundsLike, type MapLayerMouseEvent } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 // MapLibre looks for its worker next to its own file; once bundled it has to be told where Vite put it.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
@@ -16,6 +16,18 @@ const PRIMARY = DARK ? "#8fa6ff" : "#3154c9";
 function stored<T>(key: string): T | null {
   try { return JSON.parse(localStorage.getItem(key) ?? "null") as T | null; } catch { return null; }
 }
+
+/** The round "Itinéraire" button of the map, as in Google Maps: it opens the itinerary planner. */
+const directionsButton: IControl = {
+  onAdd() {
+    const box = document.createElement("div");
+    box.className = "maplibregl-ctrl fab-ctrl";
+    box.innerHTML = `<a href="#j" class="fab" aria-label="Itinéraire" title="Itinéraire">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 21.5 12 12 21.5 2.5 12z"/><path d="M9 14v-2.5a1.5 1.5 0 0 1 1.5-1.5H15m-2-2 2 2-2 2"/></svg></a>`;
+    return box;
+  },
+  onRemove() {},
+};
 
 export type Feature = GeoJSON.Feature<GeoJSON.Geometry, Record<string, unknown>>;
 const empty = (): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", features: [] });
@@ -109,10 +121,9 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     ...(saved ? { center: saved.c, zoom: saved.z } : { bounds: WALLONIA, fitBoundsOptions: { padding: visiblePadding() } }),
     attributionControl: false,
   });
-  // As in Google Maps: zoom and "my position" bottom right on a computer; on a phone (pinch to zoom) only "my
-  // position", top right under the shortcuts, since the sheet covers the bottom.
-  const corner = isWide() ? "bottom-right" : "top-right";
-  // Bottom corners stack upwards: credits at the very bottom, then zoom, then "my position" on top.
+  // As in Google Maps, every map button bottom right, on phones too (where they ride above the sheet): from the
+  // bottom up, the credits, the itinerary button, zoom, then "my position".
+  const corner = "bottom-right";
   const attribution = new AttributionControl({ compact: true, customAttribution: "Horaires : LETEC – Open Data (CC BY 4.0)" });
   // No accuracy circle: a computer without GPS is only located to a few kilometres, and MapLibre would draw a
   // circle as large as a town and zoom out to show all of it. A rough position is shown at street level instead,
@@ -125,14 +136,10 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     map.easeTo({ center: [e.coords.longitude, e.coords.latitude], zoom: accuracy > 3000 ? 13 : 14.5, duration: 600 });
     toast(`Position approximative, à ${accuracy >= 1000 ? `${Math.round(accuracy / 1000)} km` : `${Math.round(accuracy / 100) * 100} m`} près : cet appareil n’a pas de GPS.`);
   });
-  if (isWide()) {
-    map.addControl(attribution, corner);
-    map.addControl(new NavigationControl({ showCompass: false }), corner);
-    map.addControl(geolocate, corner);
-  } else {
-    map.addControl(geolocate, corner);
-    map.addControl(attribution, corner);
-  }
+  map.addControl(attribution, corner);
+  map.addControl(directionsButton, corner);
+  map.addControl(new NavigationControl({ showCompass: false }), corner);
+  map.addControl(geolocate, corner);
 
   // "Véhicules" chip: live vehicles can be hidden to read the map. Remembered per browser.
   let showVehicles = stored<boolean>("letec.vehicles") !== false;
