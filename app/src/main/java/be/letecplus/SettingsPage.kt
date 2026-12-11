@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.text.format.Formatter
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -84,6 +85,7 @@ internal class SettingsPage(
                 onMobileUpdatesChanged(enabled)
             },
             limitRow,
+            storageRow(),
             link(R.string.tec_data_info, onDataInfo),
             link(R.string.tec_settings_source, onDataSource),
         ))
@@ -152,6 +154,35 @@ internal class SettingsPage(
         }, dp(18), dp(18))
         isFocusable = true
         setOnClickListener { action() }
+    }
+
+    /** Read-only: the space the offline schedule takes, measured off the main thread. */
+    private fun storageRow() = row().apply {
+        minimumHeight = dp(52)
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        val value = text(R.string.tec_settings_storage_measuring, 15, primary)
+        val detail = TextView(context).apply {
+            textSize = 14f
+            setTextColor(muted)
+            visibility = android.view.View.GONE
+        }
+        addView(column().apply {
+            addView(text(R.string.tec_settings_storage, 16, ink))
+            addView(detail)
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        addView(value, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(12) })
+        val appContext = context.applicationContext
+        Thread {
+            val storage = be.letecplus.tec.ScheduleStorage.measure(appContext)
+            fun size(bytes: Long) = Formatter.formatShortFileSize(appContext, bytes)
+            post {
+                value.text = size(storage.total)
+                if (storage.updates > 0) {
+                    detail.text = context.getString(R.string.tec_settings_storage_detail, size(storage.database), size(storage.updates))
+                    detail.visibility = android.view.View.VISIBLE
+                }
+            }
+        }.apply { isDaemon = true }.start()
     }
 
     private fun limitLabel(mb: Int) = context.getString(R.string.tec_settings_mobile_limit_value, mb)

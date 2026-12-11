@@ -82,4 +82,30 @@ class TripPatternsTest {
         points.simplified(1.0) { sequence, latitude, _ -> ordered += sequence * 100 + latitude }
         assertEquals(listOf(100, 301), ordered)
     }
+
+    /** The publisher sends shapes already simplified (server/publish_schedule.py): simplifying them again keeps them. */
+    @Test fun simplifyingASimplifiedShapeKeepsEveryPoint() {
+        val random = java.util.Random(7)
+        repeat(50) {
+            val points = ShapePoints()
+            var latitude = 50_400_000 + random.nextInt(200_000)
+            var longitude = 4_400_000 + random.nextInt(200_000)
+            var heading = random.nextDouble() * 2 * Math.PI
+            // A winding road sampled every 2-6 m with GPS-like jitter, as in TEC's shapes.txt.
+            for (sequence in 1..3_000) {
+                heading += random.nextGaussian() * 0.08
+                val step = 2 + random.nextDouble() * 4
+                latitude += (step * kotlin.math.cos(heading) / 0.111195).toInt() + random.nextInt(5) - 2
+                longitude += (step * kotlin.math.sin(heading) / 0.0709).toInt() + random.nextInt(7) - 3
+                points.add(sequence, latitude, longitude)
+            }
+            val once = mutableListOf<Triple<Int, Int, Int>>()
+            points.simplified(1.0) { sequence, lat, lon -> once += Triple(sequence, lat, lon) }
+            points.clear()
+            for ((sequence, lat, lon) in once) points.add(sequence, lat, lon)
+            val twice = mutableListOf<Triple<Int, Int, Int>>()
+            points.simplified(1.0) { sequence, lat, lon -> twice += Triple(sequence, lat, lon) }
+            assertEquals(once, twice)
+        }
+    }
 }

@@ -3,6 +3,9 @@
     <string name="tec_settings_mobile_updates_detail">Désactivé : les horaires se mettent à jour en arrière-plan sur une connexion Wi-Fi ou Ethernet non facturée. Activé : les mises à jour jusqu’à la taille maximale passent aussi par les données mobiles.</string>
     <string name="tec_settings_mobile_limit">Taille maximale</string>
     <string name="tec_settings_mobile_limit_value">%1$d Mo</string>
+    <string name="tec_settings_storage">Espace utilisé par les horaires</string>
+    <string name="tec_settings_storage_detail">Horaires : %1$s · Fichiers pour les mises à jour : %2$s. Ces fichiers permettent de ne télécharger que les changements du jour.</string>
+    <string name="tec_settings_storage_measuring">…</string>
     <string name="tec_schedule_stale_title">Horaires à mettre à jour</string>
     <string name="tec_schedule_stale_message">Les horaires installés datent du %1$s. Des horaires plus récents sont peut-être disponibles.</string>
     <string name="tec_schedule_stale_mobile">Cette mise à jour utilisera les données mobiles et peut dépasser 100 Mo.</string>
