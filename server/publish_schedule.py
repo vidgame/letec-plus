@@ -11,7 +11,9 @@ from io import BufferedWriter, BytesIO
 from itertools import groupby
 import json
 import lzma
+import math
 import os
+import re
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
@@ -43,6 +45,9 @@ TABLES = {
 # expired service removes whole blocks instead of touching hundreds of hashed ones. Large services are split into
 # a power-of-two number of sub-blocks of about this many trips, which only changes when a service doubles or halves.
 SERVICE_TRIPS_PER_BLOCK = {"trips.txt": 4000, "stop_times.txt": 400}
+# Shapes are published already simplified, as the app does on import (SHAPE_TOLERANCE_METRES in TecSchedule.kt):
+# the app keeps the same points, and shape blocks shrink by an order of magnitude.
+SHAPE_TOLERANCE_METRES = 1.0
 REQUIRED = {"routes.txt", "stops.txt", "trips.txt", "stop_times.txt"}
 CALENDARS = {"calendar.txt", "calendar_dates.txt"}
 
@@ -131,6 +136,88 @@ def sorted_rows(lines, key_index, order_index, bucket_for):
         yield bucket_for(owner), owner, order, line
 
 
+COORDINATE = re.compile(r"([+-]?)(\d*)(?:\.(\d*))?")
+
+
+def micro_degrees(text: str):
+    """Same parse as GtfsCsvReader.microDegrees in the app: None when the app would skip the row."""
+    match = COORDINATE.fullmatch(text)
+    if not match or not (match[2] or match[3]):
+        return None
+    whole = int(match[2] or "0")
+    if whole > 1_000_000:
+        return None
+    fraction = match[3] or ""
+    micros = whole * 1_000_000 + int((fraction[:6]).ljust(6, "0"))
+    seventh = int(fraction[6]) if len(fraction) > 6 else 0
+    beyond = any(digit != "0" for digit in fraction[7:])
+    negative = match[1] == "-"
+    # Math.round: an exact half goes towards positive infinity.
+    if (seventh > 5 or (seventh == 5 and beyond)) if negative else seventh >= 5:
+        micros += 1
+    return -micros if negative else micros
+
+
+def simplified_shape(lines, columns):
+    """The rows of one shape (ordered by sequence) the app would keep after its own simplification.
+
+    Mirrors ShapePoints.simplified in the app: rows it would skip are dropped, the first row of a repeated sequence
+    is kept, and Douglas-Peucker keeps every point further than SHAPE_TOLERANCE_METRES from the simplified line.
+    """
+    sequence_index = columns.index("shape_pt_sequence")
+    lat_index, lon_index = columns.index("shape_pt_lat"), columns.index("shape_pt_lon")
+    points = []
+    last_sequence = None
+    for line in lines:
+        fields = parse_fields(line)
+        latitude = micro_degrees(fields[lat_index]) if lat_index < len(fields) else None
+        longitude = micro_degrees(fields[lon_index]) if lon_index < len(fields) else None
+        if latitude is None or longitude is None:
+            continue
+        if not -90_000_000 <= latitude <= 90_000_000 or not -180_000_000 <= longitude <= 180_000_000:
+            continue
+        sequence = int(fields[sequence_index])
+        if sequence == last_sequence:
+            continue
+        last_sequence = sequence
+        points.append((latitude, longitude, line))
+    count = len(points)
+    if count == 0:
+        return []
+    keep = [False] * count
+    keep[0] = keep[-1] = True
+    metres_per_micro = 0.111195
+    # Integer division like the app's Long arithmetic (truncated towards zero).
+    total = sum(latitude for latitude, _, _ in points)
+    mean = (abs(total) // count) * (1 if total >= 0 else -1) / 1e6
+    x_scale = metres_per_micro * math.cos(math.radians(mean))
+    xs = [longitude * x_scale for _, longitude, _ in points]
+    ys = [latitude * metres_per_micro for latitude, _, _ in points]
+    stack = [(0, count - 1)] if count > 2 else []
+    while stack:
+        first, last = stack.pop()
+        ax, ay = xs[first], ys[first]
+        dx, dy = xs[last] - ax, ys[last] - ay
+        length = math.hypot(dx, dy)
+        farthest, distance = -1, SHAPE_TOLERANCE_METRES
+        for position in range(first + 1, last):
+            px, py = xs[position] - ax, ys[position] - ay
+            gap = math.hypot(px, py) if length == 0.0 else abs(dx * py - dy * px) / length
+            if gap > distance:
+                distance, farthest = gap, position
+        if farthest >= 0:
+            keep[farthest] = True
+            stack.append((first, farthest))
+            stack.append((farthest, last))
+    return [line for (_, _, line), kept in zip(points, keep) if kept]
+
+
+def simplified_shapes(rows, columns):
+    """rows: (owner, line) of one block, ordered by shape then sequence."""
+    for _, group in groupby(rows, key=lambda row: row[0]):
+        yield from simplified_shape((line for _, line in group), columns)
+
+
 def publish_table(archive: ZipFile, name: str, db: sqlite3.Connection, directory: Path, snapshot, services=None):
     owner, order, buckets = TABLES[name]
     if services and name in SERVICE_TRIPS_PER_BLOCK:
@@ -155,9 +242,14 @@ def publish_table(archive: ZipFile, name: str, db: sqlite3.Connection, directory
             if inserted.rowcount == 0 and name in REQUIRED:
                 raise ValueError(f"Table GTFS vide : {name}")
     blocks = [("header", *store_block((header,), snapshot, directory))]
-    rows = db.execute("SELECT bucket, line FROM rows ORDER BY bucket, owner, sequence, line")
+    rows = db.execute("SELECT bucket, owner, line FROM rows ORDER BY bucket, owner, sequence, line")
     for bucket, group in groupby(rows, key=lambda row: row[0]):
-        blocks.append((str(bucket), *store_block((line for _, line in group), snapshot, directory)))
+        lines = ((owner, line) for _, owner, line in group)
+        if name == "shapes.txt":
+            kept = simplified_shapes(lines, columns)
+        else:
+            kept = (line for _, line in lines)
+        blocks.append((str(bucket), *store_block(kept, snapshot, directory)))
     return name, blocks
 
 

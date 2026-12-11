@@ -44,6 +44,8 @@ La durée du cache agit sur les appels du serveur vers Belgian Mobility. Le tél
 
 Le relais Cloudflare utilise le fichier `server/cloudflare/wrangler.toml` et un Durable Object SQLite pour conserver les réglages et les quotas. Depuis la racine du projet, lance `npx wrangler deploy --config server/cloudflare/wrangler.toml` avec un compte Cloudflare authentifié. Configure le mot de passe via `npx wrangler secret put LETEC_ADMIN_PASSWORD --config server/cloudflare/wrangler.toml`, puis ajoute la clé Belgian Mobility depuis `/admin` ou avec `npx wrangler secret put BMC_API_KEY --config server/cloudflare/wrangler.toml`. Une clé saisie dans `/admin` (ou retirée) remplace le secret jusqu’à ce que le secret change : un nouveau secret `BMC_API_KEY` reprend alors la main. Enregistrer d’autres réglages ne touche pas à la clé. Le cache des flux et les compteurs d’affichage repartent à zéro quand Cloudflare redémarre le Durable Object.
 
+Avec une clé Belgian Mobility, le relais Cloudflare collecte aussi l’historique des retards toutes les 5 minutes, pour la prévision des retards. L’état de la collecte est public sur `/history/status`, sans aucune donnée de course. L’export `/history/trips` n’accepte que le workflow **Retards TEC** de la branche `main` (jeton OIDC GitHub) ou le secret `LETEC_HISTORY_TOKEN`. Pour arrêter la collecte, décoche la case dans `/admin`. Voir [docs/prevision-retards.md](docs/prevision-retards.md).
+
 Le relais se lance comme service Python ou comme conteneur. Pour utiliser Docker, prends la racine du dépôt comme contexte et indique `server/Dockerfile` comme fichier de construction.
 
 ```sh
