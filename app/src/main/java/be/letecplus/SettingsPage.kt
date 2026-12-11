@@ -40,6 +40,7 @@ internal class SettingsPage(
     appAutoUpdate: Boolean = true,
     onAppAutoUpdateChanged: (Boolean) -> Unit = {},
     onCheckAppUpdate: () -> Unit = {},
+    onLegal: () -> Unit = {},
 ) : Dialog(activity, R.style.AppTheme) {
     private val ink = context.getColor(R.color.explorer_text)
     private val muted = context.getColor(R.color.explorer_muted)
@@ -93,6 +94,10 @@ internal class SettingsPage(
             toggle(R.string.app_update_auto, R.string.app_update_auto_detail, appAutoUpdate, onAppAutoUpdateChanged),
             link(R.string.app_update_check, onCheckAppUpdate),
         ))
+        addView(section(R.string.tec_settings_about,
+            link(R.string.tec_settings_legal, onLegal),
+        ))
+        addView(text(R.string.unofficial_notice, 13, muted).apply { setPadding(dp(4), 0, dp(4), 0) })
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

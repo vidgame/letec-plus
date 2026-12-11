@@ -6,6 +6,8 @@ Both are in French.
 
 **Website (alpha): [vidgame.github.io/letec-plus](https://vidgame.github.io/letec-plus/)**. It works in any recent browser, on a phone or a computer, and can be installed as an app (PWA). See [LETEC+ web](#letec-web).
 
+LETEC+ is an independent, unofficial app. It is not published, endorsed or supported by LETEC (TEC), the OTW or Belgian Mobility.
+
 ## Features
 
 - MapLibre map (OpenStreetMap / OpenFreeMap), GPS position and nearby stops
@@ -245,4 +247,6 @@ The LETEC+ source code (Android app, website, relay servers and tools) is free s
 
 Copyright (C) 2026 vidgame.
 
-This license covers the code only. TEC timetables and live data are published by LETEC under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) through Belgian Mobility, and map data is © OpenStreetMap contributors; see [Data](#data).
+The app shows these credits, the licences of the bundled third-party libraries (MapLibre Native under BSD-2-Clause, Protocol Buffers under BSD-3-Clause, AndroidX, Kotlin, kotlinx.coroutines and GTFS Realtime Bindings under Apache 2.0, XZ for Java under 0BSD) and the full Apache 2.0 text in **Paramètres → À propos → Mentions légales et licences** (`app/src/main/res/raw/legal_notices.txt`). Update that file when a dependency is added.
+
+This license covers the code only. TEC timetables and live data are published by LETEC under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) through Belgian Mobility (LETEC+ converts them into compressed blocks, search indexes and estimates), and map data is © OpenStreetMap contributors; see [Data](#data).
