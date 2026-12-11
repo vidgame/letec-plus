@@ -1,10 +1,10 @@
 # LETEC+
 
-Android app for the TEC public transport network in Wallonia, Belgium: map, offline timetables, live vehicles, journey planning and step-by-step journey tracking.
+Android app and website for the TEC public transport network in Wallonia, Belgium: map, offline timetables, live vehicles, journey planning and step-by-step journey tracking.
 
-The app itself is in French.
+Both are in French.
 
-An alpha of the website / PWA lives in [`web/`](web/README.md): static files only, no server of its own.
+**Website (alpha): [vidgame.github.io/letec-plus](https://vidgame.github.io/letec-plus/)**. It works in any recent browser, on a phone or a computer, and can be installed as an app (PWA). See [LETEC+ web](#letec-web).
 
 ## Features
 
@@ -15,7 +15,39 @@ An alpha of the website / PWA lives in [`web/`](web/README.md): static files onl
 - Favourites (stops, lines, journeys) and departure reminders
 - Background timetable updates, on Wi-Fi by default. Mobile data can be enabled in **Paramètres → Données et horaires** (Settings → Data and timetables), with a size limit. When the installed timetables are more than 7 days behind, the app offers to update them.
 
-## Build
+## LETEC+ web
+
+The website is an alpha of LETEC+ for browsers, in [`web/`](web/README.md). It runs with no server of its own: static files on GitHub Pages, and the same relay as the app for live data.
+
+What it does:
+
+- map with nearby stops, live vehicles and a pin on long press or right click
+- search for stops, lines and addresses, or a journey typed as « départ vers arrivée »
+- next departures with live delays, trip details, timetables by date and direction
+- journey planning in the browser (up to 4 transfers, sorts, « Arriver à », live delays and GPS estimates, share link), and step-by-step tracking
+- service disruptions, including those on your favourites
+- favourites (stops, lines, journeys) kept in the browser
+- offline: stops already opened keep working; once the site is installed, the whole network downloads (about 2 MB)
+
+The Android app stays more complete: alerts before departure, tracking with the screen off, timetables always available offline.
+
+How it is built and published:
+
+- `web/tools/build_data.py` turns the TEC GTFS into static JSON files, one per line, so the browser only downloads the lines it needs.
+- The site is Vite + TypeScript, without a framework. Journey search runs in a Web Worker.
+- The « Site web » workflow (`.github/workflows/web.yml`) tests, builds and publishes the site on every push to `main` that touches `web/`, and every night with fresh timetables.
+
+```sh
+cd web
+npm install
+npm run data    # download the TEC GTFS and write public/data
+npm run dev     # http://localhost:5173
+npm test
+```
+
+Details (data format, offline cache, using another relay): [web/README.md](web/README.md).
+
+## Build the Android app
 
 JDK 17 or 21, Android SDK 35, Android 8.0 (API 26) minimum.
 
@@ -34,7 +66,7 @@ JDK 17 or 21, Android SDK 35, Android 8.0 (API 26) minimum.
 | Base map | `tiles.openfreemap.org` | `MainActivity.kt` |
 | Address search | `photon.komoot.io` | `tec/TecPlaceSearch.kt` |
 
-TEC requests never send the GPS position or the map centre.
+TEC requests never send the GPS position or the map centre. The website makes the same calls, from the browser: the relay, `tiles.openfreemap.org`, `photon.komoot.io` (only the typed text) and its own timetable files.
 
 ### Using your own relay
 
@@ -196,6 +228,7 @@ The last command must return the new `update.json`. Do not mark the release as a
 ## Project layout
 
 - `app/`: Android app (Kotlin)
+- `web/`: website / PWA (Vite + TypeScript) and the script that builds its timetable files
 - `app/src/main/java/be/letecplus/tec/`: TEC data, GTFS in SQLite, live data, journey planning
 - `server/`: live data relay (Python or Cloudflare Worker) and timetable publication on GitHub Pages
 - `docs/prevision-retards.md`: delay prediction (history collected by the Cloudflare relay, weekly export and evaluation by the « Retards TEC » workflow; in French)
@@ -208,6 +241,6 @@ Timetables and positions: [LETEC – Open Data via Belgian Mobility](https://dat
 
 Copyright (C) 2026 vidgame
 
-The LETEC+ source code (Android app, relay servers and tools) is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License, version 3, as published by the Free Software Foundation. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
+The LETEC+ source code (Android app, website, relay servers and tools) is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License, version 3, as published by the Free Software Foundation. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
 
 This license covers the code only. TEC timetables and live data are published by LETEC under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) through Belgian Mobility, and map data is © OpenStreetMap contributors; see [Data](#data).
