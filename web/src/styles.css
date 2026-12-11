@@ -127,6 +127,14 @@ progress { width: 100%; accent-color: var(--primary); }
 .app-card .grow p { margin: 2px 0 10px; font-size: 14px; line-height: 1.45; }
 .app-card .app-icon { width: 44px; height: 44px; flex: none; border-radius: 12px; background: var(--primary); color: var(--on-primary); display: grid; place-items: center; font-weight: 900; font-size: 18px; letter-spacing: -1px; }
 .app-card .go-here { display: inline-flex; min-height: 40px; border-radius: 20px; }
+/* Settings: link to the author's GitHub, a quiet card at the bottom. */
+.github { display: flex; align-items: center; gap: 14px; margin: 16px 0 8px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 18px; color: var(--ink); text-decoration: none; transition: background .15s, border-color .15s; }
+.github:hover { background: var(--soft); border-color: var(--muted); }
+.github:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.github svg.i:first-child { width: 28px; height: 28px; fill: currentColor; stroke: none; }
+.github .grow { display: flex; flex-direction: column; gap: 1px; font-size: 15px; }
+.github small { color: var(--muted); font-weight: 400; }
+.github .arrow { width: 18px; height: 18px; color: var(--muted); }
 .note { font-size: 13px; color: var(--muted); line-height: 1.45; }
 .more { margin: 6px 0; font-size: 14px; }
 .more summary { cursor: pointer; color: var(--primary); font-weight: 600; padding: 4px 0; }
