@@ -25,7 +25,8 @@ function contentSecurityPolicy(relay: string): Plugin {
           // MapLibre runs its tile work in a worker built from its own file.
           "worker-src 'self' blob:",
           "style-src 'self'",
-          `connect-src 'self' ${new URL(relay).origin} ${TILES}`,
+          // Photon: address and place search (only the text typed is sent).
+          `connect-src 'self' ${new URL(relay).origin} ${TILES} https://photon.komoot.io`,
           `img-src 'self' data: blob: ${TILES}`,
           "font-src 'self'",
           "object-src 'none'",

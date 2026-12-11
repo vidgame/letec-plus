@@ -1,6 +1,6 @@
 # LETEC+ web (alpha)
 
-Version web et PWA de LETEC+ : carte, recherche d’arrêts, prochains départs avec retards en direct, détail d’une course, véhicules en direct, itinéraires (direct ou une correspondance), infos trafic, favoris, et horaires disponibles hors ligne.
+Version web et PWA de LETEC+ : carte, recherche d’arrêts, de lignes et d’adresses, prochains départs avec retards en direct (et les jours suivants quand rien ne passe bientôt), détail d’une course, véhicules en direct, itinéraires jusqu’à 4 correspondances avec tris et retards en direct, suivi pas à pas, repère par appui long sur la carte, fiches horaires par date et tous sens, infos trafic, favoris (arrêts, lignes, trajets), et horaires disponibles hors ligne.
 
 C’est une preuve de concept (alpha).
 
@@ -12,7 +12,8 @@ C’est une preuve de concept (alpha).
 | Site | Fichiers statiques (Vite + TypeScript, sans framework) | GitHub Pages ou Cloudflare Pages, gratuits |
 | Temps réel | Le relais existant (`server/cloudflare`), qui partage déjà un cache entre tous les utilisateurs | Offre gratuite Cloudflare |
 | Itinéraires, recherche | Calculés dans le navigateur | 0 |
-| Carte | OpenFreeMap (tuiles vectorielles gratuites, sans clé) | 0 |
+| Carte | OpenFreeMap (tuiles vectorielles gratuites, sans clé), fond simple ou détaillé | 0 |
+| Adresses | Photon (komoot, données OpenStreetMap) : seul le texte tapé est envoyé, jamais la position | 0 |
 
 Le navigateur ne télécharge que les lignes qui passent par les arrêts consultés (fichier `r/<ligne>.json`, quelques Ko chacun). Le service worker les garde : un arrêt déjà consulté marche sans réseau. **Réglages → Télécharger tous les horaires** rend tout le réseau disponible hors ligne.
 
@@ -67,7 +68,7 @@ Les heures sont en minutes depuis le début du jour de service (elles peuvent d�
 
 ## Limites de l’alpha
 
-- Itinéraires : bus TEC seulement, au plus une correspondance (dans un rayon de 300 m), horaires théoriques.
-- Pas de tracé officiel des lignes (`shapes.txt`) : la carte relie les arrêts.
-- Pas d’alerte avant l’arrêt ni de rappel de départ : sur le web, il faudrait un serveur Web Push.
+- Itinéraires : bus TEC seulement, jusqu’à 4 correspondances (dans un rayon de 300 m), calculés sur les horaires théoriques ; les retards en direct s’affichent à côté.
+- Pas de tracé officiel des lignes (`shapes.txt`, trop lourd à envoyer au navigateur) : la carte relie les arrêts, une couleur par bus.
+- Le suivi d’itinéraire et l’alerte avant l’arrêt ne marchent que page ouverte (l’écran reste allumé) ; pas de rappel de départ : sur le web, il faudrait un serveur Web Push.
 - Le flux des infos trafic pèse environ 2 Mo : il n’est chargé qu’à l’ouverture de l’onglet.

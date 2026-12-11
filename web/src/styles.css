@@ -185,14 +185,16 @@ button.chip { border: 0; font: inherit; font-weight: 700; }
 #search input::-webkit-search-cancel-button { display: none; }
 .icon-btn { flex: none; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: none; color: var(--muted); }
 .icon-btn:hover { background: var(--soft); }
-/* Map buttons, bottom right: the round blue "Itinéraire" button, then zoom and "my position" above it. */
+/* Itinerary button: in the search bar on computers; on phones a round blue button bottom right of the map. */
+#search .directions { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: var(--primary); position: relative; margin-left: 6px; }
+#search .directions::before { content: ""; position: absolute; left: -4px; top: 10px; bottom: 10px; border-left: 1px solid var(--line); }
+#search .directions:hover { background: var(--primary-soft); }
 #map .fab-ctrl { background: none; box-shadow: none; }
 #map .fab { width: 56px; height: 56px; border-radius: 18px; display: grid; place-items: center; background: var(--primary); color: var(--on-primary);
   box-shadow: 0 2px 8px rgb(0 0 0 / .28); transition: filter .15s; }
 #map .fab:hover { filter: brightness(1.08); }
 #map .fab:focus-visible { outline: 3px solid var(--primary-soft); outline-offset: 2px; }
 #map .fab .i { width: 26px; height: 26px; stroke-width: 2.2; }
-#map .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group { border-radius: 14px; overflow: hidden; box-shadow: 0 1px 6px rgb(0 0 0 / .22); }
 #map .maplibregl-ctrl-group button { border-radius: 0; }
 
 /* Settings: a plain gear in the top right corner, as Google Maps keeps its account button there. */
@@ -215,9 +217,9 @@ button.chip { border: 0; font: inherit; font-weight: 700; }
 #results .pin .i { width: 19px; height: 19px; }
 .journey-row .pin { background: var(--primary-soft); }
 .results-label { margin: 10px 16px 2px; font-size: 13px; font-weight: 700; color: var(--muted); }
-.shortcuts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 8px 8px 4px; border-bottom: 1px solid var(--line); }
+.shortcuts { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 8px 8px 4px; border-bottom: 1px solid var(--line); }
 .shortcut { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 2px; border-radius: 12px; font-size: 12.5px; font-weight: 600; text-align: center; }
-.shortcut .i { width: 40px; height: 40px; padding: 9px; border-radius: 50%; background: var(--primary-soft); color: var(--primary); }
+.shortcut .i { width: 38px; height: 38px; padding: 9px; border-radius: 50%; background: var(--primary-soft); color: var(--primary); }
 .shortcut:hover { background: var(--soft); }
 
 #chips { position: fixed; z-index: 4; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px 2px 8px; }
@@ -250,7 +252,9 @@ body.home #panel, body.home #panel-toggle { display: none; }
   #search .logo { width: 40px; height: 40px; font-size: 19px; }
   #search .alpha { font-size: 11.5px; padding: 3px 7px; margin-right: 5px; }
   #search input { height: 52px; font-size: 17px; }
-  #search .icon-btn { width: 42px; height: 42px; }
+  #search .icon-btn, #search .directions { width: 42px; height: 42px; }
+  #search .directions::before { top: 11px; bottom: 11px; }
+  #map .fab-ctrl { display: none; }
   #results { top: 74px; left: 12px; width: calc(var(--panel-width) - 24px); max-height: min(70vh, 580px); }
   #chips { top: 20px; left: calc(var(--panel-width) + 8px); right: 64px; }
   #settings { top: 18px; }
@@ -315,7 +319,8 @@ body.home #panel, body.home #panel-toggle { display: none; }
      only shows on the bare map, as in Google Maps. */
   #map .maplibregl-ctrl-bottom-right { bottom: var(--sheet-height, 0px); padding-bottom: env(safe-area-inset-bottom); }
   body:not(.home) #map .maplibregl-ctrl-bottom-right { padding-bottom: 0; }
-  body:not(.home) #map .fab-ctrl { display: none; }
+  body:not(.home) #map .fab-ctrl, #search .directions { display: none; }
+  #map .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group { border-radius: 14px; overflow: hidden; box-shadow: 0 1px 6px rgb(0 0 0 / .22); }
   #map .maplibregl-ctrl-bottom-right .maplibregl-ctrl { margin: 0 12px 12px 0; }
   #map .maplibregl-ctrl-group button { width: 44px; height: 44px; }
   /* readable at arm's length: nothing under 14 px, darker secondary text */
@@ -332,3 +337,81 @@ body.home #panel, body.home #panel-toggle { display: none; }
   .card { border-radius: 16px; margin: 8px 0; }
   .empty { padding: 14px; }
 }
+
+/* ---------- additions: places, journeys, follow-up, lines ---------- */
+.attrib { margin: 4px 16px 8px; font-size: 11.5px; color: var(--muted); }
+.day-label { margin: 12px 16px 2px; }
+#deps .day-label { padding-top: 6px; border-top: 1px solid var(--line); margin: 0; padding: 10px 16px 4px; }
+
+/* Journey results: sort chips, one card per journey with its legs as coloured badges, tags for live news. */
+.sorts { padding-top: 2px; scrollbar-width: none; }
+.sorts::-webkit-scrollbar { display: none; }
+@media (min-width: 800px) { .sorts { flex-wrap: wrap; row-gap: 6px; } }
+.sorts .chip, .dirs .chip { min-width: 0; padding: 8px 12px; font-size: 14px; border-radius: 18px; font-weight: 600; }
+.journey summary .grow b { font-variant-numeric: tabular-nums; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.tags:empty { display: none; }
+.tag { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 8px; background: var(--soft); color: var(--muted); }
+.tag.best { background: var(--primary-soft); color: var(--primary); }
+.tag.bad { background: #fde8ea; color: var(--very-late); }
+@media (prefers-color-scheme: dark) { .tag.bad { background: #3d1c22; } }
+.legs { align-items: center; max-width: 46%; }
+.legchip { display: inline-flex; border-bottom: 3px solid var(--leg, var(--primary)); padding-bottom: 2px; border-radius: 2px; }
+.walkchip { border-bottom-color: var(--muted); color: var(--muted); }
+.walkchip .i { width: 20px; height: 20px; }
+.legsep { color: var(--muted); font-size: 14px; }
+.jl { padding-top: 4px; }
+/* Each bus in its colour: a dot where you get on, the line along the ride, a dot where you get off; dots on foot. */
+.jl li.board::before, .jl li.alight::before { border-color: var(--leg, var(--primary)); }
+.jl li.leg::before { visibility: hidden; }
+.jl li.board::after, .jl li.alight::after, .jl li.leg::after { background: var(--leg, var(--primary)); }
+.jl li.board::after { top: 50%; bottom: 0; } .jl li.alight::after { top: 0; bottom: 50%; } .jl li.leg::after { top: 0; bottom: 0; }
+.jl li.walk::after { background: repeating-linear-gradient(to bottom, var(--muted) 0 3px, transparent 3px 7px); opacity: .6; width: 2px; margin-left: .5px; }
+.jl li.leg { min-height: 64px; }
+.jl li.leg .name { display: flex; align-items: center; gap: 10px; font-weight: 700; }
+.jl li.leg .name small { font-weight: 400; }
+.jl .name small { display: block; color: var(--muted); font-size: 13px; font-weight: 400; }
+.jactions { display: flex; gap: 10px; padding: 0 16px 16px; flex-wrap: wrap; }
+.jactions > * { flex: 1; min-width: 150px; min-height: 44px; }
+.jactions button.outline { background: var(--bg); cursor: pointer; }
+button.go-here { border: 0; cursor: pointer; }
+
+/* Settings: switches */
+.switch { display: flex; align-items: center; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.switch b { font-weight: 600; }
+.switch small { display: block; color: var(--muted); margin-top: 2px; line-height: 1.4; }
+.switch input { appearance: none; -webkit-appearance: none; flex: none; width: 46px; height: 28px; min-height: 0; padding: 0; border-radius: 14px; background: var(--line); position: relative; cursor: pointer; transition: background .15s; }
+.switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #ffffff; box-shadow: 0 1px 3px rgb(0 0 0 / .3); transition: transform .15s; }
+.switch input:checked { background: var(--primary); }
+.switch input:checked::after { transform: translateX(18px); }
+@media (prefers-reduced-motion: reduce) { .switch input, .switch input::after { transition: none; } }
+
+/* Follow-up: the current step in a big card, the next ones in a quiet list. */
+.follow .step-card { display: flex; gap: 14px; align-items: flex-start; margin: 8px 0 12px; padding: 16px; border-radius: 20px; background: var(--primary-soft); border-left: 6px solid var(--leg, var(--primary)); }
+.follow .step-card.prepare { background: #fff4e0; }
+.follow .step-card.here { background: #ffe3e3; }
+@media (prefers-color-scheme: dark) { .follow .step-card.prepare { background: #3a2c12; } .follow .step-card.here { background: #3d1c22; } }
+.step-icon { flex: none; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: var(--bg); color: var(--leg, var(--primary)); }
+.step-title { margin: 2px 0 6px; font-size: 21px; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+.step-line { margin: 2px 0; font-size: 15px; color: var(--ink); }
+.wide-btn { width: 100%; margin: 8px 0; min-height: 52px; font-size: 16px; }
+.steps { list-style: none; margin: 4px 0 12px; padding: 0; }
+.steps li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 15px; color: var(--muted); }
+.steps li .i { width: 20px; height: 20px; color: var(--leg, var(--muted)); flex: none; }
+#follow-chip { order: -1; }
+
+/* Line timetable: date picker on the day, two-line chips (time and direction), cancelled trips struck through. */
+label.day { position: relative; display: inline-grid; place-items: center; min-height: 40px; padding: 0 10px; border-radius: 14px; cursor: pointer; font-weight: 700; }
+label.day:hover { background: var(--soft); }
+label.day input { position: absolute; inset: 0; opacity: 0; cursor: pointer; min-height: 0; padding: 0; }
+.chip small { display: block; font-size: 11px; font-weight: 500; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; opacity: .8; }
+.chip.cancelled { text-decoration: line-through; color: var(--very-late); }
+.chip.on.cancelled { color: var(--on-primary); }
+.dirs { padding-bottom: 6px; }
+.line-alerts { margin: 8px 0 0; }
+.line-alerts summary { color: var(--late); }
+.line-alerts summary .i { width: 18px; height: 18px; vertical-align: -3px; }
+#lmore { margin-top: 4px; }
+
+/* The marker dropped on the map. */
+.map-pin { cursor: default; filter: drop-shadow(0 2px 2px rgb(0 0 0 / .35)); }

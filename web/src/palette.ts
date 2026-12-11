@@ -1,3 +1,8 @@
 // Android app colours (res/values/colors.xml), shared by the map and the lists without loading the map library.
 export const NAVY = "#292f40"; // explorer_forest: buses
 export const METRO = "#6040a8"; // journey_metro: the Charleroi metro
+
+const DARK = typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
+/** One colour per leg of a journey (map and step list), readable on the light and the dark map. */
+export const LEG_COLORS = DARK ? ["#8fa6ff", "#ffa94d", "#69db7c", "#da77f2", "#4dd4e0"] : ["#3154c9", "#d9480f", "#2b8a3e", "#9c36b5", "#0b7285"];
+export const legColor = (i: number) => LEG_COLORS[i % LEG_COLORS.length];

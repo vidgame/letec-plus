@@ -116,5 +116,37 @@ test("planner finds a journey with one change and a short walk", async () => {
   assert.deepEqual(first.legs.map(l => l.trip.id), ["t1", "t3"]);
   assert.equal(first.depart, 480);
   assert.equal(first.arrive, 507);
-  assert.equal(first.transferWalk, 2);
+  assert.equal(first.transferWalk, 1);
+  assert.deepEqual(first.transfers.map(t => [t.walk, t.wait]), [[1, 1]]);
+});
+
+test("planner chains several changes", async () => {
+  // A line of four routes, each meeting the next at a shared stop: three changes from P0 to P4.
+  const many: Record<string, unknown> = {
+    "version.json": { v: "chain", published: "2026-12-07" },
+    "chain/meta.json": { published: "2026-12-07", day0: "2026-12-07", tripPrefix: "", stopPrefix: "", services: ["1"],
+      routes: [0, 1, 2, 3].map(i => [String(i + 1), "", "FFCD00", "000000", 3, `c${i}`]) },
+    // Stops 0..4 every 5 km eastwards: nobody walks between them.
+    "chain/stops.json": { id: ["P0", "P1", "P2", "P3", "P4"], names: ["P0", "P1", "P2", "P3", "P4"], n: [0, 1, 2, 3, 4], places: [0, 1, 2, 3, 4],
+      g: [0, 1, 2, 3, 4], y: [5000000, 0, 0, 0, 0], x: [400000, 7000, 7000, 7000, 7000], r: [[0], [0, 1], [1, 2], [2, 3], [3]] },
+    "chain/r/0.json": { p: [{ s: [0, 1], h: "P1", d: 0, t: [["a", 0, 480, 10]] }] },
+    "chain/r/1.json": { p: [{ s: [1, 2], h: "P2", d: 0, t: [["b", 0, 495, 10]] }] },
+    "chain/r/2.json": { p: [{ s: [2, 3], h: "P3", d: 0, t: [["c", 0, 510, 10]] }] },
+    "chain/r/3.json": { p: [{ s: [3, 4], h: "P4", d: 0, t: [["d", 0, 525, 10]] }] },
+  };
+  const previous = globalThis.fetch;
+  globalThis.fetch = (async (url: string) => {
+    const body = many[String(url).replace("chain://", "")];
+    return body ? new Response(JSON.stringify(body)) : new Response("", { status: 404 });
+  }) as typeof fetch;
+  try {
+    setDataBase("chain://");
+    const [j] = await plan({ label: "P0", stops: [{ stop: 0, walk: 0 }] }, { label: "P4", stops: [{ stop: 4, walk: 0 }] }, "2026-12-07", 7 * 60);
+    assert.deepEqual(j.legs.map(l => l.trip.id), ["a", "b", "c", "d"]);
+    assert.equal(j.transfers.length, 3);
+    assert.equal(j.arrive, 535);
+  } finally {
+    globalThis.fetch = previous;
+    setDataBase("mem://");
+  }
 });

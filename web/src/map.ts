@@ -1,16 +1,22 @@
 // MapLibre map: OpenFreeMap tiles (free, no key), served stops, live vehicles and the selected trip or journey.
-import { AttributionControl, GeolocateControl, Map as MapLibreMap, NavigationControl, setWorkerUrl, type IControl, type GeoJSONSource, type LngLatBoundsLike, type MapLayerMouseEvent } from "maplibre-gl";
+import { AttributionControl, GeolocateControl, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl, type IControl, type GeoJSONSource, type LngLatBoundsLike, type MapLayerMouseEvent, type StyleSpecification, type ExpressionSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 // MapLibre looks for its worker next to its own file; once bundled it has to be told where Vite put it.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 
 setWorkerUrl(workerUrl);
 import type { Stops } from "./data.ts";
+import { detailedMap } from "./favourites.ts";
 import { METRO, NAVY } from "./palette.ts";
 
 // Android app colours (res/values/colors.xml): transit_primary and explorer_forest.
 const DARK = typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
 const PRIMARY = DARK ? "#8fa6ff" : "#3154c9";
+/** Light grey base by default, as on the phone, so the blue route and navy vehicles stand out; "detailed" adds
+ * colours and points of interest. */
+const styleUrl = (detailed: boolean) => `https://tiles.openfreemap.org/styles/${detailed ? (DARK ? "fiord" : "liberty") : (DARK ? "dark" : "positron")}`;
+/** Sources and layers of this site, kept when the base map changes. */
+const OWN_SOURCES = ["stops", "route", "vehicles", "me"];
 
 /** A remembered value, or null when storage is blocked, empty or holds something unreadable. */
 function stored<T>(key: string): T | null {
@@ -69,6 +75,8 @@ function vehicleIcons(): [string, ImageData][] {
 export interface MapHandlers {
   stop(stop: number): void;
   vehicle(id: string): void;
+  /** a long press (or right click) on the map: a marker there */
+  pin(lat: number, lon: number): void;
 }
 
 /** The TEC network: Wallonia and the lines that reach Brussels, Lille and Luxembourg. */
@@ -115,14 +123,14 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
   const saved = last && last.z >= 7 && last.c[0] > 2 && last.c[0] < 7 && last.c[1] > 49 && last.c[1] < 51.5 ? last : null;
   const map = new MapLibreMap({
     container,
-    // Light grey base, as on the phone, so the blue route and navy vehicles stand out.
-    style: `https://tiles.openfreemap.org/styles/${DARK ? "dark" : "positron"}`,
+    style: styleUrl(detailedMap()),
     // First visit: the whole network in the part of the window the panel leaves free; later, where the user left it.
     ...(saved ? { center: saved.c, zoom: saved.z } : { bounds: WALLONIA, fitBoundsOptions: { padding: visiblePadding() } }),
     attributionControl: false,
   });
   // As in Google Maps, every map button bottom right, on phones too (where they ride above the sheet): from the
-  // bottom up, the credits, the itinerary button, zoom, then "my position".
+  // bottom up, the credits, the itinerary button (phones only: computers keep it in the search bar), zoom, then
+  // "my position".
   const corner = "bottom-right";
   const attribution = new AttributionControl({ compact: true, customAttribution: "Horaires : LETEC – Open Data (CC BY 4.0)" });
   // No accuracy circle: a computer without GPS is only located to a few kilometres, and MapLibre would draw a
@@ -167,16 +175,24 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     map.addSource("stops", { type: "geojson", data: empty() });
     map.addSource("route", { type: "geojson", data: empty() });
     map.addSource("vehicles", { type: "geojson", data: empty() });
-    // The selected route is drawn in the app blue over a white casing, as on the phone.
+    map.addSource("me", { type: "geojson", data: empty() });
+    // The selected route is drawn in the app blue over a white casing, as on the phone; a journey has one colour per
+    // leg ("color") and dotted walks ("walk").
+    const isLine: ExpressionSpecification = ["==", ["geometry-type"], "LineString"];
     map.addLayer({
-      id: "route-casing", type: "line", source: "route", filter: ["==", ["geometry-type"], "LineString"],
+      id: "route-casing", type: "line", source: "route", filter: ["all", isLine, ["!", ["to-boolean", ["get", "walk"]]]],
       layout: { "line-cap": "round", "line-join": "round" },
       paint: { "line-color": DARK ? "#121620" : "#ffffff", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 6, 16, 10] },
     });
     map.addLayer({
-      id: "route-line", type: "line", source: "route", filter: ["==", ["geometry-type"], "LineString"],
+      id: "route-walk", type: "line", source: "route", filter: ["all", isLine, ["to-boolean", ["get", "walk"]]],
       layout: { "line-cap": "round", "line-join": "round" },
-      paint: { "line-color": PRIMARY, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3.5, 16, 6] },
+      paint: { "line-color": DARK ? "#c3c9d6" : "#5c6577", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 2.5, 16, 4.5], "line-dasharray": [0.2, 1.8] },
+    });
+    map.addLayer({
+      id: "route-line", type: "line", source: "route", filter: ["all", isLine, ["!", ["to-boolean", ["get", "walk"]]]],
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": ["coalesce", ["get", "color"], PRIMARY], "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3.5, 16, 6] },
     });
     map.addLayer({
       id: "stops", type: "circle", source: "stops", minzoom: 13, filter: ["!", ["get", "metro"]],
@@ -202,15 +218,21 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     map.addLayer({
       id: "route-stops", type: "circle", source: "route", filter: ["==", ["geometry-type"], "Point"],
       paint: {
-        "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, ["case", ["get", "main"], 7, 2.5], 16, ["case", ["get", "main"], 7, 4.5]],
-        "circle-color": "#ffffff", "circle-stroke-color": PRIMARY, "circle-stroke-width": ["case", ["get", "main"], 4, 2],
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, ["case", ["to-boolean", ["get", "main"]], 7, 2.5], 16, ["case", ["to-boolean", ["get", "main"]], 7, 4.5]],
+        "circle-color": ["case", ["==", ["get", "end"], "to"], ["coalesce", ["get", "color"], PRIMARY], "#ffffff"],
+        "circle-stroke-color": ["coalesce", ["get", "color"], PRIMARY], "circle-stroke-width": ["case", ["to-boolean", ["get", "main"]], 4, 2],
       },
+    });
+    // The position during a journey follow-up: a blue dot ringed in white.
+    map.addLayer({
+      id: "me", type: "circle", source: "me",
+      paint: { "circle-radius": 8, "circle-color": "#1a73e8", "circle-stroke-color": "#ffffff", "circle-stroke-width": 3 },
     });
     // Vehicles, as in the Android app: a disc with a bus, tram or metro pictogram (navy, the metro purple); a white
     // disc ringed in colour when the position is estimated from the timetable; the line number next to the pictogram
     // once there is room. Always pictograms, never bare dots that read as stops. The selected vehicle is drawn blue,
     // large and on top.
-    for (const [name, image] of vehicleIcons()) map.addImage(name, image, { pixelRatio: 2 });
+    addIcons();
     map.addLayer({
       id: "vehicles-icon", type: "symbol", source: "vehicles", minzoom: VEHICLES_MIN_ZOOM, filter: ["!", ["get", "selected"]],
       layout: {
@@ -248,6 +270,41 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     resolve();
   }));
 
+  function addIcons() {
+    for (const [name, image] of vehicleIcons()) if (!map.hasImage(name)) map.addImage(name, image, { pixelRatio: 2 });
+  }
+
+  // A long press on the map (or a right click) drops a marker there, as in Google Maps. A finger that moves is
+  // panning, not pressing.
+  let pressTimer: number | undefined, pressAt: [number, number] | undefined, lastPin = 0;
+  const pinAt = (x: number, y: number) => {
+    if (Date.now() - lastPin < 800) return;
+    lastPin = Date.now();
+    const p = map.unproject([x, y]);
+    handlers.pin(p.lat, p.lng);
+  };
+  container.addEventListener("touchstart", e => {
+    clearTimeout(pressTimer);
+    if (e.touches.length !== 1) { pressAt = undefined; return; }
+    const box = container.getBoundingClientRect(), t = e.touches[0];
+    pressAt = [t.clientX - box.left, t.clientY - box.top];
+    pressTimer = window.setTimeout(() => { if (pressAt) { try { navigator.vibrate?.(30); } catch { /* none */ } pinAt(...pressAt); } }, 550);
+  }, { passive: true });
+  container.addEventListener("touchmove", e => {
+    if (!pressAt) return;
+    const box = container.getBoundingClientRect(), t = e.touches[0];
+    if (e.touches.length !== 1 || Math.hypot(t.clientX - box.left - pressAt[0], t.clientY - box.top - pressAt[1]) > 10) { clearTimeout(pressTimer); pressAt = undefined; }
+  }, { passive: true });
+  for (const type of ["touchend", "touchcancel"]) container.addEventListener(type, () => { clearTimeout(pressTimer); pressAt = undefined; });
+  map.on("contextmenu", e => { e.preventDefault(); pinAt(e.point.x, e.point.y); });
+
+  // The marker itself: a red pin, as for a destination.
+  const pinElement = document.createElement("div");
+  pinElement.className = "map-pin";
+  pinElement.innerHTML = `<svg viewBox="0 0 24 24" width="38" height="38" aria-hidden="true"><path fill="#d93025" stroke="#ffffff" stroke-width="1.5" d="M12 22s-7.5-6.6-7.5-12.6a7.5 7.5 0 0 1 15 0C19.5 15.4 12 22 12 22z"/><circle cx="12" cy="9.5" r="2.8" fill="#ffffff"/></svg>`;
+  const marker = new Marker({ element: pinElement, anchor: "bottom" });
+  let markerShown = false;
+
   const set = async (source: string, features: Feature[]) => {
     await ready;
     (map.getSource(source) as GeoJSONSource).setData({ type: "FeatureCollection", features });
@@ -266,6 +323,29 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
       await set("stops", features);
     },
     route: (features: Feature[]) => set("route", features),
+    toast,
+    /** The marker of a long press or of a place found by address; null removes it. */
+    pin(at: [number, number] | null) {
+      if (!at) { if (markerShown) marker.remove(); markerShown = false; return; }
+      marker.setLngLat([at[1], at[0]]);
+      if (!markerShown) marker.addTo(map);
+      markerShown = true;
+    },
+    /** The position during a journey follow-up; null removes it. */
+    me: (at: [number, number] | null) => set("me", at ? [{ type: "Feature", geometry: { type: "Point", coordinates: [at[1], at[0]] }, properties: {} }] : []),
+    /** Switches between the light base map and the detailed one, keeping stops, routes and vehicles. */
+    detailed(on: boolean) {
+      map.setStyle(styleUrl(on), {
+        transformStyle: (previous: StyleSpecification | undefined, next: StyleSpecification) => {
+          if (!previous) return next;
+          const sources = { ...next.sources };
+          for (const id of OWN_SOURCES) if (previous.sources[id]) sources[id] = previous.sources[id];
+          const own = previous.layers.filter(l => "source" in l && OWN_SOURCES.includes(String(l.source)));
+          return { ...next, sources, layers: [...next.layers, ...own] };
+        },
+      });
+      map.once("style.load", () => { addIcons(); applyVehicles(); });
+    },
     /** Vehicles to draw; lineOnly when they are those of one selected line, shown then at every zoom. */
     async vehicles(features: Feature[], lineOnly = false) {
       await set("vehicles", features);

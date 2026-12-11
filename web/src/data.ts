@@ -25,8 +25,12 @@ export interface Meta {
 }
 
 let DATA = typeof document === "undefined" ? "data/" : new URL("data/", document.baseURI).href;
-/** For tests and other hosts: where version.json lives (ends with "/"). */
-export const setDataBase = (base: string) => { DATA = base; };
+/** For tests and other hosts: where version.json lives (ends with "/"). Files already loaded are forgotten. */
+export const setDataBase = (base: string) => {
+  DATA = base;
+  versionPromise = metaPromise = stopsPromise = undefined;
+  routeFiles.clear();
+};
 let versionPromise: Promise<{ v: string; published: string }> | undefined;
 let metaPromise: Promise<Meta> | undefined;
 let stopsPromise: Promise<Stops> | undefined;
