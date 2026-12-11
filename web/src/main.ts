@@ -8,14 +8,15 @@ import {
   saveFollowSettings, setDetailedMap, detailedMap, toggleFavouriteJourney, toggleFavouriteLine,
 } from "./favourites.ts";
 import { Follower, readFollow, type Step } from "./follow.ts";
-import type { Alert, TripUpdate } from "./gtfsrt.ts";
+import type { Alert, TripUpdate, Vehicle } from "./gtfsrt.ts";
 import type { AppMap, Feature, VehicleKind } from "./map.ts";
 import { legColor, METRO, NAVY } from "./palette.ts";
 import { debounced, searchAddresses, type FoundPlace } from "./places.ts";
 import {
-  centreOf, journeyKey, journeyWalk, MAX_TRANSFERS, placeFromPlace, placeFromPoint, placeFromRef, plan, SORTS, sortJourneys,
+  centreOf, journeyKey, journeyWalk, MAX_TRANSFERS, placeFromPlace, placeFromPoint, placeFromRef, plan, planArriving, SORTS, sortJourneys,
   type Journey, type Leg, type Place, type Sort,
 } from "./planner.ts";
+import { gpsLive } from "./gps.ts";
 import { alerts, liveTimes, status, tripUpdates, updateKey, vehicles, type Live } from "./realtime.ts";
 import { addDays, brusselsNow, clock, epochOf } from "./time.ts";
 
@@ -88,7 +89,7 @@ function timeCell(date: string, scheduled: number, live: Live | undefined, showC
   const actual = live ? live.minutes : scheduled;
   const until = minutesUntil(date, actual);
   const delay = live ? Math.round(live.delay / 60) : 0;
-  const liveTag = live ? `<small class="${delayClass(delay)}">${delay > 0 ? `+${delay} min` : delay < 0 ? `${delay} min` : "à l’heure"}</small>` : "";
+  const liveTag = live ? `<small class="${delayClass(delay)}"${live.gps ? GPS_TITLE : ""}>${live.gps ? "≈ " : ""}${delay > 0 ? `+${delay} min` : delay < 0 ? `${delay} min` : "à l’heure"}</small>` : "";
   const countdown = showCountdown && until >= 0 && until < 60 ? `<b class="${live ? "live" : ""}">${until <= 0 ? "maint." : `${until} min`}</b>` : "";
   const shown = live && Math.abs(delay) >= 1 ? `<s class="old">${clock(scheduled)}</s> ${clock(actual)}` : clock(actual);
   return `<span class="time">${countdown || shown}${countdown ? `<small>${shown}</small>` : ""}${liveTag}</span>`;
@@ -99,8 +100,12 @@ function atCell(scheduled: number, live?: Live) {
   if (live?.cancelled || live?.skipped) return `<span class="at"><s>${clock(scheduled)}</s><small class="late">${live.cancelled ? "Supprimé" : "Non desservi"}</small></span>`;
   if (!live) return `<span class="at">${clock(scheduled)}</span>`;
   const delay = Math.round(live.delay / 60);
-  return `<span class="at ${delayClass(delay)}">${clock(live.minutes)}<small>${delay > 0 ? `+${delay} min` : delay < 0 ? `${delay} min` : "à l’heure"}</small></span>`;
+  return `<span class="at ${delayClass(delay)}"${live.gps ? GPS_TITLE : ""}>${clock(live.minutes)}<small>${live.gps ? "≈ " : ""}${delay > 0 ? `+${delay} min` : delay < 0 ? `${delay} min` : "à l’heure"}</small></span>`;
 }
+const GPS_TITLE = ` title="Estim. GPS : d’après la position du bus, le TEC ne publie pas de prévision pour cette course"`;
+
+/** Live vehicles by full trip id, for the GPS estimates. */
+const busesByTrip = (list: Vehicle[]) => new Map(list.map(v => [v.trip.tripId, v]));
 
 // ---------- favourites (kept by stop id: indexes change with every timetable) ----------
 const favourites = favouriteStops;
@@ -115,6 +120,8 @@ let appMap: AppMap;
 let selectedTrip: string | undefined;
 /** GTFS route_id of the line being looked at (line, timetable or trip page): only its vehicles are drawn. */
 let selectedRoute: string | undefined;
+/** Trips of the journey on the map (itinerary, follow-up): only their vehicles are drawn, at every zoom. */
+let selectedTrips: Set<string> | undefined;
 let pollTimer: number | undefined;
 const poll = (fn: () => void, every = 30_000) => {
   clearInterval(pollTimer);
@@ -128,14 +135,15 @@ async function refreshVehicles() {
   const [m, list] = await Promise.all([meta(), vehicles()]);
   const byId = new Map(m.routes.map(r => [r.id, r]));
   const feature = (id: string, tripId: string, r: Route | undefined, lon: number, lat: number, estimated: boolean): Feature => {
-    const kind = kindOf(r), selected = !!selectedTrip && tripId === selectedTrip;
+    const kind = kindOf(r), selected = selectedTrips ? selectedTrips.has(tripId) : !!selectedTrip && tripId === selectedTrip;
     return {
       type: "Feature", geometry: { type: "Point", coordinates: [lon, lat] },
       properties: { id, line: r?.short ?? "", kind, estimated, color: kind === "metro" ? METRO : NAVY,
         icon: kind + (selected ? "-sel" : estimated ? "-est" : ""), selected, faded: !!selectedTrip && !selected },
     };
   };
-  const shown = selectedRoute ? list.filter(v => v.trip.routeId === selectedRoute) : list;
+  const trips = selectedTrips;
+  const shown = trips ? list.filter(v => trips.has(v.trip.tripId)) : selectedRoute ? list.filter(v => v.trip.routeId === selectedRoute) : list;
   const features = shown.map(v => feature(v.id, v.trip.tripId, byId.get(v.trip.routeId), v.lon, v.lat, false));
   // The metro sends no GPS: its trains are placed from the timetable, unless one of them does report a position.
   const live = new Set(list.map(v => v.trip.tripId));
@@ -143,16 +151,16 @@ async function refreshVehicles() {
   const metros = m.routes.filter(r => r.type === 1 && (!selectedRoute || r.id === selectedRoute)).map(r => r.index);
   for (const e of await scheduledPositions(metros, now.date, now.seconds)) {
     const tripId = fullTripId(m, e.trip);
-    if (live.has(tripId)) continue;
+    if (live.has(tripId) || (trips && !trips.has(tripId))) continue;
     // Its id is the trip page: a tap opens it, as for a live vehicle.
     features.push(feature(`#t/${e.route}/${e.pattern.index}/${encodeURIComponent(e.trip.id)}/${e.date}/${e.position}`, tripId, m.routes[e.route], e.lon, e.lat, true));
   }
-  appMap.vehicles(features, !!selectedRoute);
+  appMap.vehicles(features, !!selectedRoute || !!trips);
   // The count rides on the "Véhicules" chip; a relay problem shows there as a warning sign, explained on hover.
   const problem = status("vehicle-position");
   $("#live").textContent = list.length ? String(shown.length) : problem ? "!" : "";
   $("#vehicles-chip").classList.toggle("warn", !!problem && !list.length);
-  $("#vehicles-chip").title = problem ?? `${shown.length} véhicules en direct${selectedRoute ? " sur cette ligne" : ""}`;
+  $("#vehicles-chip").title = problem ?? `${shown.length} véhicules en direct${trips ? " sur ce trajet" : selectedRoute ? " sur cette ligne" : ""}`;
 }
 
 // ---------- views ----------
@@ -390,16 +398,21 @@ async function tripView(routeIndex: number, patternIndex: number, tripId: string
   ]);
   appMap.fit(coords);
   const list = $("#stops");
-  const draw = (updates: Awaited<ReturnType<typeof tripUpdates>>) => {
+  const draw = (updates: Awaited<ReturnType<typeof tripUpdates>>, buses?: Map<string, Vehicle>) => {
     if (!list.isConnected) return;
-    const live = liveTimes(updates?.get(updateKey(selectedTrip!, date)), ids, trip.times, date);
+    const update = updates?.get(updateKey(selectedTrip!, date));
+    const live = update ? liveTimes(update, ids, trip.times, date) : gpsLive(s, pattern.stops, trip.times, date, buses?.get(selectedTrip!));
     list.innerHTML = [...pattern.stops].map((stop, i) => {
       const past = minutesUntil(date, live[i]?.minutes ?? trip.times[i]) < 0;
       return `<li class="${past ? "past" : ""} ${i === position ? "here" : ""}">
         ${atCell(trip.times[i], live[i])}<a href="#p/${s.place[stop]}" class="name">${esc(s.name[stop])}</a>${icon("chevron")}</li>`;
     }).join("");
   };
-  const render = async () => { draw(await tripUpdates()); refreshVehicles().catch(() => {}); };
+  const render = async () => {
+    const [updates, buses] = await Promise.all([tripUpdates(), vehicles().catch(() => [] as Vehicle[])]);
+    draw(updates, busesByTrip(buses));
+    refreshVehicles().catch(() => {});
+  };
   // Timetable first, so the stops show at once; live delays follow when the feed arrives.
   draw(undefined);
   // Bring the boarding stop into view, as the phone does, instead of always starting at the first stop.
@@ -425,7 +438,11 @@ async function vehicleView(id: string) {
 }
 
 // Journey planner state survives navigation to trip details and back. "when" is empty for "leave now".
-const journeyState: { from?: Place; to?: Place; results?: Journey[]; when?: string; note?: string; date?: string; sort: Sort; open?: string } = { sort: "best" };
+const journeyState: {
+  from?: Place; to?: Place; results?: Journey[]; when?: string; note?: string; date?: string; sort: Sort; open?: string;
+  /** "Arriver à" rather than "Partir à" (with `when`); `by` is the arrival time of the results shown, in minutes. */
+  arrive?: boolean; by?: number;
+} = { sort: "best" };
 const nowValue = () => { const n = brusselsNow(); return `${n.date}T${clock(n.minutes)}`; };
 
 /** The position without asking: only when the browser already allows it (no prompt, no error message). */
@@ -444,10 +461,12 @@ const changes = (j: Journey) => !j.legs.length ? "à pied" : j.transfers.length 
 const delayText = (delay: number) => delay > 0 ? `+${delay} min` : delay < 0 ? `${delay} min` : "à l’heure";
 
 /** Live times of a leg's boarding and alighting stops, in minutes on the journey's date. */
-function legLive(m: Meta, s: Stops, l: Leg, updates: Map<string, TripUpdate> | undefined): { dep?: Live; arr?: Live } {
-  const update = updates?.get(updateKey(fullTripId(m, l.trip), l.date));
-  if (!update) return {};
-  const live = liveTimes(update, [...l.pattern.stops].map(i => fullStopId(m, s, i)), l.trip.times, l.date);
+function legLive(m: Meta, s: Stops, l: Leg, updates: Map<string, TripUpdate> | undefined, buses?: Map<string, Vehicle>): { dep?: Live; arr?: Live } {
+  const id = fullTripId(m, l.trip);
+  const update = updates?.get(updateKey(id, l.date));
+  const bus = buses?.get(id);
+  const live = update ? liveTimes(update, [...l.pattern.stops].map(i => fullStopId(m, s, i)), l.trip.times, l.date)
+    : bus && (!bus.trip.startDate || bus.trip.startDate === l.date.replace(/-/g, "")) ? gpsLive(s, l.pattern.stops, l.trip.times, l.date, bus) : [];
   const shift = (x?: Live) => x && { ...x, minutes: x.minutes - l.shift };
   return { dep: shift(live[l.from]), arr: shift(live[l.to]) };
 }
@@ -487,6 +506,11 @@ function drawJourney(s: Stops, j: Journey, from?: Place, to?: Place) {
   if (end) { coords.push(end); features.push({ type: "Feature", geometry: { type: "Point", coordinates: end }, properties: { main: true, end: "to", color: "#d93025" } }); }
   appMap.route(features);
   appMap.fit(coords);
+  // Its buses, live, as in the Android app.
+  meta().then(m => {
+    selectedTrips = new Set(j.legs.map(l => fullTripId(m, l.trip)));
+    refreshVehicles().catch(() => {});
+  });
 }
 
 /** Itinerary, as in Google Maps: start and destination stacked with a swap button, suggestions under the field
@@ -513,11 +537,16 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
         <button id="swap" class="icon-btn" title="Inverser le départ et la destination" aria-label="Inverser le départ et la destination">${icon("swap")}</button>
       </div>
       <div class="rf-when">
-        <select id="when-mode" aria-label="Heure de départ">
+        <select id="when-mode" aria-label="Heure du trajet">
           <option value="now">Partir maintenant</option>
-          <option value="at"${journeyState.when ? " selected" : ""}>Partir à…</option>
+          <option value="at"${journeyState.when && !journeyState.arrive ? " selected" : ""}>Partir à…</option>
+          <option value="arrive"${journeyState.when && journeyState.arrive ? " selected" : ""}>Arriver à…</option>
         </select>
-        <input id="when" type="datetime-local" aria-label="Date et heure de départ" value="${esc(journeyState.when || nowValue())}"${journeyState.when ? "" : " hidden"}>
+        <span class="rf-day">
+          <button id="day-prev" class="square" type="button" aria-label="Jour précédent" title="Jour précédent">${icon("back")}</button>
+          <input id="when" type="datetime-local" aria-label="Date et heure" value="${esc(journeyState.when || nowValue())}"${journeyState.when ? "" : " hidden"}>
+          <button id="day-next" class="square" type="button" aria-label="Jour suivant" title="Jour suivant">${icon("next")}</button>
+        </span>
       </div>
       <div id="suggest" class="card" role="listbox" aria-label="Suggestions" hidden></div>
     </div>
@@ -629,13 +658,33 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
     drawFav();
     search();
   });
+  const drawDay = () => {
+    // Only once a time is chosen; "Jour précédent" makes no sense before today.
+    const today = brusselsNow().date;
+    $<HTMLButtonElement>("#day-prev").hidden = !journeyState.when || journeyState.when.split("T")[0] <= today;
+    $<HTMLButtonElement>("#day-next").hidden = !journeyState.when;
+  };
   mode.addEventListener("change", () => {
     when.hidden = mode.value === "now";
+    journeyState.arrive = mode.value === "arrive";
     journeyState.when = mode.value === "now" ? "" : when.value || nowValue();
-    if (mode.value === "at") when.focus();
+    if (mode.value !== "now") when.focus();
+    drawDay();
     search();
   });
-  when.addEventListener("change", () => { if (when.value) { journeyState.when = when.value; search(); } });
+  when.addEventListener("change", () => { if (when.value) { journeyState.when = when.value; drawDay(); search(); } });
+  // A day earlier or later at the same time, as the phone's "Jour précédent" / "Jour suivant".
+  const shiftDay = (days: number) => {
+    const [date, time] = (journeyState.when || nowValue()).split("T");
+    journeyState.when = when.value = `${addDays(date, days)}T${time}`;
+    if (mode.value === "now") { mode.value = "at"; journeyState.arrive = false; }
+    when.hidden = false;
+    drawDay();
+    search();
+  };
+  $("#day-prev").addEventListener("click", () => shiftDay(-1));
+  $("#day-next").addEventListener("click", () => shiftDay(1));
+  drawDay();
 
   let generation = 0;
   async function search() {
@@ -652,10 +701,11 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
     const [date, time] = start.split("T");
     const [h, mi] = time.split(":").map(Number);
     let results: Journey[] = [];
+    const arrive = !!journeyState.when && !!journeyState.arrive;
     try {
-      results = await plan(journeyState.from, journeyState.to, date, h * 60 + mi, {
-        onProgress: text => { if (mine === generation && box.isConnected) box.innerHTML = `<p class="empty">${esc(text)}</p>`; },
-      });
+      const options = { onProgress: (text: string) => { if (mine === generation && box.isConnected) box.innerHTML = `<p class="empty">${esc(text)}</p>`; } };
+      results = arrive ? await planArriving(journeyState.from, journeyState.to, date, h * 60 + mi, options)
+        : await plan(journeyState.from, journeyState.to, date, h * 60 + mi, options);
     } catch (error) {
       console.error(error);
       if (mine === generation && box.isConnected) box.innerHTML = `<p class="empty">Le calcul a échoué${navigator.onLine ? "" : " : certaines lignes ne sont pas disponibles hors ligne"}. Réessayez.</p>`;
@@ -667,17 +717,23 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
     journeyState.date = date;
     journeyState.open = undefined;
     // Late in the evening, the first journeys found may be tomorrow's.
-    journeyState.note = buses.length && buses.every(j => j.depart >= 1440) ? "Plus de bus ce jour-là : voici les premiers départs du lendemain." : undefined;
+    journeyState.by = arrive ? h * 60 + mi : undefined;
+    journeyState.note = arrive ? `Pour arriver au plus tard à ${clock(h * 60 + mi)} : les départs les plus tardifs d’abord.`
+      : buses.length && buses.every(j => j.depart >= 1440) ? "Plus de bus ce jour-là : voici les premiers départs du lendemain." : undefined;
     renderJourneys(m, s);
     refreshLive();
   }
 
   // Live delays: at once, then every 30 seconds while the results are shown.
   let updates: Map<string, TripUpdate> | undefined;
+  let buses: Map<string, Vehicle> | undefined;
   const refreshLive = async () => {
     if (!journeyState.results?.length) return;
-    updates = await tripUpdates();
-    if ($("#journeys").isConnected) renderJourneys(m, s, updates);
+    const [u, list] = await Promise.all([tripUpdates(), vehicles().catch(() => [] as Vehicle[])]);
+    updates = u;
+    buses = busesByTrip(list);
+    if ($("#journeys").isConnected) renderJourneys(m, s, updates, buses);
+    refreshVehicles().catch(() => {});
   };
   poll(refreshLive);
 
@@ -700,7 +756,7 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
   }
 }
 
-function renderJourneys(m: Meta, s: Stops, updates?: Map<string, TripUpdate>) {
+function renderJourneys(m: Meta, s: Stops, updates?: Map<string, TripUpdate>, buses?: Map<string, Vehicle>) {
   const box = $("#journeys");
   const all = journeyState.results ?? [];
   const note = $("#journeys-note");
@@ -708,17 +764,19 @@ function renderJourneys(m: Meta, s: Stops, updates?: Map<string, TripUpdate>) {
   note.textContent = journeyState.note ?? "";
   const sorts = $("#sorts");
   sorts.hidden = all.length < 2;
-  sorts.innerHTML = SORTS.map(([key, label]) => `<button class="chip${journeyState.sort === key ? " on" : ""}" data-sort="${key}" aria-pressed="${journeyState.sort === key}">${esc(label)}</button>`).join("");
-  const list = sortJourneys(all, journeyState.sort).slice(0, 8);
-  const sortLabel = SORTS.find(([key]) => key === journeyState.sort)?.[1] ?? "";
+  const arriveBy = journeyState.by !== undefined;
+  const labels = SORTS.map(([key, label]): [Sort, string] => [key, arriveBy && key === "arrival" ? "Départ le plus tard" : label]);
+  sorts.innerHTML = labels.map(([key, label]) => `<button class="chip${journeyState.sort === key ? " on" : ""}" data-sort="${key}" aria-pressed="${journeyState.sort === key}">${esc(label)}</button>`).join("");
+  const list = sortJourneys(all, journeyState.sort, arriveBy).slice(0, 8);
+  const sortLabel = labels.find(([key]) => key === journeyState.sort)?.[1] ?? "";
   if (!list.length) {
-    box.innerHTML = `<p class="empty">Aucun itinéraire TEC trouvé ${journeyState.when ? "après cette heure" : "pour ce départ"}, avec ${MAX_TRANSFERS} correspondances au maximum. Essayez une autre heure ou un arrêt proche.</p>`;
+    box.innerHTML = `<p class="empty">Aucun itinéraire TEC trouvé ${arriveBy ? "pour arriver à cette heure (8 h de trajet au plus)" : journeyState.when ? "après cette heure" : "pour ce départ"}, avec ${MAX_TRANSFERS} correspondances au maximum. Essayez une autre heure ou un arrêt proche.</p>`;
     return;
   }
   const to = journeyState.to, from = journeyState.from;
   box.innerHTML = list.map((j, n) => {
     const key = journeyKey(j);
-    const lives = j.legs.map(l => legLive(m, s, l, updates));
+    const lives = j.legs.map(l => legLive(m, s, l, updates, buses));
     const firstDep = lives[0]?.dep, lastArr = lives[lives.length - 1]?.arr;
     const departLive = firstDep && !firstDep.cancelled && !firstDep.skipped ? firstDep.minutes - j.walkStart : undefined;
     const arriveLive = lastArr && !lastArr.cancelled && !lastArr.skipped ? lastArr.minutes + j.walkEnd : undefined;
@@ -754,7 +812,7 @@ function renderJourneys(m: Meta, s: Stops, updates?: Map<string, TripUpdate>) {
       }
       const ride = l.arrive - l.depart, count = l.to - l.from;
       steps.push(`<li class="board" style="--leg:${color}">${atCell(l.depart, live.dep)}<span class="name">Monter à ${stopName(boardStop)}</span></li>`);
-      steps.push(`<li class="leg" style="--leg:${color}"><span class="at"></span><a class="name" href="#t/${l.route.index}/${l.pattern.index}/${encodeURIComponent(l.trip.id)}/${l.date}/${l.from}">${badge(l.route, "mini")}<span>Direction ${esc(l.pattern.headsign || s.name[l.pattern.stops[l.pattern.stops.length - 1]])}<small>${count} arrêt${count > 1 ? "s" : ""} · ${duration(ride)}${live.dep || live.arr ? " · direct" : " · prévu"}</small></span></a>${icon("chevron")}</li>`);
+      steps.push(`<li class="leg" style="--leg:${color}"><span class="at"></span><a class="name" href="#t/${l.route.index}/${l.pattern.index}/${encodeURIComponent(l.trip.id)}/${l.date}/${l.from}">${badge(l.route, "mini")}<span>Direction ${esc(l.pattern.headsign || s.name[l.pattern.stops[l.pattern.stops.length - 1]])}<small>${count} arrêt${count > 1 ? "s" : ""} · ${duration(ride)}${(live.dep ?? live.arr)?.gps ? " · estim. GPS" : live.dep || live.arr ? " · direct" : " · prévu"}</small></span></a>${icon("chevron")}</li>`);
       steps.push(`<li class="alight" style="--leg:${color}">${atCell(l.arrive, live.arr)}<span class="name">Descendre à ${stopName(alightStop)}</span></li>`);
     });
     if (j.legs.length && j.walkEnd > 0) steps.push(`<li class="walk"><span class="at">${clock(arriveLive ?? j.arrive)}</span><span class="name">À pied jusqu’à ${esc(to?.label ?? "la destination")}<small>env. ${j.walkEnd} min</small></span></li>`);
@@ -792,7 +850,7 @@ function renderJourneys(m: Meta, s: Stops, updates?: Map<string, TripUpdate>) {
   }));
   sorts.querySelectorAll<HTMLButtonElement>("[data-sort]").forEach(b => b.addEventListener("click", () => {
     journeyState.sort = b.dataset.sort as Sort;
-    renderJourneys(m, s, updates);
+    renderJourneys(m, s, updates, buses);
   }));
   // The open journey (or the first one) on the map.
   const shown = (journeyState.open && byKey.get(journeyState.open)) || list[0];
@@ -1230,6 +1288,7 @@ async function favouritesView() {
 // ---------- journey follow-up ("Lancer le suivi") ----------
 let follower: Follower | undefined;
 let followUpdates: Map<string, TripUpdate> | undefined;
+let followBuses: Map<string, Vehicle> | undefined;
 
 async function startFollow(j: Journey) {
   const settings = followSettings();
@@ -1294,11 +1353,13 @@ async function followView() {
   drawJourney(s, f.journey, undefined, await placeFromPoint(f.state.to.label, f.state.to.lat, f.state.to.lon));
   drawFollow(f);
   const tick = async () => {
-    followUpdates = await tripUpdates();
+    const [u, list] = await Promise.all([tripUpdates(), vehicles().catch(() => [] as Vehicle[])]);
+    followUpdates = u;
+    followBuses = busesByTrip(list);
     if (follower !== f) return;
     const step = f.step;
     const m = await meta();
-    const live = step.kind === "ride" ? legLive(m, s, f.journey.legs[step.leg], followUpdates).arr : undefined;
+    const live = step.kind === "ride" ? legLive(m, s, f.journey.legs[step.leg], followUpdates, followBuses).arr : undefined;
     f.progress(live && !live.cancelled ? live.minutes : undefined);
     if (location.hash === "#s") drawFollow(f);
   };
@@ -1324,14 +1385,14 @@ function stepText(f: Follower, step: Step, m: Meta, s: Stops): { icon: keyof typ
     return { icon: "walk", title: `Marchez jusqu’à ${step.name}`, lines, action: "Étape suivante" };
   }
   if (step.kind === "board") {
-    const l = j.legs[step.leg], live = legLive(m, s, l, followUpdates).dep;
+    const l = j.legs[step.leg], live = legLive(m, s, l, followUpdates, followBuses).dep;
     const leave = live && !live.cancelled ? live.minutes : l.depart;
     const lines = [`${lineName(l.route)} · direction ${l.pattern.headsign || s.name[l.pattern.stops[l.pattern.stops.length - 1]]}`,
-      `Départ à ${at(leave)}${live ? ` (${live.cancelled ? "course supprimée" : delayText(Math.round(live.delay / 60))})` : " · horaire prévu"}${until(f.at(step.leg, "from", leave))}`];
+      `Départ à ${at(leave)}${live ? ` (${live.cancelled ? "course supprimée" : `${live.gps ? "estim. GPS, " : ""}${delayText(Math.round(live.delay / 60))}`})` : " · horaire prévu"}${until(f.at(step.leg, "from", leave))}`];
     return { icon: "bus", title: `Montez à ${s.name[l.pattern.stops[l.from]]}`, lines, action: "Je suis à bord", color: legColor(step.leg) };
   }
   if (step.kind === "ride") {
-    const l = j.legs[step.leg], live = legLive(m, s, l, followUpdates).arr;
+    const l = j.legs[step.leg], live = legLive(m, s, l, followUpdates, followBuses).arr;
     const arrive = live && !live.cancelled ? live.minutes : l.arrive;
     const name = s.name[l.pattern.stops[l.to]];
     // Stops left, from the timetable (shifted by the live delay when known).
@@ -1341,7 +1402,7 @@ function stepText(f: Follower, step: Step, m: Meta, s: Stops): { icon: keyof typ
     for (let i = l.from + 1; i <= l.to; i++) if (l.trip.times[i] - l.shift + delay >= nowMinutes) left++;
     const title = f.approach === "here" ? `Descendez ici · ${name}` : f.approach === "prepare" ? `Préparez-vous à descendre à ${name}` : `Descendez à ${name}`;
     return { icon: "flag", title, color: legColor(step.leg), action: "Je suis descendu",
-      lines: [`${name} · arrivée prévue à ${at(arrive)}${live ? ` (${delayText(Math.round(live.delay / 60))})` : ""}`, left ? `${left} arrêt${left > 1 ? "s" : ""} restant${left > 1 ? "s" : ""}` : "Prochain arrêt"] };
+      lines: [`${name} · arrivée prévue à ${at(arrive)}${live ? ` (${live.gps ? "estim. GPS, " : ""}${delayText(Math.round(live.delay / 60))})` : ""}`, left ? `${left} arrêt${left > 1 ? "s" : ""} restant${left > 1 ? "s" : ""}` : "Prochain arrêt"] };
   }
   return { icon: "check", title: "Arrivée à destination", lines: [`${f.state.to.label} · itinéraire terminé`], action: "Terminer" };
 }
@@ -1581,6 +1642,7 @@ async function route_() {
   const generation = ++routeGeneration;
   clearInterval(pollTimer);
   selectedRoute = undefined;
+  selectedTrips = undefined;
   const [kind, ...args] = location.hash.slice(1).split("/");
   layout(kind);
   if (kind !== "m") appMap?.pin(null);

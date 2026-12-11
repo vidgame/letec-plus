@@ -71,7 +71,11 @@ export async function tripUpdates(): Promise<Map<string, TripUpdate> | undefined
   return indexed.byTrip;
 }
 
-export interface Live { minutes: number; delay: number; cancelled: boolean; skipped: boolean }
+export interface Live {
+  minutes: number; delay: number; cancelled: boolean; skipped: boolean;
+  /** Estimated from the bus's GPS position against its timetable, when the TEC publishes no forecast ("Estim. GPS"). */
+  gps?: boolean;
+}
 
 /**
  * Predicted time at each stop of a trip, from its update. A stop without its own prediction inherits the last

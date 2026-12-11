@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decodeFeed } from "./gtfsrt.ts";
 import { decodeRoute, departures, scheduledPositions, setDataBase } from "./data.ts";
-import { plan } from "./planner.ts";
+import { gpsLive } from "./gps.ts";
+import { plan, planArriving } from "./planner.ts";
 import { liveTimes } from "./realtime.ts";
 import { addDays, brusselsNow, clock, epochOf } from "./time.ts";
 
@@ -118,6 +119,29 @@ test("planner finds a journey with one change and a short walk", async () => {
   assert.equal(first.arrive, 507);
   assert.equal(first.transferWalk, 1);
   assert.deepEqual(first.transfers.map(t => [t.walk, t.wait]), [[1, 1]]);
+});
+
+test("planner arriving by a time keeps journeys that arrive in time", async () => {
+  const from = { label: "AB", stops: [{ stop: 0, walk: 0 }] }, to = { label: "E", stops: [{ stop: 4, walk: 0 }] };
+  const late = await planArriving(from, to, "2026-12-07", 510);
+  assert.ok(late.length >= 1);
+  assert.ok(late.every(j => j.arrive <= 510));
+  assert.equal(late[0].arrive, 507);
+  assert.equal((await planArriving(from, to, "2026-12-07", 500)).filter(j => j.legs.length).length, 0);
+});
+
+test("GPS estimate: the bus's place on its route against the timetable gives its delay", () => {
+  // Three stops 1.1 km apart on a meridian, due at 10:00, 10:10 and 10:20.
+  const s = { lat: [50, 50.01, 50.02], lon: [4, 4, 4] };
+  const date = "2026-12-07", times = [600, 610, 620];
+  const bus = (lat: number) => ({ id: "v", label: "", trip: { tripId: "t", startDate: "20261207", routeId: "r", canceled: false }, lat, lon: 4 });
+  // Halfway between the first two stops at 10:08: due there at 10:05, so 3 minutes late.
+  const live = gpsLive(s, [0, 1, 2], times, date, bus(50.005), epochOf(date, 608));
+  assert.equal(live[0], undefined);
+  assert.deepEqual([live[1]?.minutes, live[2]?.minutes, live[2]?.delay, live[2]?.gps], [613, 623, 180, true]);
+  // Far from the route, or waiting at the start long before its time: no estimate.
+  assert.equal(gpsLive(s, [0, 1, 2], times, date, { ...bus(50.005), lon: 4.1 }, epochOf(date, 608))[2], undefined);
+  assert.equal(gpsLive(s, [0, 1, 2], times, date, bus(50), epochOf(date, 580))[2], undefined);
 });
 
 test("planner chains several changes", async () => {

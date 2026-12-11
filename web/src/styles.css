@@ -415,3 +415,9 @@ label.day input { position: absolute; inset: 0; opacity: 0; cursor: pointer; min
 
 /* The marker dropped on the map. */
 .map-pin { cursor: default; filter: drop-shadow(0 2px 2px rgb(0 0 0 / .35)); }
+
+/* Journey time: mode, then the day's arrows around the date and time. */
+.rf-day { display: inline-flex; flex: 1 1 250px; align-items: center; gap: 2px; min-width: 0; }
+.rf-day input { flex: 1; min-width: 0; }
+.rf-day .square { width: 36px; height: 36px; flex: none; }
+.rf-day .square[hidden] { display: none; }

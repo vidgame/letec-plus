@@ -383,6 +383,25 @@ export async function plan(origin: Place, destination: Place, date: string, afte
 /** No night spent at a stop, no journey longer than eight hours: those are not journeys anyone would take. */
 const sensible = (j: Journey) => j.arrive - j.depart <= MAX_DURATION && j.transfers.every(t => t.wait <= MAX_WAIT);
 
+/**
+ * "Arriver à": journeys arriving by `by` (minutes on `date`), leaving as late as possible. Searched backwards in
+ * steps (two, four, then eight hours before) until a few are found.
+ */
+export async function planArriving(origin: Place, destination: Place, date: string, by: number, options: PlanOptions = {}): Promise<Journey[]> {
+  const found = new Map<string, Journey>();
+  for (const back of [120, 240, 480]) {
+    const after = Math.max(0, by - back);
+    for (const j of await plan(origin, destination, date, after, options)) {
+      if (j.arrive > by) continue;
+      // On foot, leave just in time rather than at the start of the search.
+      const k = j.legs.length ? j : { ...j, depart: by - j.walkStart, arrive: by };
+      found.set(journeyKey(k), k);
+    }
+    if ([...found.values()].filter(j => j.legs.length).length >= 3 || after === 0) break;
+  }
+  return dominantOnly([...found.values()]).sort((a, b) => b.depart - a.depart || a.arrive - b.arrive);
+}
+
 /** Drops a journey when another one leaves no earlier, arrives no later, changes and walks no more, with as much margin. */
 export function dominantOnly(list: Journey[]): Journey[] {
   // Past six minutes at every change, more margin is no better: otherwise every earlier bus to the same change
@@ -402,10 +421,13 @@ export const SORTS: [Sort, string][] = [
 ];
 /** "Recommandé": arrival first, each change worth 5 minutes, each minute on foot half a minute. */
 const score = (j: Journey) => j.arrive + 5 * j.transfers.length + 0.5 * journeyWalk(j) + (j.legs.length ? 0 : 1);
-export function sortJourneys(list: Journey[], sort: Sort): Journey[] {
+/** "Arriver à": the later one leaves, the better ("Départ le plus tard" in place of "Arrivée la plus tôt"). */
+const scoreBy = (j: Journey) => -j.depart + 5 * j.transfers.length + 0.5 * journeyWalk(j) + (j.legs.length ? 0 : 1);
+export function sortJourneys(list: Journey[], sort: Sort, arriveBy = false): Journey[] {
   const by: Record<Sort, (a: Journey, b: Journey) => number> = {
-    best: (a, b) => score(a) - score(b) || b.depart - a.depart,
-    arrival: (a, b) => a.arrive - b.arrive || a.legs.length - b.legs.length || b.depart - a.depart,
+    best: arriveBy ? (a, b) => scoreBy(a) - scoreBy(b) || a.arrive - b.arrive : (a, b) => score(a) - score(b) || b.depart - a.depart,
+    arrival: arriveBy ? (a, b) => b.depart - a.depart || a.legs.length - b.legs.length
+      : (a, b) => a.arrive - b.arrive || a.legs.length - b.legs.length || b.depart - a.depart,
     transfers: (a, b) => a.transfers.length - b.transfers.length || a.arrive - b.arrive,
     walk: (a, b) => journeyWalk(a) - journeyWalk(b) || a.arrive - b.arrive,
     margin: (a, b) => {
