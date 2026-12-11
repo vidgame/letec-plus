@@ -239,8 +239,10 @@ Timetables and positions: [LETEC – Open Data via Belgian Mobility](https://dat
 
 ## License
 
-Copyright (C) 2026 vidgame
+LETEC+ is licensed under the **GNU General Public License v3.0** ([GPL-3.0](LICENSE)).
 
 The LETEC+ source code (Android app, website, relay servers and tools) is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License, version 3, as published by the Free Software Foundation. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
+
+Copyright (C) 2026 vidgame. This notice names the author, as the GPL asks; it does not restrict the rights the GPL gives.
 
 This license covers the code only. TEC timetables and live data are published by LETEC under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) through Belgian Mobility, and map data is © OpenStreetMap contributors; see [Data](#data).
