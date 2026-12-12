@@ -40,7 +40,6 @@ import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import be.letecplus.tec.TecStop
-import kotlin.math.abs
 import kotlin.math.roundToInt
 import org.maplibre.android.maps.MapView
 
@@ -357,7 +356,6 @@ internal class ExplorerScreen(
     }
     private val explorerHeader by lazy { header() }
     private val explorerHeaderRule by lazy { divider().apply { setBackgroundColor(paper) } }
-    enum class LineTimetableLayout { SPLIT, TIMETABLE, MAP }
     var lineTimetableLayout = LineTimetableLayout.SPLIT
         private set
     private val hasMapDetail get() = tripCard.isVisible || journeyMapCard.isVisible
@@ -582,18 +580,13 @@ internal class ExplorerScreen(
     }
 
     fun moveLineTimetableDrag(distance: Float) {
-        applyLineTimetableSize((timetableDragStart - distance).coerceIn(0f, timetableFullSize))
+        applyLineTimetableSize(LineTimetableMotion.dragged(timetableDragStart, distance, timetableFullSize))
     }
 
     fun endLineTimetableDrag(velocity: Float?) {
-        val targets = listOf(
-            LineTimetableLayout.MAP to 0f,
-            LineTimetableLayout.SPLIT to timetableSplitSize,
-            LineTimetableLayout.TIMETABLE to timetableFullSize,
+        val (layout, size) = LineTimetableMotion.settle(
+            lineTimetableLayout, timetableSize, timetableSplitSize, timetableFullSize, velocity,
         )
-        val projected = (timetableSize - (velocity ?: 0f) * 0.09f).coerceIn(0f, timetableFullSize)
-        val (layout, size) = if (velocity == null) targets.first { it.first == lineTimetableLayout }
-            else targets.minBy { kotlin.math.abs(it.second - projected) }
         timetableAnimation = ValueAnimator.ofFloat(timetableSize, size).apply {
             duration = 220L
             interpolator = DecelerateInterpolator()
@@ -613,9 +606,11 @@ internal class ExplorerScreen(
         timetablePane.layoutParams = if (wide) LayoutParams(size.roundToInt(), MATCH_PARENT)
             else LayoutParams(MATCH_PARENT, size.roundToInt())
         if (!wide) {
-            val headerRoom = (timetableFullSize - size).roundToInt()
-            explorerHeader.layoutParams.height = (headerRoom - timetableRuleHeight).coerceIn(0, timetableHeaderHeight)
-            explorerHeaderRule.layoutParams.height = headerRoom.coerceIn(0, timetableRuleHeight)
+            val (header, rule) = LineTimetableMotion.headerRoom(
+                size, timetableFullSize, timetableHeaderHeight, timetableRuleHeight,
+            )
+            explorerHeader.layoutParams.height = header
+            explorerHeaderRule.layoutParams.height = rule
             explorerHeader.requestLayout()
         }
     }
@@ -747,7 +742,7 @@ internal class ExplorerScreen(
     private fun dragTrip(distance: Float) {
         if (!tripDragging) return
         val travel = if (wide) body.height else body.height - collapsedTripSize
-        val next = (tripDragOrigin - distance / travel.coerceAtLeast(1)).coerceIn(0f, 1f)
+        val next = TripPanelMotion.dragged(tripDragOrigin, distance, travel)
         if (tripProgress == next) return
         tripProgress = next
         sizeTripPane()
@@ -755,12 +750,7 @@ internal class ExplorerScreen(
 
     private fun endTripDrag(velocity: Float?) {
         if (!tripDragging) return
-        val expand = when {
-            velocity == null -> tripTargetExpanded
-            abs(velocity) > dp(650) -> velocity < 0
-            else -> tripProgress >= 0.5f
-        }
-        setTripExpanded(expand)
+        setTripExpanded(TripPanelMotion.settlesExpanded(velocity, dp(650).toFloat(), tripProgress, tripTargetExpanded))
     }
 
     private fun setTripExpanded(expanded: Boolean, afterCollapse: (() -> Unit)? = null): Boolean {
@@ -776,7 +766,7 @@ internal class ExplorerScreen(
             finishTripMotion(target, afterCollapse)
         } else {
             val animation = ValueAnimator.ofFloat(tripProgress, target).apply {
-                duration = (130 + abs(target - tripProgress) * 130).toLong()
+                duration = TripPanelMotion.durationMillis(tripProgress, target)
                 interpolator = DecelerateInterpolator()
                 addUpdateListener {
                     tripProgress = it.animatedValue as Float
@@ -857,8 +847,7 @@ internal class ExplorerScreen(
         tripChevron.rotation = 180f * tripProgress
     }
 
-    private fun interpolateTripSize(fullSize: Int): Int =
-        (collapsedTripSize * (1f - tripProgress) + fullSize * tripProgress).roundToInt()
+    private fun interpolateTripSize(fullSize: Int): Int = TripPanelMotion.size(collapsedTripSize, fullSize, tripProgress)
 
     private fun updateTripHeadingAction() {
         val showTimetable = !tripTargetExpanded && !lastTrip?.rows.isNullOrEmpty()

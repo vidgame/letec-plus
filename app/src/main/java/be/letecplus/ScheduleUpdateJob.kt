@@ -9,12 +9,14 @@ import android.content.Context
 import android.util.Log
 import be.letecplus.tec.ScheduleMobileData
 import be.letecplus.tec.TecRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 
 /** Checks the published timetable catalogue in the background and installs new versions. */
 internal class ScheduleUpdateJob : JobService() {
@@ -24,8 +26,11 @@ internal class ScheduleUpdateJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         running = scope.launch {
             val retry = try {
-                TecRepository.get(applicationContext).refreshSchedule()
+                // Interruptible so onStopJob ends a download retry wait instead of letting it run on.
+                runInterruptible { TecRepository.get(applicationContext).refreshSchedule() }
                 false
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Exception) {
                 Log.w("ScheduleUpdateJob", "Mise à jour des horaires impossible", error)
                 true

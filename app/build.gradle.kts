@@ -30,11 +30,11 @@ val releaseSigning = Properties().apply {
 
 android {
     namespace = "be.letecplus"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "be.letecplus"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         // Each GitHub release needs a higher versionCode: the app only installs newer versions.
         // tools/LetecPublisher.ps1 passes the next version with -PletecVersionCode / -PletecVersionName.
         versionCode = providers.gradleProperty("letecVersionCode").orNull?.toInt() ?: 9
@@ -59,6 +59,10 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.findByName("release")
+            // R8: removes unused code and resources (MapLibre and protobuf are large). Rules in proguard-rules.pro.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
     buildFeatures {

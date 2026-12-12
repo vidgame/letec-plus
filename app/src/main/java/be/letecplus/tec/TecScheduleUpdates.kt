@@ -90,6 +90,14 @@ internal object ScheduleSigning {
 }
 
 /** [limit] is in bytes; 0 means mobile downloads are disabled. */
+/**
+ * True when [this] comes from the update thread being interrupted (its job was stopped) rather than from a failure:
+ * the update must then stop instead of recording a failure or falling back to another download.
+ */
+internal fun Throwable.isInterruption(): Boolean = this is InterruptedException ||
+    this is java.nio.channels.ClosedByInterruptException ||
+    (this is java.io.InterruptedIOException && this !is java.net.SocketTimeoutException)
+
 internal fun canDownloadScheduleOnMobile(limit: Long, bytes: Long) = bytes in 0 until limit
 
 /**
@@ -421,7 +429,8 @@ internal class TecScheduleUpdates(
                 }
                 return
             } catch (error: TecHttpException) {
-                // GitHub Pages sometimes answers 429 or 5xx under load: wait a little and try again.
+                // GitHub Pages sometimes answers 429 or 5xx under load: wait a little and try again. This runs on
+                // a background thread; ScheduleUpdateJob interrupts it when the job is stopped, which ends the wait.
                 if (attempt >= RETRY_DELAYS_MS.size || (error.status != 429 && error.status < 500)) throw error
                 Thread.sleep(RETRY_DELAYS_MS[attempt++])
             }

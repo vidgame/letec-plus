@@ -758,6 +758,7 @@ internal class TecSchedule(context: Context) {
             edit.apply()
             info()
         } catch (error: Exception) {
+            if (error.isInterruption()) throw error
             if (network != null) {
                 val currentNetwork = downloadNetwork()
                 if (currentNetwork == null) nextPreparation = SchedulePreparation.WAITING_FOR_WIFI
@@ -906,6 +907,7 @@ internal class TecSchedule(context: Context) {
             preferences.edit().putLong("blocks_checked", Instant.now().epochSecond).remove("blocks_retry").apply()
             BlockResult.CURRENT
         } catch (error: Exception) {
+            if (error.isInterruption()) throw error
             val retryAt = maxOf(Instant.now().plusSeconds(3_600), (error as? TecHttpException)?.retryAt ?: Instant.EPOCH)
             preferences.edit().putLong("blocks_retry", retryAt.epochSecond).apply()
             Log.w("TecSchedule", "Mise à jour par blocs indisponible", error)
