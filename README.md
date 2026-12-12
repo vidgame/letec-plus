@@ -102,7 +102,7 @@ To publish your own timetables, see the GitHub Pages section of [api.md](api.md)
 
 LETEC+ updates itself from [GitHub releases](https://github.com/vidgame/letec-plus/releases). The app reads `update.json` from the latest release, downloads the APK and checks its size, SHA-256 hash, package name, version and certificate (which must match the installed app) before installing it. It checks for updates at launch, daily in the background on Wi-Fi, and from **Paramètres → Application** (Settings → App).
 
-To publish a version, double-click **`Publier-LETEC.cmd`**: drop a release APK (or click « Compiler depuis le projet », which builds from the project and raises the version automatically), write the release notes, then click « Signer et publier » (sign and publish). The tool reads the latest version published on GitHub and refuses any version that is lower or equal. It checks the APK (package, not a debug build), signs it with the release key, generates `update.json`, creates a draft release, uploads the files with a progress bar, publishes the release, checks what the apps see, then deletes older releases. It also runs from the console: `tools\LetecPublisher.ps1 -Build -Notes "…" -Publish`.
+To publish a version, double-click **`Publier-LETEC.cmd`**: drop a release APK (or click « Compiler depuis le projet », which builds from the project and raises the version automatically), write the release notes, then click « Signer et publier » (sign and publish). The tool reads the latest version published on GitHub and refuses any version that is lower or equal. It checks the APK (package, not a debug build), signs it with the release key, generates `update.json`, creates a draft release, uploads the files with a progress bar, publishes the release and checks what the apps see. Older releases stay on GitHub. It also runs from the console: `tools\LetecPublisher.ps1 -Build -Notes "…" -Publish`.
 
 The signing key stays on the publishing PC (`%USERPROFILE%\.letec`). Back it up: without it, installed apps can no longer be updated.
 
@@ -171,14 +171,14 @@ The tool then:
 - aligns the APK with `zipalign` and signs it with `apksigner` and your key, then checks the result;
 - writes `dist/update.json`;
 - creates a draft release tagged `v<versionName>` on `main`, uploads the APK and `update.json`, publishes it as the latest release, and waits until `releases/latest/download/update.json` returns the new version;
-- deletes the older releases and their tags, unless « Supprimer les anciennes versions de GitHub après la publication » is unchecked (`-KeepOld` in console mode).
+- leaves the older releases and their tags on GitHub (`-KeepOld` is still accepted but has no effect).
 
 Console equivalents:
 
 ```powershell
 tools\LetecPublisher.ps1 -Build -Notes "Fixes" -Repo owner/repo                 # build, check and sign, publish nothing
 tools\LetecPublisher.ps1 -Build -Notes "Fixes" -Repo owner/repo -Publish        # … and publish
-tools\LetecPublisher.ps1 -Apk app-release.apk -Notes "Fixes" -Repo owner/repo -Publish -KeepOld
+tools\LetecPublisher.ps1 -Apk app-release.apk -Notes "Fixes" -Repo owner/repo -Publish
 ```
 
 `-SigningProperties <path>` selects another `release.properties`.
