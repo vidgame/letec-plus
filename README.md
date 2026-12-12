@@ -1,5 +1,20 @@
 # LETEC+
 
+<!-- Status shown automatically (shields.io badges, refreshed by GitHub on every view) -->
+<div align="center">
+
+| | Latest version | Updated | |
+| --- | :---: | :---: | --- |
+| 📱 **Phone** (Android) | ![Android version](https://img.shields.io/github/v/release/vidgame/letec-plus?label=&color=2ea44f) | ![Release date](https://img.shields.io/github/release-date/vidgame/letec-plus?label=) | [Download the APK](https://github.com/vidgame/letec-plus/releases/latest) |
+| 🌐 **Website** (alpha) | ![Website deploy](https://img.shields.io/github/actions/workflow/status/vidgame/letec-plus/web.yml?branch=main&label=) | ![Last website change](https://img.shields.io/github/last-commit/vidgame/letec-plus/main?path=web&label=) | [Open the site](https://vidgame.github.io/letec-plus/) |
+
+[![Last update](https://img.shields.io/github/last-commit/vidgame/letec-plus/main?label=last%20update)](https://github.com/vidgame/letec-plus/commits/main)
+[![Android build](https://img.shields.io/github/actions/workflow/status/vidgame/letec-plus/android.yml?branch=main&label=Android%20build)](https://github.com/vidgame/letec-plus/actions/workflows/android.yml)
+[![Server](https://img.shields.io/github/actions/workflow/status/vidgame/letec-plus/server.yml?branch=main&label=server)](https://github.com/vidgame/letec-plus/actions/workflows/server.yml)
+[![License](https://img.shields.io/github/license/vidgame/letec-plus)](LICENSE)
+
+</div>
+
 Android app and website for the TEC public transport network in Wallonia, Belgium: map, offline timetables, live vehicles, journey planning and step-by-step journey tracking.
 
 Both are in French.
