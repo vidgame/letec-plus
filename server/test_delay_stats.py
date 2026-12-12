@@ -1,10 +1,11 @@
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 import io
 import json
 from pathlib import Path
 import tempfile
 import unittest
 from zipfile import ZipFile
+from zoneinfo import ZoneInfo
 
 from server import delay_stats
 from server.delay_stats import Observation
@@ -40,8 +41,32 @@ def row(trip_id, stops, service_date="20261207", cancelled=0):
             "first_seen": 0, "last_seen": 0}
 
 
+BRUSSELS = ZoneInfo("Europe/Brussels")
+
+
 def epoch(day: date, seconds: int) -> int:
-    return int((delay_stats.service_day_start(day) + timedelta(seconds=seconds)).timestamp())
+    """GTFS time of a service day as a Unix time, computed here without delay_stats: local noon minus 12 h.
+
+    Deliberately independent of service_day_start, so that a mistake there cannot also hide in the expected values."""
+    return int(datetime.combine(day, time(12), BRUSSELS).timestamp()) - 12 * 3600 + seconds
+
+
+class ServiceDayStartTest(unittest.TestCase):
+    def test_noon_minus_twelve_hours_on_daylight_saving_days(self):
+        spring = delay_stats.service_day_start(date(2026, 3, 29))
+        autumn = delay_stats.service_day_start(date(2026, 10, 25))
+        ordinary = delay_stats.service_day_start(date(2026, 6, 15))
+        self.assertEqual(spring.astimezone(BRUSSELS).isoformat(), "2026-03-28T23:00:00+01:00", "not local midnight")
+        self.assertEqual(autumn.astimezone(BRUSSELS).isoformat(), "2026-10-25T01:00:00+02:00")
+        self.assertEqual(ordinary.astimezone(BRUSSELS).isoformat(), "2026-06-15T00:00:00+02:00")
+        # A bus at 08:00 on the spring-forward day leaves at 06:00 UTC, as in the web app (epochOf).
+        self.assertEqual((spring + timedelta(hours=8)).astimezone(timezone.utc).hour, 6)
+
+    def test_matches_the_independent_computation_every_day_of_the_year(self):
+        day = date(2026, 1, 1)
+        while day.year == 2026:
+            self.assertEqual(int(delay_stats.service_day_start(day).timestamp()), epoch(day, 0), day.isoformat())
+            day += timedelta(days=1)
 
 
 class ResolveTest(unittest.TestCase):
