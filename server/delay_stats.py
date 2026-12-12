@@ -15,7 +15,7 @@ Not wired to the app yet: signing (schedule_v2.signed_manifest), publication and
 import argparse
 import csv
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 import io
 import json
 import lzma
@@ -181,8 +181,11 @@ def load_schedules(archives, trip_ids: set) -> dict:
 
 
 def service_day_start(day: date) -> datetime:
-    """GTFS times count from noon minus 12 h, which differs from midnight on DST change days."""
-    return datetime.combine(day, time(12), TIMEZONE) - timedelta(hours=12)
+    """GTFS times count from noon minus 12 h, which differs from midnight on DST change days.
+
+    The subtraction is done in UTC: on an aware datetime, Python subtracts in wall-clock time and would give local
+    midnight again."""
+    return datetime.combine(day, time(12), TIMEZONE).astimezone(timezone.utc) - timedelta(hours=12)
 
 
 def _measured_delay(delay, timestamp, start, planned):
