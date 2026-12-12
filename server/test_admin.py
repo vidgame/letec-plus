@@ -6,7 +6,6 @@ import unittest
 from server import test_server
 from server.admin import authorized
 from server.main import checked_settings
-from server.test_server import PASSWORD, RelayIntegrationTest
 
 
 class AuthorizedTest(unittest.TestCase):
@@ -45,11 +44,12 @@ class CheckedSettingsTest(unittest.TestCase):
 
 
 class AdminRoutesTest(unittest.TestCase):
-    # The memory-socket relay of test_server, without re-running its own tests.
-    setUp = RelayIntegrationTest.setUp
-    fetch = RelayIntegrationTest.fetch
-    request = RelayIntegrationTest.request
-    admin_headers = RelayIntegrationTest.admin_headers
+    # The memory-socket relay of test_server, without re-running its own tests: the class is reached through its
+    # module, never imported here, so that unittest discovery does not collect it a second time from this file.
+    setUp = test_server.RelayIntegrationTest.setUp
+    fetch = test_server.RelayIntegrationTest.fetch
+    request = test_server.RelayIntegrationTest.request
+    admin_headers = test_server.RelayIntegrationTest.admin_headers
 
     def post_settings(self, body, *, content_type="application/json", extra=None):
         headers = self.admin_headers() | {"Content-Type": content_type, "X-Letec-Admin": "1"} | (extra or {})

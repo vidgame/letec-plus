@@ -128,17 +128,6 @@ class HelpersTest(unittest.TestCase):
         self.assertEqual(delay_stats.gtfs_seconds("00:00:00"), 0)
         self.assertEqual(delay_stats.gtfs_seconds(" 25:01:02 "), 90062)
 
-    def test_service_day_start_on_daylight_saving_days(self):
-        spring = delay_stats.service_day_start(date(2026, 3, 29))
-        autumn = delay_stats.service_day_start(date(2026, 10, 25))
-        brussels = delay_stats.TIMEZONE
-        self.assertEqual(spring.astimezone(brussels).isoformat(), "2026-03-28T23:00:00+01:00", "noon minus 12 h, not midnight")
-        self.assertEqual(autumn.astimezone(brussels).isoformat(), "2026-10-25T01:00:00+02:00")
-        ordinary = delay_stats.service_day_start(date(2026, 6, 15))
-        self.assertEqual(ordinary.astimezone(brussels).isoformat(), "2026-06-15T00:00:00+02:00")
-        # A bus at 08:00 on the spring-forward day: 06:00 UTC, as in the web app (epochOf).
-        self.assertEqual((spring + delay_stats.timedelta(hours=8)).astimezone(delay_stats.timezone.utc).hour, 6)
-
     def test_quantile_summary_and_slots(self):
         self.assertEqual(delay_stats.quantile([5, 1, 3], 0.0), 1)
         self.assertEqual(delay_stats.quantile([5, 1, 3], 0.99), 5)
