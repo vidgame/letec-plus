@@ -66,12 +66,30 @@ Details (data format, offline cache, using another relay): [web/README.md](web/R
 
 ## Build the Android app
 
-JDK 17 or 21, Android SDK 35, Android 8.0 (API 26) minimum.
+JDK 17 or 21, Android SDK 36, Android 8.0 (API 26) minimum.
 
 ```sh
 ./gradlew testDebugUnitTest assembleDebug
 ./gradlew installDebug
 ```
+
+The release build goes through R8, which removes unused code and resources but keeps class names; the rules are in [`app/proguard-rules.pro`](app/proguard-rules.pro). After changing a dependency, check a release build on a phone: map, timetable import, live data, journey tracking and app update.
+
+## Permissions
+
+Why the app declares each sensitive permission:
+
+| Permission | Why |
+| --- | --- |
+| `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION` | Nearby stops, the map position and step-by-step journey tracking. The position never leaves the phone (see [Network calls](#network-calls)). |
+| `ACCESS_BACKGROUND_LOCATION` | Only for a departure reminder set to « depuis ma position » (from my position): when the reminder fires, the app is closed, and the journey is planned again from where you are. Without it, the reminder uses the saved departure. |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION` | Journey tracking keeps following the position with the screen off, with a visible notification, until the journey ends or is stopped. |
+| `POST_NOTIFICATIONS` | Departure reminders, the alert before your stop and the tracking notification. |
+| `SCHEDULE_EXACT_ALARM` | Departure reminders on time: without it, Android may move them by a few minutes. The app shows a warning and works without it. |
+| `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Battery optimisation can delay or block reminders. The app only opens Android's request from the reminder screen, when you touch the warning. |
+| `RECEIVE_BOOT_COMPLETED` | Schedules reminders again after a restart, an app update or a time zone change. |
+| `REQUEST_INSTALL_PACKAGES`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION` | Self-update from GitHub releases (see [App updates](#app-updates)). The APK is checked (hash, package, version, certificate) before it is installed. A store version would drop both and leave updates to the store. |
+| `INTERNET`, `ACCESS_NETWORK_STATE` | Live data, timetables, map and address search; the network state keeps timetable downloads on Wi-Fi by default. |
 
 ## Network calls
 
@@ -247,6 +265,7 @@ The last command must return the new `update.json`. Do not mark the release as a
 - `app/`: Android app (Kotlin)
 - `web/`: website / PWA (Vite + TypeScript) and the script that builds its timetable files
 - `app/src/main/java/be/letecplus/tec/`: TEC data, GTFS in SQLite, live data, journey planning
+- `app/src/main/java/be/letecplus/`: the Android screens. Their state and rules go into plain Kotlin classes, tested without Android (for example `tec/JourneyFollowState.kt` for journey tracking and `PanelMotion.kt` for the sliding panels), and the screens only build the views. Keep new files under about 800 lines.
 - `server/`: live data relay (Python or Cloudflare Worker) and timetable publication on GitHub Pages
 - `docs/prevision-retards.md`: delay prediction (history collected by the Cloudflare relay, weekly export and evaluation by the « Retards TEC » workflow; in French)
 

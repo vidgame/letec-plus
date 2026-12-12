@@ -1,6 +1,5 @@
 package be.letecplus
 
-import be.letecplus.ExplorerScreen.LineTimetableLayout
 
 import android.app.Activity
 import android.app.AlertDialog
@@ -19,10 +18,9 @@ import be.letecplus.tec.FavoriteLine
 import be.letecplus.tec.JourneyAlerts
 import be.letecplus.tec.JourneyFollowCache
 import be.letecplus.tec.JourneyFollowSnapshot
+import be.letecplus.tec.JourneyFollowState
 import be.letecplus.tec.JourneyLeg
 import be.letecplus.tec.JourneyPlace
-import be.letecplus.tec.JourneyRideProgress
-import be.letecplus.tec.RideProgressEvent
 import be.letecplus.tec.JourneySegment
 import be.letecplus.tec.NearbyStop
 import be.letecplus.tec.SchedulePreparation
@@ -193,20 +191,14 @@ internal class TecMap(
     private var nearbyCenter: TecPoint? = null
     private var nearbyAreas = emptyList<NearbyStop>()
     private val journeyLayer = JourneyMapLayer(activity)
-    private var mapJourney: TecJourney? = null
-    val isJourneyMapOpen get() = mapJourney != null
+    private val follow = JourneyFollowState()
+    private val mapJourney get() = follow.journey
+    val isJourneyMapOpen get() = follow.isOpen
     private var journeyGeometry = emptyList<JourneySegment>()
     private var journeyMapJob: Job? = null
-    private var journeyFollowIndex: Int? = null
-    val isJourneyFollowActive: Boolean
-        get() = journeyFollowIndex?.let { mapJourney?.legs?.getOrNull(it) } != null
-    private var journeyFix: TecPoint? = null
-    private var journeyAccuracy = Float.NaN
+    private val journeyFollowIndex get() = follow.index
+    val isJourneyFollowActive get() = follow.isActive
     private var journeyFixExpiry: Job? = null
-    private var journeyBoarded = false
-    private var journeyRideProgress: JourneyRideProgress? = null
-    private var journeyAlightingAlertSent = false
-    private var lastJourneyFixMillis = Long.MIN_VALUE
     private var restoredJourney = false
     private val journeyFollowCache = JourneyFollowCache(activity.applicationContext)
     private val journeyFollowWrites = Channel<JourneyFollowSnapshot?>(Channel.CONFLATED)
@@ -581,10 +573,7 @@ internal class TecMap(
         closeTrip()
         stopFollowingLocation()
         journeyMapJob?.cancel()
-        mapJourney = journey
-        journeyFollowIndex = cached?.activeLegIndex
-        journeyBoarded = cached?.boarded == true
-        journeyAlightingAlertSent = cached?.alightingAlertSent == true
+        follow.open(journey, cached)
         clearJourneyLocation()
         journeyGeometry = cached?.geometry ?: journey.geometry { emptyList() }
         onJourneyMapChanged()
@@ -611,110 +600,74 @@ internal class TecMap(
 
     fun toggleJourneyFollow() {
         val journey = mapJourney ?: return
-        val index = journeyFollowIndex
-        if (index == journey.legs.size) {
-            closeJourneyMap(returnToOptions = false)
-        } else if (index == null) {
-            setJourneyFollowIndex(journey, 0)
-            onFollowLocation(true)
-        } else {
-            stopFollowingLocation()
-            setJourneyFollowIndex(journey, null)
+        when (follow.toggle()) {
+            JourneyFollowState.Toggle.CLOSE -> closeJourneyMap(returnToOptions = false)
+            JourneyFollowState.Toggle.START -> {
+                setJourneyFollowIndex(journey, 0)
+                onFollowLocation(true)
+            }
+            JourneyFollowState.Toggle.STOP -> {
+                stopFollowingLocation()
+                setJourneyFollowIndex(journey, null)
+            }
+            null -> Unit
         }
     }
 
     fun advanceJourneyFollow() {
         val journey = mapJourney ?: return
         val index = journeyFollowIndex ?: return
-        when (journey.legs.getOrNull(index)) {
-            is JourneyLeg.Ride -> if (journeyBoarded) {
-                setJourneyFollowIndex(journey, index + 1)
-            } else {
-                confirmBoarding(journey)
+        when (follow.advance()) {
+            JourneyFollowState.Advance.NEXT_LEG -> setJourneyFollowIndex(journey, index + 1)
+            JourneyFollowState.Advance.BOARD -> {
+                follow.board()
+                renderJourneyLayer()
+                showJourneyPanel(journey)
+                persistJourneyFollow()
             }
-            is JourneyLeg.Walk -> setJourneyFollowIndex(journey, index + 1)
             null -> Unit
         }
-    }
-
-    private fun confirmBoarding(journey: TecJourney) {
-        journeyBoarded = true
-        renderJourneyLayer()
-        showJourneyPanel(journey)
-        persistJourneyFollow()
     }
 
     fun onJourneyLocation(point: TecPoint, accuracyMetres: Float, elapsedMillis: Long, speedMetresPerSecond: Float?) {
         val journey = mapJourney ?: return
         val index = journeyFollowIndex ?: return
-        val leg = journey.legs.getOrNull(index) ?: return
-        if (accuracyMetres !in 0f..80f || elapsedMillis <= lastJourneyFixMillis) return
-        lastJourneyFixMillis = elapsedMillis
-        journeyFix = point
-        journeyAccuracy = accuracyMetres
+        val outcome = follow.onLocation(
+            point, accuracyMetres, elapsedMillis, speedMetresPerSecond, automaticJourneyProgress(), journeyGeometry,
+            vehicle = { repository.live.snapshot?.freshVehicleForTrip(it, Instant.now()) },
+            approachingExit = onAlightingApproach,
+        ) ?: return
         journeyFixExpiry?.cancel()
         journeyFixExpiry = scope.launch {
             delay(30_000)
-            journeyFix = null
+            follow.clearFix()
             showJourneyPanel(journey)
         }
-        val automatic = automaticJourneyProgress()
-        if (automatic && leg is JourneyLeg.Walk && leg.reachesEnd(point, accuracyMetres)) {
-            setJourneyFollowIndex(journey, index + 1)
-            return
-        }
-        if (leg is JourneyLeg.Ride) {
-            val event = if (automatic) {
-                val vehicle = leg.trip.key?.let { repository.live.snapshot?.freshVehicleForTrip(it, Instant.now()) }
-                val progress = journeyRideProgress ?: JourneyRideProgress(leg).also { journeyRideProgress = it }
-                val routeShape = journeyGeometry.firstOrNull { it.legIndex == index && !it.approximate }?.points.orEmpty()
-                progress.update(point, accuracyMetres, elapsedMillis, speedMetresPerSecond, journeyBoarded, vehicle, routeShape)
-            } else null
-            if (event == RideProgressEvent.BOARD) confirmBoarding(journey)
-            if (!journeyAlightingAlertSent &&
-                leg.alightingProximity(journeyFix, accuracyMetres, journeyBoarded) != AlightingProximity.AHEAD &&
-                onAlightingApproach(leg.to)
-            ) {
-                journeyAlightingAlertSent = true
-                persistJourneyFollow()
-            }
-            if (event == RideProgressEvent.ALIGHT) setJourneyFollowIndex(journey, index + 1)
-            else if (event == null) showJourneyPanel(journey)
-        } else showJourneyPanel(journey)
+        if (outcome.boarded) renderJourneyLayer()
+        if (outcome.boarded || outcome.alightingAlertSent) persistJourneyFollow()
+        if (outcome.nextLeg) setJourneyFollowIndex(journey, index + 1) else showJourneyPanel(journey)
     }
 
     fun resetAutomaticJourneyProgress() {
-        journeyRideProgress = null
+        follow.resetRideProgress()
     }
 
     fun clearJourneyLocation() {
         journeyFixExpiry?.cancel()
         journeyFixExpiry = null
-        journeyFix = null
-        journeyRideProgress = null
+        follow.clearFix()
         if (journeyFollowIndex != null) mapJourney?.let { showJourneyPanel(it) }
     }
 
     private fun renderJourneyLayer() {
-        val journey = mapJourney
-        val leg = journeyFollowIndex?.let { journey?.legs?.getOrNull(it) }
-        val target = when (leg) {
-            is JourneyLeg.Walk -> leg.end
-            is JourneyLeg.Ride -> (if (journeyBoarded) leg.exit else leg.board).stop.point
-            null -> null
-        }
-        journeyLayer.render(journeyGeometry, journey?.destinationPoint, journeyFollowIndex, target)
+        journeyLayer.render(journeyGeometry, mapJourney?.destinationPoint, journeyFollowIndex, follow.target)
     }
 
     private fun setJourneyFollowIndex(journey: TecJourney, index: Int?) {
-        journeyFollowIndex = index
-        journeyBoarded = false
-        journeyRideProgress = null
-        journeyAlightingAlertSent = false
+        val ended = follow.moveTo(index)
         onClearAlightingAlert()
-        if (index == null || index == journey.legs.size) {
+        if (ended) {
             clearJourneyLocation()
-            lastJourneyFixMillis = Long.MIN_VALUE
             onJourneyFollowEnded()
         }
         if (index == journey.legs.size) stopFollowingLocation()
@@ -725,11 +678,7 @@ internal class TecMap(
     }
 
     private fun persistJourneyFollow() {
-        val journey = mapJourney ?: return
-        val index = journeyFollowIndex?.takeIf { it in journey.legs.indices }
-        journeyFollowWrites.trySend(index?.let {
-            JourneyFollowSnapshot(journey, journeyGeometry, it, journeyBoarded, journeyAlightingAlertSent)
-        })
+        if (follow.isOpen) journeyFollowWrites.trySend(follow.snapshot(journeyGeometry))
     }
 
     private fun showJourneyPanel(journey: TecJourney, loading: Boolean = false) {
@@ -758,7 +707,7 @@ internal class TecMap(
         val instruction = when (leg) {
             is JourneyLeg.Walk -> JourneyInstruction(
                 activity.getString(R.string.tec_follow_walk_to, leg.to),
-                journeyFix?.let {
+                follow.fix?.let {
                     activity.getString(R.string.tec_follow_distance, (it.distanceKm(leg.end) * 1000).roundToInt())
                 } ?: activity.getString(R.string.tec_journey_walk_distance, leg.metres),
                 R.drawable.ic_journey_walk, R.string.tec_follow_walk_done, color,
@@ -766,7 +715,7 @@ internal class TecMap(
             is JourneyLeg.Ride -> {
                 val mode = activity.getString(if (leg.trip.mode == TecMode.METRO) R.string.tec_search_metro else R.string.tec_search_bus)
                 val service = activity.getString(R.string.tec_journey_vehicle, mode, leg.trip.line)
-                if (!journeyBoarded) {
+                if (!follow.boarded) {
                     val direction = leg.trip.headsign.takeIf(String::isNotBlank)?.let {
                         activity.getString(R.string.tec_follow_direction, service, it)
                     } ?: service
@@ -776,7 +725,7 @@ internal class TecMap(
                         R.drawable.ic_journey_board, R.string.tec_follow_boarded, color,
                     )
                 } else {
-                    val proximity = leg.alightingProximity(journeyFix, journeyAccuracy, journeyBoarded)
+                    val proximity = leg.alightingProximity(follow.fix, follow.accuracy, follow.boarded)
                     val title = when (proximity) {
                         AlightingProximity.AHEAD -> R.string.tec_follow_exit
                         AlightingProximity.APPROACHING -> R.string.tec_follow_prepare_exit
@@ -809,8 +758,7 @@ internal class TecMap(
         }
         journeyMapJob?.cancel()
         journeyMapJob = null
-        mapJourney = null
-        journeyFollowIndex = null
+        follow.close()
         onJourneyMapChanged()
         renderTrace()
         journeyGeometry = emptyList()
@@ -1103,7 +1051,7 @@ internal class TecMap(
             if (state.containsKey("timetable_day")) lineCourseDay = LocalDate.ofEpochDay(state.getLong("timetable_day"))
             val departure = lineCourseDay?.let { day -> state.getString("timetable_trip")?.let { TecTripKey(it, day) } }
             showLineCourses(line, routeId, departureKey = departure)
-            ExplorerScreen.LineTimetableLayout.entries.firstOrNull { it.name == layout }?.let(screen::setLineTimetableLayout)
+            LineTimetableLayout.entries.firstOrNull { it.name == layout }?.let(screen::setLineTimetableLayout)
         }
         if (state.getBoolean("favorites_open")) showFavorites()
         state.getBundle("nearby_panel")?.let { showNearby(saved = it.readPlace("stop")?.stop, restored = it) }
