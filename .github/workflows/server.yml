@@ -19,5 +19,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: python -m unittest server.test_server server.test_publish_schedule server.test_delay_stats
+      # Every server/test_*.py file, so a new test file cannot be forgotten here.
+      - run: python -m unittest discover -s server -t . -p 'test_*.py' -v
       - run: node --test server/cloudflare/test/*.test.mjs
