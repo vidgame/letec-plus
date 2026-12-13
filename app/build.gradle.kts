@@ -84,11 +84,11 @@ android {
 
 dependencies {
     implementation("androidx.activity:activity-ktx:1.9.3")
-    implementation("org.maplibre.gl:android-sdk:11.8.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
-    implementation("org.mobilitydata:gtfs-realtime-bindings:0.0.8")
+    implementation("org.maplibre.gl:android-sdk:13.8.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    implementation("org.mobilitydata:gtfs-realtime-bindings:0.2.0")
     implementation("org.tukaani:xz:1.12")
     testImplementation("junit:junit:4.13.2")
     // The android.jar org.json is a stub in local unit tests.
-    testImplementation("org.json:json:20240303")
+    testImplementation("org.json:json:20260814")
 }
