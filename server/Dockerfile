@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 WORKDIR /app
 RUN mkdir -p /app/data && chown 10001:10001 /app/data
