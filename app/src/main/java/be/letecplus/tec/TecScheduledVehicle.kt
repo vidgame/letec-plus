@@ -7,16 +7,26 @@ internal data class TecScheduledVehicle(val key: TecTripKey, val routeId: String
         legs.firstOrNull { second >= it.start && second < it.end }?.positionAt(second)
 }
 
+/** Distance under which a GPS fix whose trip is not in the timetable is taken for the same vehicle. */
+internal const val TEC_ESTIMATE_DUPLICATE_KM = 0.5
+
+/**
+ * Drops the timetable estimates that a GPS fix already shows. A fix with a known trip only replaces
+ * that trip; a fix without a trip still hides its whole line. A fix whose trip is missing from the
+ * timetable (feed and timetable out of step) hides the estimates of its line close to it.
+ */
 internal fun List<TecScheduledVehicle>.withoutLivePositions(
-    live: List<TecVehicle>, routes: Map<String, TecRoute>,
+    live: List<TecVehicle>, second: Long,
 ): List<TecScheduledVehicle> {
+    val scheduledTrips = mapTo(hashSetOf(), TecScheduledVehicle::key)
     val liveTrips = live.mapNotNullTo(hashSetOf(), TecVehicle::trip)
-    val liveRoutes = live.mapTo(hashSetOf(), TecVehicle::routeId)
     val liveRoutesWithoutTrip = live.filter { it.trip == null }.mapTo(hashSetOf(), TecVehicle::routeId)
+    val unmatched = live.filter { it.trip != null && it.trip !in scheduledTrips }.groupBy(TecVehicle::routeId)
     return filter { vehicle ->
-        // Buses retain their line-wide fallback. A metro fix with a trip ID only replaces that trip.
-        val coveredRoutes = if (routes[vehicle.routeId]?.mode == TecMode.METRO) liveRoutesWithoutTrip else liveRoutes
-        vehicle.key !in liveTrips && vehicle.routeId !in coveredRoutes
+        if (vehicle.key in liveTrips || vehicle.routeId in liveRoutesWithoutTrip) return@filter false
+        val nearby = unmatched[vehicle.routeId] ?: return@filter true
+        val point = vehicle.positionAt(second) ?: return@filter true
+        nearby.none { point.distanceKm(it.point) <= TEC_ESTIMATE_DUPLICATE_KM }
     }
 }
 
