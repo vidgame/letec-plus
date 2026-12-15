@@ -1,9 +1,10 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.net.URI
 import java.util.Properties
 
 plugins {
+    // AGP 9 compiles Kotlin itself: the org.jetbrains.kotlin.android plugin is no longer applied here.
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
 }
 
 val apiBaseUrlProperty = "LETEC_API_BASE_URL"
@@ -72,7 +73,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
     testOptions {
         unitTests.all { test ->
             // Folder with two successive publications (a/ and b/) for ScheduleRealDataTest; skipped when empty.
@@ -91,4 +91,8 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // The android.jar org.json is a stub in local unit tests.
     testImplementation("org.json:json:20260814")
+}
+
+kotlin {
+    compilerOptions { jvmTarget = JvmTarget.JVM_17 }
 }
