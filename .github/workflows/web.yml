@@ -15,8 +15,9 @@ on:
 permissions:
   contents: read
 
+# One group per pull request: PRs no longer cancel each other, nor the main branch deployment.
 concurrency:
-  group: site-web-pages
+  group: ${{ github.event_name == 'pull_request' && format('site-web-pr-{0}', github.event.pull_request.number) || 'site-web-pages' }}
   cancel-in-progress: true
 
 jobs:
