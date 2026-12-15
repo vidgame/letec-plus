@@ -38,17 +38,32 @@ class TecScheduledVehicleTest {
     }
 
     @Test
-    fun metroEstimatesFillGapsPerTripWhileBusesKeepTheExistingLineFallback() {
+    fun aGpsFixOnlyHidesItsOwnTripSoTheLinesOtherBusesStayEstimated() {
+        val bus = TecScheduledVehicle(key.copy(id = "bus"), "bus", emptyList())
+        val otherBus = bus.copy(key = key.copy(id = "autre bus"))
         val metro = TecScheduledVehicle(key, "metro", emptyList())
         val otherMetro = metro.copy(key = key.copy(id = "autre rame"))
-        val bus = TecScheduledVehicle(key.copy(id = "bus"), "bus", emptyList())
-        val scheduled = listOf(metro, otherMetro, bus)
-        val routes = mapOf("metro" to TecRoute("M4", TecMode.METRO), "bus" to TecRoute("4", TecMode.BUS))
+        val scheduled = listOf(bus, otherBus, metro, otherMetro)
+        val busFix = TecVehicle("live-bus", "bus", start, Instant.EPOCH, otherBus.key, null)
         val metroFix = TecVehicle("live-metro", "metro", start, Instant.EPOCH, key, null)
-        val busFix = TecVehicle("live-bus", "bus", start, Instant.EPOCH, key.copy(id = "autre bus"), null)
 
-        assertEquals(scheduled, scheduled.withoutLivePositions(emptyList(), routes))
-        assertEquals(listOf(otherMetro), scheduled.withoutLivePositions(listOf(metroFix, busFix), routes))
-        assertEquals(listOf(bus), scheduled.withoutLivePositions(listOf(metroFix.copy(trip = null)), routes))
+        assertEquals(scheduled, scheduled.withoutLivePositions(emptyList(), 0))
+        assertEquals(listOf(bus, otherMetro), scheduled.withoutLivePositions(listOf(busFix, metroFix), 0))
+        // Without a trip ID nothing tells which course it is, so the whole line keeps the GPS only.
+        assertEquals(listOf(metro, otherMetro), scheduled.withoutLivePositions(listOf(busFix.copy(trip = null)), 0))
+    }
+
+    @Test
+    fun aGpsFixWhoseTripIsNotInTheTimetableHidesOnlyTheEstimatesNearIt() {
+        val stops = listOf(TecTimedStop(start, 0, 0), TecTimedStop(end, 600, 600))
+        val legs = scheduledLegs(stops, 0, 600) { emptyList() }
+        val near = TecScheduledVehicle(key.copy(id = "proche"), "bus", legs)
+        val far = TecScheduledVehicle(key.copy(id = "loin"), "bus", legs.map { it.copy(start = it.start + 500, end = it.end + 500) })
+        val otherLine = TecScheduledVehicle(key.copy(id = "autre ligne"), "autre", legs)
+        val scheduled = listOf(near, far, otherLine)
+        val unknownTrip = TecVehicle("live", "bus", end, Instant.EPOCH, key.copy(id = "inconnue"), null)
+
+        // At 590 s "proche" is about 70 m from the fix, "loin" is still about 4 km away.
+        assertEquals(listOf(far, otherLine), scheduled.withoutLivePositions(listOf(unknownTrip), 590))
     }
 }

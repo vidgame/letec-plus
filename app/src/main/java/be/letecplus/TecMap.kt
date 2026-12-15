@@ -1378,7 +1378,7 @@ internal class TecMap(
                         routes[vehicle.routeId]?.isSupported != false && visible(vehicle.point)
                 }
                 val estimates = if (scheduled.isEmpty()) emptyList() else {
-                    scheduled.withoutLivePositions(recent, routes).mapNotNull { vehicle ->
+                    scheduled.withoutLivePositions(recent, now.epochSecond).mapNotNull { vehicle ->
                         context.ensureActive()
                         if ((filter != null && vehicle.routeId != filter) ||
                             updates[vehicle.key]?.let { it.cancelled && tecFresh(it.observed, now) } == true
