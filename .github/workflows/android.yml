@@ -20,7 +20,7 @@ jobs:
         with:
           # The default also asks for the retired 'tools' package, which no longer resolves.
           packages: platform-tools
-      - uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947 # v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       - run: ./gradlew testDebugUnitTest lintDebug assembleDebug
         env:
           LETEC_API_BASE_URL: ${{ vars.LETEC_API_BASE_URL }}
