@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: '3.12'
       # TODO: pin by commit SHA like the other actions. node:sqlite (tests of the Worker) needs Node 22.5+.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       # Every server/test_*.py file, so a new test file cannot be forgotten here.
