@@ -87,10 +87,10 @@ dependencies {
     implementation("org.maplibre.gl:android-sdk:13.8.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("org.mobilitydata:gtfs-realtime-bindings:0.2.0")
-    implementation("org.tukaani:xz:1.12")
+    implementation("org.tukaani:xz:1.13")
     testImplementation("junit:junit:4.13.2")
     // The android.jar org.json is a stub in local unit tests.
-    testImplementation("org.json:json:20260814")
+    testImplementation("org.json:json:20261213")
 }
 
 kotlin {
