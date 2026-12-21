@@ -1,6 +1,6 @@
 import "./styles.css";
 import {
-  calendarRange, departures, downloadAll, distanceMeters, fold, meta, nearby, route, runs, scheduledPositions, searchPlaces, stops, version,
+  calendarRange, departures, downloadAll, distanceMeters, fold, isOutdated, meta, nearby, route, runs, scheduledPositions, searchPlaces, stops, version,
   type Departure, type Meta, type Pattern, type Route, type Stops, type Trip,
 } from "./data.ts";
 import {
@@ -11,6 +11,7 @@ import { Follower, readFollow, type Step } from "./follow.ts";
 import type { Alert, TripUpdate, Vehicle } from "./gtfsrt.ts";
 import type { AppMap, Feature, VehicleKind } from "./map.ts";
 import { noMap, type MapProblem } from "./nomap.ts";
+import { watchForUpdates } from "./update.ts";
 import { legClass, legColor, METRO, NAVY } from "./palette.ts";
 import { debounced, searchAddresses, type FoundPlace } from "./places.ts";
 import {
@@ -829,6 +830,7 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
       results = await planInBackground(arrive, journeyState.from, journeyState.to, date, h * 60 + mi, options.onProgress);
     } catch (error) {
       console.error(error);
+      if (isOutdated(error) && mine === generation && reloadOnce()) return;
       if (mine === generation && box.isConnected) box.innerHTML = `<p class="empty">Le calcul a échoué${navigator.onLine ? "" : " : certaines lignes ne sont pas disponibles hors ligne"}. Réessayez.</p>`;
       return;
     }
@@ -1832,6 +1834,16 @@ function announce(text: string) {
 }
 
 // ---------- router ----------
+/** Reloads the page, at most once a minute (index.html uses the same mark): never a reload loop. */
+function reloadOnce(): boolean {
+  try {
+    if (Date.now() - Number(sessionStorage.getItem("letec.reloaded") || 0) < 60_000) return false;
+    sessionStorage.setItem("letec.reloaded", String(Date.now()));
+  } catch { return false; }
+  location.reload();
+  return true;
+}
+
 let routeGeneration = 0;
 async function route_() {
   const generation = ++routeGeneration;
@@ -1864,6 +1876,11 @@ async function route_() {
     console.error(error);
     // A view left before it finished loading must not replace the one shown now with its error.
     if (generation !== routeGeneration) return;
+    // New timetables were published since this page loaded: its files are gone, the reload brings the new ones.
+    if (isOutdated(error) && reloadOnce()) {
+      view.innerHTML = `<p class="empty">Nouveaux horaires TEC : rechargement…</p>`;
+      return;
+    }
     view.innerHTML = `<p class="empty">Impossible de charger les horaires${navigator.onLine ? "" : " hors ligne : ouvrez cette page une fois connecté"}.</p>`;
   }
   view.scrollTop = 0;
@@ -1921,6 +1938,7 @@ async function start() {
   const panel = $("#panel");
   new ResizeObserver(() => document.documentElement.style.setProperty("--sheet-height", `${panel.getBoundingClientRect().height}px`)).observe(panel);
   if ("serviceWorker" in navigator && import.meta.env.PROD) navigator.serviceWorker.register("sw.js");
+  watchForUpdates();
   // The installed site keeps the whole timetable offline, downloaded by itself in the background.
   if (installed()) syncOffline();
 }
