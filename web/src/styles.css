@@ -177,11 +177,11 @@ button.chip { border: 0; font: inherit; font-weight: 700; }
   font-size: 18px; letter-spacing: -1px; color: var(--navy); }
 #search .logo i { font-style: normal; color: var(--primary); }
 #search .logo:hover { background: var(--soft); }
-/* "Alpha" tag: noticeable (amber, next to the logo on every screen) without shouting. */
-#search .alpha { flex: none; margin-right: 4px; padding: 3px 7px; border-radius: 7px; background: #ffe6ad; color: #6e4300;
+/* "Bêta" tag: noticeable (amber, next to the logo on every screen) without shouting. */
+#search .stage { flex: none; margin-right: 4px; padding: 3px 7px; border-radius: 7px; background: #ffe6ad; color: #6e4300;
   font-size: 11px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; line-height: 1.3; }
-#search .alpha:hover { background: #ffd98a; }
-@media (prefers-color-scheme: dark) { #search .alpha { background: #4a3610; color: #ffd27a; } #search .alpha:hover { background: #5c4414; } }
+#search .stage:hover { background: #ffd98a; }
+@media (prefers-color-scheme: dark) { #search .stage { background: #4a3610; color: #ffd27a; } #search .stage:hover { background: #5c4414; } }
 #search input { flex: 1; min-width: 0; min-height: 0; height: 48px; padding: 0 6px; background: none; border-radius: 0; font-size: 16.5px; }
 #search input:focus-visible { outline: none; }
 #search:has(input:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
@@ -253,7 +253,7 @@ body.home #panel, body.home #panel-toggle { display: none; }
   :root { --panel-width: clamp(420px, 38vw, 502px); }
   #search { top: 12px; left: 12px; width: calc(var(--panel-width) - 24px); height: 56px; border-radius: 28px; padding: 0 7px 0 9px; }
   #search .logo { width: 40px; height: 40px; font-size: 19px; }
-  #search .alpha { font-size: 11.5px; padding: 3px 7px; margin-right: 5px; }
+  #search .stage { font-size: 11.5px; padding: 3px 7px; margin-right: 5px; }
   #search input { height: 52px; font-size: 17px; }
   #search .icon-btn, #search .directions { width: 42px; height: 42px; }
   #search .directions::before { top: 11px; bottom: 11px; }
@@ -306,7 +306,7 @@ body.home #panel, body.home #panel-toggle { display: none; }
   /* room for the whole hint next to the gear */
   #search { padding: 0 4px 0 4px; right: 62px; }
   #search .logo { width: 32px; }
-  #search .alpha { margin-right: 2px; padding: 3px 5px; }
+  #search .stage { margin-right: 2px; padding: 3px 5px; }
   #search input { padding: 0 4px; }
   #results { top: calc(68px + env(safe-area-inset-top)); left: 12px; right: 12px; max-height: 60vh; }
   #chips { top: calc(70px + env(safe-area-inset-top)); left: 0; right: 0; padding: 2px 12px 8px; }

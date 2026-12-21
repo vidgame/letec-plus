@@ -1,8 +1,8 @@
-# LETEC+ web (alpha)
+# LETEC+ web (version candidate 1.0)
 
 Version web et PWA de LETEC+ : carte, recherche d’arrêts, de lignes et d’adresses, prochains départs avec retards en direct (et les jours suivants quand rien ne passe bientôt), détail d’une course, véhicules en direct, itinéraires jusqu’à 4 correspondances avec tris et retards en direct, suivi pas à pas, repère par appui long sur la carte, fiches horaires par date et tous sens, infos trafic, favoris (arrêts, lignes, trajets), et horaires disponibles hors ligne.
 
-C’est une preuve de concept (alpha).
+C’est la **version candidate 1.0** (`1.0.0-rc.1`) : tout ce qui est décrit ici est vérifié par des tests de bout en bout dans Chromium (téléphone et ordinateur) à chaque modification. L’étiquette « Bêta » à côté du logo ouvre une page qui le dit.
 
 ## Aucun serveur à faire tourner
 
@@ -28,7 +28,25 @@ npm run data        # télécharge le GTFS TEC (≈ 90 Mo) et écrit public/data
 npm run dev         # http://localhost:5173
 npm test            # tests TypeScript (node:test) et Python (unittest)
 npm run build       # site statique dans dist/
+npm run test:e2e    # parcours complets dans Chromium, sur un réseau fictif (voir ci-dessous)
 ```
+
+Sans accès au GTFS TEC, `npm run data:fixture` écrit dans `public/data` un petit réseau inventé autour de Charleroi (`tools/fixture_gtfs.py`), suffisant pour développer.
+
+## Tests de bout en bout
+
+`npm run test:e2e` construit le site à part (`dist-e2e/`), y place le réseau fictif de `tools/fixture_gtfs.py` (lignes 1, 52 et M1, semaine et week-end, décembre 2026 – janvier 2027), puis le pilote dans Chromium en format téléphone et ordinateur. L’horloge est fixée au lundi 14 décembre 2026 à 10 h. Rien ne sort de la machine : le relais (flux GTFS-RT encodés par `e2e/gtfsrt.ts`), les tuiles et Photon sont simulés par `e2e/helpers.ts`.
+
+| Fichier | Ce qui est vérifié |
+| --- | --- |
+| `timetable.spec.ts` | recherche, départs avec retards en direct, filtre par ligne, course, relais en panne, lignes et métro, infos trafic, adresse |
+| `journey.spec.ts` | itinéraire tapé dans la recherche, correspondance, métro direct, « Arriver à… » |
+| `favourites.spec.ts` | arrêt, ligne et trajet favoris après rechargement, suivi pas à pas qui survit au rechargement |
+| `offline.spec.ts` | un arrêt déjà ouvert marche hors ligne (service worker) |
+| `nomap*.spec.ts` | le site marche sans WebGL2 et sans la bibliothèque de carte |
+| `update.spec.ts` | nouveaux horaires ou nouvelle version publiés pendant que la page reste ouverte |
+| `edge.spec.ts` | nuit sans bus, course supprimée, lien de trajet partagé, fiche horaire par jour, adresses inconnues |
+| `a11y.spec.ts` | axe-core sur toutes les vues, en clair et en sombre |
 
 `npm run data -- --archive tec.zip` réutilise une archive déjà téléchargée.
 
@@ -66,7 +84,7 @@ data/<v>/r/<ligne>.json        {"p": [{"s": [arrêts], "h": destination, "d": se
 
 Les heures sont en minutes depuis le début du jour de service (elles peuvent dépasser 24 h), codées en écarts pour bien se compresser. Tout ce qui est sous `<v>/` est immuable : un nouvel horaire crée un nouveau dossier, et le service worker supprime l’ancien.
 
-## Limites de l’alpha
+## Limites connues
 
 - Itinéraires : bus TEC seulement, jusqu’à 4 correspondances (dans un rayon de 300 m), calculés sur les horaires théoriques ; les retards en direct s’affichent à côté.
 - Pas de tracé officiel des lignes (`shapes.txt`, trop lourd à envoyer au navigateur) : la carte relie les arrêts, une couleur par bus.

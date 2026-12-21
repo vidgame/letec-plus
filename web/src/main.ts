@@ -1022,13 +1022,17 @@ async function infoView() {
   render();
 }
 
-/** What "alpha" means here, opened from the tag next to the logo. */
-function alphaView() {
+/** "1.0.0-rc.1" → "1.0 RC 1", "1.0.0" → "1.0". */
+const versionLabel = (v: string) => v.replace(/^(\d+\.\d+)\.0/, "$1").replace(/-rc\.(\d+)$/, " RC $1").replace(/-beta\.(\d+)$/, " bêta $1");
+const VERSION = versionLabel(__APP_VERSION__);
+
+/** What the "Bêta" tag next to the logo means. */
+function stageView() {
   selectedTrip = undefined;
   appMap.route([]);
-  view.innerHTML = `${head("Version alpha")}
+  view.innerHTML = `${head(`Version ${esc(VERSION)}`)}
     <div class="pad">
-      <p>Ce site est une première version de LETEC+ pour le web, encore en test. Des erreurs ou des manques sont possibles.</p>
+      <p>LETEC+ web est en dernière phase de test avant sa version 1.0 : tout ce qui est décrit ici marche et est vérifié automatiquement à chaque modification. Si quelque chose ne va pas, signalez-le sur GitHub.</p>
       <h3>Ce qui marche</h3>
       <p class="small">Recherche d’arrêts, de lignes et d’adresses, prochains départs avec retards en direct, véhicules sur la carte, fiches horaires, infos trafic, favoris (arrêts, lignes, trajets), itinéraires jusqu’à ${MAX_TRANSFERS} correspondances avec suivi pas à pas, et horaires hors ligne.</p>
       <h3>Limites connues</h3>
@@ -1181,7 +1185,7 @@ async function optionsView() {
         <input type="checkbox" id="opt-auto"${followSettings().automatic ? " checked" : ""}></label>
       <p class="note">Le suivi marche tant que cette page reste ouverte : l’écran reste allumé pendant le trajet. L’application Android, elle, suit aussi le trajet écran éteint.</p>
       <h3>À propos</h3>
-      <p class="small">LETEC+ web, version alpha. Horaires du ${esc(m.published)} (jeu ${esc(v.v)}), ${m.routes.length} lignes.<br>
+      <p class="small">LETEC+ web, version ${esc(VERSION)}. Horaires du ${esc(m.published)} (jeu ${esc(v.v)}), ${m.routes.length} lignes.<br>
       Source : LETEC – Open Data, CC BY 4.0. Carte © OpenStreetMap, OpenFreeMap.<br>
       Projet indépendant, non affilié au TEC.</p>
       <a class="github" href="${GITHUB_URL}" target="_blank" rel="noopener noreferrer">
@@ -1661,7 +1665,7 @@ const searchPlaceRow = (s: Stops, place: number, kind = "pin") => `
 
 function setupSearch() {
   const q = $<HTMLInputElement>("#q"), results = $("#results"), clear = $("#q-clear");
-  // On narrow phones (under 360 px) the logo and the "Alpha" tag leave little room: a shorter hint that fits.
+  // On narrow phones (under 360 px) the logo and the "Bêta" tag leave little room: a shorter hint that fits.
   q.placeholder = window.innerWidth >= 360 ? "Arrêt, ligne ou itinéraire" : "Arrêt, ligne, trajet";
   const close = () => { results.hidden = true; results.innerHTML = ""; };
   const label = (text: string) => `<p class="results-label">${esc(text)}</p>`;
@@ -1860,7 +1864,7 @@ async function route_() {
     else if (kind === "j") await journeyView(args[0] ? Number(args[0]) : undefined, args[1] ? Number(args[1]) : undefined);
     else if (kind === "i") await infoView();
     else if (kind === "o") await optionsView();
-    else if (kind === "a") alphaView();
+    else if (kind === "a") stageView();
     else if (kind === "f") await favouritesView();
     else if (kind === "l" && args[1]) await linePatternView(Number(args[0]), args[1] === "a" ? "a" : Number(args[1]), args[2], args[3] ? decodeURIComponent(args[3]) : undefined);
     else if (kind === "ln") await linesView();

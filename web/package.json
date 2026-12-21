@@ -1,7 +1,7 @@
 {
   "name": "letec-plus-web",
   "private": true,
-  "version": "0.1.0-alpha",
+  "version": "1.0.0-rc.1",
   "type": "module",
   "scripts": {
     "data": "python3 tools/build_data.py --output public/data",

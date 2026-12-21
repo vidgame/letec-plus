@@ -6,7 +6,7 @@
 | | Latest version | Updated | |
 | --- | :---: | :---: | --- |
 | 📱 **Phone** (Android) | ![Android version](https://img.shields.io/github/v/release/vidgame/letec-plus?label=&color=2ea44f) | ![Release date](https://img.shields.io/github/release-date/vidgame/letec-plus?label=) | [Download the APK](https://github.com/vidgame/letec-plus/releases/latest) |
-| 🌐 **Website** (alpha) | ![Website deploy](https://img.shields.io/github/actions/workflow/status/vidgame/letec-plus/web.yml?branch=main&label=) | ![Last website change](https://img.shields.io/github/last-commit/vidgame/letec-plus/main?path=web&label=) | [Open the site](https://vidgame.github.io/letec-plus/) |
+| 🌐 **Website** (1.0 RC) | ![Website deploy](https://img.shields.io/github/actions/workflow/status/vidgame/letec-plus/web.yml?branch=main&label=) | ![Last website change](https://img.shields.io/github/last-commit/vidgame/letec-plus/main?path=web&label=) | [Open the site](https://vidgame.github.io/letec-plus/) |
 
 [![Last update](https://img.shields.io/github/last-commit/vidgame/letec-plus/main?label=last%20update)](https://github.com/vidgame/letec-plus/commits/main)
 [![Android build](https://img.shields.io/github/actions/workflow/status/vidgame/letec-plus/android.yml?branch=main&label=Android%20build)](https://github.com/vidgame/letec-plus/actions/workflows/android.yml)
@@ -19,7 +19,7 @@ Android app and website for the TEC public transport network in Wallonia, Belgiu
 
 Both are in French.
 
-**Website (alpha): [vidgame.github.io/letec-plus](https://vidgame.github.io/letec-plus/)**. It works in any recent browser, on a phone or a computer, and can be installed as an app (PWA). See [LETEC+ web](#letec-web).
+**Website (1.0 release candidate): [vidgame.github.io/letec-plus](https://vidgame.github.io/letec-plus/)**. It works in any recent browser, on a phone or a computer, and can be installed as an app (PWA). See [LETEC+ web](#letec-web).
 
 LETEC+ is an independent, unofficial app. It is not published, endorsed or supported by LETEC (TEC), the OTW or Belgian Mobility.
 
@@ -34,7 +34,7 @@ LETEC+ is an independent, unofficial app. It is not published, endorsed or suppo
 
 ## LETEC+ web
 
-The website is an alpha of LETEC+ for browsers, in [`web/`](web/README.md). It runs with no server of its own: static files on GitHub Pages, and the same relay as the app for live data.
+The website is the 1.0 release candidate of LETEC+ for browsers, in [`web/`](web/README.md). It runs with no server of its own: static files on GitHub Pages, and the same relay as the app for live data.
 
 What it does:
 
@@ -60,6 +60,7 @@ npm install
 npm run data    # download the TEC GTFS and write public/data
 npm run dev     # http://localhost:5173
 npm test
+npm run test:e2e   # browser tests on a made-up network, nothing leaves the machine
 ```
 
 Details (data format, offline cache, using another relay): [web/README.md](web/README.md).

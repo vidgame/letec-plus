@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import { RELAY } from "./src/relay.ts";
 
@@ -44,6 +45,7 @@ function contentSecurityPolicy(relay: string): Plugin {
 // Relative base: the same build works at the root of a domain or under /letec-plus/ on GitHub Pages.
 export default defineConfig(({ mode }) => ({
   base: "./",
+  define: { __APP_VERSION__: JSON.stringify(JSON.parse(readFileSync("package.json", "utf8")).version) },
   plugins: [contentSecurityPolicy(loadEnv(mode, process.cwd(), "VITE_").VITE_LETEC_API_BASE_URL || RELAY)],
   build: {
     target: "es2022",
