@@ -469,3 +469,14 @@ label.day input { position: absolute; inset: 0; opacity: 0; cursor: pointer; min
   *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
     transition-duration: 1ms !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
 }
+
+/* Thèmes à contraste élevé (Windows) : le système impose ses couleurs et retire les images de fond. Le choix en cours
+   garde un surlignage, les boutons sans bordure en reçoivent une. MapLibre fournit ses propres icônes pour ce mode :
+   le filtre du thème sombre les rendait invisibles. */
+@media (forced-colors: active) {
+  .chip.on, .square.on, .chip-btn.active, .chip-btn[aria-pressed="true"], #settings.active {
+    forced-color-adjust: none; background: Highlight !important; color: HighlightText !important; border-color: Highlight !important; }
+  :is(.chip.on, .square.on, .chip-btn.active, .chip-btn[aria-pressed="true"], #settings.active) * { color: HighlightText !important; }
+  button.chip, .chip-btn, button.primary, .go-here { border: 1px solid ButtonText; }
+  #map .maplibregl-ctrl button .maplibregl-ctrl-icon { filter: none; }
+}

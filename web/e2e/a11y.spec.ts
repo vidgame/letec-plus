@@ -107,3 +107,24 @@ test("with the system's reduce motion, nothing moves in the panel", async ({ pag
     expect(moving, view).toEqual([]);
   }
 });
+
+// Windows contrast themes (forced colors) replace the app's colours: the chosen filter or sort looked like the others,
+// and the dark theme's invert filter turned MapLibre's white contrast icons black on black.
+test("with a contrast theme, the chosen filter stands out and the map buttons keep their icons", async ({ page }) => {
+  await page.emulateMedia({ forcedColors: "active", colorScheme: "dark" });
+  await open(page, "#p/0");
+  const highlight = await page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement("i"));
+    probe.style.cssText = "forced-color-adjust: none; background: Highlight";
+    const colour = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return colour;
+  });
+  const style = (selector: string, property: string) =>
+    page.locator(selector).first().evaluate((e, p) => getComputedStyle(e).getPropertyValue(p), property);
+  await expect(page.locator('#view button.chip[aria-pressed="true"]').first()).toBeVisible();
+  expect(await style('#view button.chip[aria-pressed="true"]', "background-color")).toBe(highlight);
+  expect(await style('#view button.chip[aria-pressed="false"]', "background-color")).not.toBe(highlight);
+  expect(parseFloat(await style("#view .go-here", "border-top-width"))).toBeGreaterThan(0);
+  expect(await style("#map .maplibregl-ctrl-zoom-in .maplibregl-ctrl-icon", "filter")).toBe("none");
+});
