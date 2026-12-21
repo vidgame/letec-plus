@@ -1872,8 +1872,8 @@ function keyed(arg: string | undefined): { index: number; key: string | undefine
   return { index: Number(index), key: key ? decodeURIComponent(key) : undefined };
 }
 
-function showKey(kind: string, index: number, key: string) {
-  const hash = `#${kind}/${index}~${encodeURIComponent(key)}`;
+function showKey(kind: string, index: number, key: string, rest = "") {
+  const hash = `#${kind}/${index}~${encodeURIComponent(key)}${rest}`;
   if (location.hash !== hash) history.replaceState(history.state, "", hash);
 }
 
@@ -1889,11 +1889,11 @@ async function placeOf(arg: string | undefined): Promise<number> {
 }
 
 /** The line of a "#l/…" address, or -1 when it is no longer in the timetable. */
-async function lineOf(arg: string | undefined): Promise<number> {
+async function lineOf(arg: string | undefined, rest = ""): Promise<number> {
   const { index, key } = keyed(arg);
   const m = await meta();
   const line = key === undefined ? (m.routes[index] ? index : -1) : m.routes.findIndex(r => r.id === key);
-  if (line >= 0) showKey("l", line, m.routes[line].id);
+  if (line >= 0) showKey("l", line, m.routes[line].id, rest);
   return line;
 }
 
@@ -1925,6 +1925,13 @@ async function route_() {
     else if (kind === "o") await optionsView();
     else if (kind === "a") stageView();
     else if (kind === "f") await favouritesView();
+    else if (kind === "l" && args[1] === "a" && !args[2]) {
+      // The timetable of every direction: often kept as a bookmark, so its address is kept stable too.
+      const line = await lineOf(args[0], "/a");
+      if (generation !== routeGeneration) return;
+      if (line < 0) return gone("Cette ligne");
+      await linePatternView(line, "a", undefined, undefined);
+    }
     else if (kind === "l" && args[1]) await linePatternView(Number(args[0]), args[1] === "a" ? "a" : Number(args[1]), args[2], args[3] ? decodeURIComponent(args[3]) : undefined);
     else if (kind === "ln") await linesView();
     else if (kind === "js") await openSharedJourney(args.join("/"));

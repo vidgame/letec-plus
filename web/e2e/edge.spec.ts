@@ -45,6 +45,11 @@ test("a stop or line address kept from an older timetable still opens the same s
   await expect(page).toHaveURL(new RegExp(`#p/0~${kept}$`));
   await page.goto("./#l/2~gr%3Atec%3A52");
   await expect(page.locator("#view")).toContainText("Ligne 52");
+  const line = new URL(page.url()).hash.split("/")[1];
+  // The timetable of every direction, often kept as a bookmark, too.
+  await page.goto("./#l/0~gr%3Atec%3A52/a");
+  await expect(page.locator("#view")).toContainText("52");
+  await expect(page).toHaveURL(new RegExp(`#l/${line}/a$`));
   // A stop removed from the network says so instead of opening another one.
   await page.goto("./#p/0~NOWHERE");
   await expect(page.locator("#toast")).toContainText("Cet arrêt ne figure plus dans les horaires actuels");
