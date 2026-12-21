@@ -127,3 +127,21 @@ test("unknown addresses in the URL do not break the page", async ({ page }) => {
     await expect(page.locator("#view")).not.toContainText("Chargement");
   }
 });
+
+// The device may be set to any time zone (a traveller, a computer left on UTC): the timetable is Belgian. In
+// Pago Pago it is still Sunday 13 December, 22:00, when Brussels reaches Monday 10:00.
+test.describe("a device in another time zone", () => {
+  test.use({ timezoneId: "Pacific/Pago_Pago" });
+
+  test("still sees Brussels times and Brussels's day", async ({ page }) => {
+    await open(page, "#p/0");
+    await expect(page.locator("#deps a.dep").first()).toContainText("10:00");
+    await open(page, "#ln");
+    await page.locator("#view").getByRole("link", { name: /Ligne 1\b/ }).click();
+    await page.locator("#view").getByRole("link", { name: /Vers CHARLEROI Gare du Sud/ }).click();
+    await expect(page.locator(".day span")).toContainText("lun");
+    await expect(page.locator("#trip-chips")).toContainText("05:15");
+    await page.getByRole("link", { name: "Jour suivant" }).click();
+    await expect(page).toHaveURL(/2026-12-15/);
+  });
+});

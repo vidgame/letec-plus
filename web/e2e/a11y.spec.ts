@@ -128,3 +128,17 @@ test("with a contrast theme, the chosen filter stands out and the map buttons ke
   expect(parseFloat(await style("#view .go-here", "border-top-width"))).toBeGreaterThan(0);
   expect(await style("#map .maplibregl-ctrl-zoom-in .maplibregl-ctrl-icon", "filter")).toBe("none");
 });
+
+// MapLibre speaks English unless told otherwise, and its credits sat outside every landmark of the page: axe's
+// "region" rule failed whenever the map had drawn them before the scan.
+test("the map and its buttons are named in French, inside a landmark", async ({ page }) => {
+  await open(page, "#p/0");
+  await expect(page.locator("#map .maplibregl-ctrl-attrib-inner")).toBeAttached();
+  await expect(page.getByRole("region", { name: "Carte", exact: true })).toBeVisible();
+  for (const name of ["Zoom avant", "Zoom arrière", "Ma position"]) {
+    await expect(page.locator("#map").getByRole("button", { name, exact: true })).toBeAttached();
+  }
+  await expect(page.locator("#map").getByRole("button", { name: /Zoom in|Find my location|Toggle attribution/ })).toHaveCount(0);
+  const { violations } = await new AxeBuilder({ page }).withRules(["region"]).analyze();
+  expect(violations.map(v => v.nodes.map(n => n.target.join(" ")).join(", "))).toEqual([]);
+});

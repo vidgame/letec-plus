@@ -104,6 +104,24 @@ function visiblePadding() {
   return { top, bottom: bottom + margin, left: margin, right: margin };
 }
 
+/** MapLibre's words in French (its default locale is English). */
+export const FRENCH: Record<string, string> = {
+  "AttributionControl.ToggleAttribution": "Afficher ou masquer les crédits",
+  "AttributionControl.MapFeedback": "Signaler une erreur sur la carte",
+  "GeolocateControl.FindMyLocation": "Ma position",
+  "GeolocateControl.LocationNotAvailable": "Position indisponible",
+  "LogoControl.Title": "Logo MapLibre",
+  "Map.Title": "Carte du réseau",
+  "Marker.Title": "Repère sur la carte",
+  "NavigationControl.ResetBearing": "Faire glisser pour tourner la carte, cliquer pour remettre le nord en haut",
+  "NavigationControl.ZoomIn": "Zoom avant",
+  "NavigationControl.ZoomOut": "Zoom arrière",
+  "Popup.Close": "Fermer",
+  "CooperativeGesturesHandler.WindowsHelpText": "Ctrl + molette pour zoomer sur la carte",
+  "CooperativeGesturesHandler.MacHelpText": "⌘ + molette pour zoomer sur la carte",
+  "CooperativeGesturesHandler.MobileHelpText": "Deux doigts pour déplacer la carte",
+};
+
 export function createMap(container: HTMLElement, handlers: MapHandlers, toggle: HTMLButtonElement) {
   // A view left far out (all of Europe) or away from the network is not worth restoring.
   const last = stored<{ c: [number, number]; z: number }>("letec.view");
@@ -114,6 +132,8 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     // First visit: the whole network in the part of the window the panel leaves free; later, where the user left it.
     ...(saved ? { center: saved.c, zoom: saved.z } : { bounds: WALLONIA, fitBoundsOptions: { padding: visiblePadding() } }),
     attributionControl: false,
+    // The site is in French: MapLibre's buttons, map and markers were announced in English ("Zoom in", "Map marker").
+    locale: FRENCH,
   });
   // As in Google Maps, every map button bottom right, on phones too (where they ride above the sheet): from the
   // bottom up, the credits, the itinerary button (phones only: computers keep it in the search bar), zoom, then
