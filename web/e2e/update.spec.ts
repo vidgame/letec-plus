@@ -34,3 +34,17 @@ test("timetables published while the page is open: a bar offers to reload", asyn
   await page.locator("#update").getByRole("button", { name: "Plus tard" }).click();
   await expect(page.locator("#update")).toBeHidden();
 });
+
+test.describe("with the service worker", () => {
+  test.use({ serviceWorkers: "allow" });
+
+  test("a new version of the site taking over shows the reload bar", async ({ page }) => {
+    await open(page, "#ln");
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.reload();
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+    await expect(page.locator("#view").getByRole("link", { name: /Ligne 52/ })).toBeVisible();
+    await page.evaluate(() => navigator.serviceWorker.dispatchEvent(new Event("controllerchange")));
+    await expect(page.locator("#update")).toContainText("Nouvelle version de LETEC+ disponible");
+  });
+});
