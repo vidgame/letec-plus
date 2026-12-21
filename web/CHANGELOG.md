@@ -1,0 +1,19 @@
+# Notes de version — LETEC+ web
+
+## Version 1.0 RC 1 (version candidate)
+
+LETEC+ web sort de la phase alpha : toutes les fonctions sont là, il reste la dernière série de vérifications avant la version 1.0. La pastille « Bêta » le rappelle à côté de la recherche.
+
+**Nouveautés**
+
+- Appui long sur l’icône de l’app installée : raccourcis vers l’itinéraire, les favoris et les infos trafic.
+- Quand de nouveaux horaires ou une nouvelle version du site sont publiés pendant que la page reste ouverte, un bandeau propose de recharger.
+- Si les horaires chargés arrivent à leur fin (mise à jour du TEC pas encore publiée), l’arrêt et la ligne le disent au lieu de sembler sans service.
+
+**Corrections**
+
+- Sans WebGL (anciens appareils, accélération graphique coupée) ou quand la carte ne se télécharge pas, le site reste utilisable : départs, recherche, itinéraires et arrêts proches marchent sans carte.
+- Une page ouverte pendant la mise à jour nocturne des horaires se recharge d’elle-même au lieu d’afficher « Impossible de charger les horaires ».
+- Hors ligne dès la première visite : un arrêt consulté une fois s’affiche sans réseau.
+- Thème sombre : champs de date, menus, barres de défilement, boutons de la carte et barre d’état suivent le thème.
+- Accessibilité : nom du logo et état du filtre « Toutes » annoncés correctement.
