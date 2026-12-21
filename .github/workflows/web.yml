@@ -41,9 +41,13 @@ jobs:
       - run: npm test
       # Browser tests on a build of their own, with the made-up network of tools/fixture_gtfs.py (dist-e2e): the
       # relay, the map tiles and Photon are answered by the tests, so they never depend on TEC or on the network.
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
-      - if: failure()
+      # Not on the nightly run: it only publishes new TEC timetables with code already tested on its push, and a
+      # flaky test or a failed browser download must not hold the timetables back until they run out.
+      - if: github.event_name != 'schedule'
+        run: npx playwright install --with-deps chromium
+      - if: github.event_name != 'schedule'
+        run: npm run test:e2e
+      - if: failure() && github.event_name != 'schedule'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: e2e-results

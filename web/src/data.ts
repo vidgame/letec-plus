@@ -64,12 +64,17 @@ export class OutdatedTimetable extends Error {
 }
 export const isOutdated = (error: unknown) => String(error).includes("OutdatedTimetable");
 
-/** Whether the site now publishes another timetable than the one this page loaded (false when it cannot tell). */
+/**
+ * Whether the site now publishes another timetable than the one this page loaded (false when it cannot tell). Asked
+ * as "version.json?check": the service worker then only passes the question on. A plain read of version.json makes
+ * it drop the files of any other timetable, which this page still runs on until it is reloaded: an installed app
+ * would lose its offline timetable at the half-hourly check.
+ */
 export async function newerVersion(): Promise<boolean> {
   const loaded = await versionPromise?.catch(() => undefined);
   if (!loaded) return false;
   try {
-    const fresh = await json<{ v: string }>(DATA + "version.json", { cache: "no-cache" });
+    const fresh = await json<{ v: string }>(DATA + "version.json?check", { cache: "no-store" });
     return fresh.v !== loaded.v;
   } catch {
     return false;
