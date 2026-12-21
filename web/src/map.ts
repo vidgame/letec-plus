@@ -27,8 +27,10 @@ function stored<T>(key: string): T | null {
 /** The round "Itinéraire" button of the map, as in Google Maps: it opens the itinerary planner. */
 const directionsButton: IControl = {
   onAdd() {
-    const box = document.createElement("div");
+    // A landmark of its own, as the shortcuts and the settings: on phones it floats over the map, outside the panel.
+    const box = document.createElement("nav");
     box.className = "maplibregl-ctrl fab-ctrl";
+    box.setAttribute("aria-label", "Itinéraire");
     box.innerHTML = `<a href="#j" class="fab" aria-label="Itinéraire" title="Itinéraire">
       <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 21.5 12 12 21.5 2.5 12z"/><path d="M9 14v-2.5a1.5 1.5 0 0 1 1.5-1.5H15m-2-2 2 2-2 2"/></svg></a>`;
     return box;

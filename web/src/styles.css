@@ -151,6 +151,7 @@ progress { width: 100%; accent-color: var(--primary); }
 .chips { display: flex; gap: 8px; overflow-x: auto; padding: 6px 0 10px; scroll-snap-type: x proximity; }
 .chip { flex: none; scroll-snap-align: center; min-width: 76px; padding: 12px 14px; border-radius: 16px; text-align: center; font-weight: 700; font-size: 17px; font-variant-numeric: tabular-nums; color: var(--ink); background: var(--soft); }
 .chip.past { color: var(--muted); font-weight: 500; }
+.chip.past small { opacity: 1; }
 .chip.on { background: var(--primary); color: var(--on-primary); }
 .towards .square { width: 46px; height: 46px; border-radius: 16px; border-color: transparent; color: var(--primary); }
 .head .badge.blue { font-size: 18px; }

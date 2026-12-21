@@ -3,7 +3,12 @@ import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { open } from "./helpers.ts";
 
-const VIEWS = ["", "#p/0", "#l/0", "#ln", "#i", "#f", "#o", "#a", "#j/4/6", "#n"];
+const VIEWS = ["", "#p/0", "#l/0", "#l/2/0", "#l/2/a", "#ln", "#i", "#f", "#o", "#a", "#j/4/6", "#n", "#m/50.411/4.444/Ici"];
+// Beyond the serious problems: the page's landmarks (each part of the page reachable by landmark navigation).
+const STRUCTURE = new Set(["region", "landmark-main-is-top-level", "landmark-no-duplicate-main", "landmark-unique"]);
+
+// Thirteen views and a trip, each scanned by axe: longer than the default 30 s on a loaded machine.
+test.describe.configure({ timeout: 90_000 });
 
 for (const scheme of ["light", "dark"] as const) {
   test(`no serious accessibility problem (${scheme})`, async ({ page }) => {
@@ -15,9 +20,17 @@ for (const scheme of ["light", "dark"] as const) {
       await page.waitForLoadState("networkidle");
       await page.waitForTimeout(400);
       const { violations } = await new AxeBuilder({ page }).exclude(".maplibregl-canvas").analyze();
-      for (const v of violations.filter(v => v.impact === "serious" || v.impact === "critical"))
+      for (const v of violations.filter(v => v.impact === "serious" || v.impact === "critical" || STRUCTURE.has(v.id)))
         found.push(`${view || "#"} ${v.id}: ${v.help}\n    ${v.nodes.slice(0, 4).map(n => n.target.join(" ") + " — " + n.failureSummary?.split("\n").slice(1, 2).join("")).join("\n    ")}`);
     }
+    // A trip, reached from the stop's next departure.
+    await page.goto("./#p/0");
+    await page.locator("#view a[href^='#t/']").first().click();
+    await expect(page.locator("#view")).not.toBeEmpty();
+    await page.waitForTimeout(400);
+    const { violations } = await new AxeBuilder({ page }).exclude(".maplibregl-canvas").analyze();
+    for (const v of violations.filter(v => v.impact === "serious" || v.impact === "critical" || STRUCTURE.has(v.id)))
+      found.push(`trajet ${v.id}: ${v.help}\n    ${v.nodes.slice(0, 4).map(n => n.target.join(" ")).join("\n    ")}`);
     expect(found, found.join("\n")).toEqual([]);
   });
 }

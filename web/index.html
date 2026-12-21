@@ -35,11 +35,11 @@
   <div id="map"></div>
   <!-- Google Maps-like: the map fills the window; search and shortcuts float over it; a panel opens when needed
        (a side bar on computers, a sheet that slides up on phones). -->
-  <aside id="panel" aria-label="Détails">
+  <main id="panel" aria-label="Détails">
     <button id="handle" aria-label="Agrandir ou réduire le panneau"><span></span></button>
     <div id="announce" class="sr-only" aria-live="polite"></div>
-    <main id="view"></main>
-  </aside>
+    <div id="view"></div>
+  </main>
   <button id="panel-toggle" aria-label="Masquer le panneau" title="Masquer le panneau">
     <svg class="i" width="20" height="20" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg>
   </button>
@@ -65,9 +65,9 @@
     <a href="#i" class="chip-btn"><svg class="i" width="18" height="18" viewBox="0 0 24 24"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/></svg>Infos trafic</a>
     <a href="#f" class="chip-btn"><svg class="i" width="18" height="18" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>Favoris</a>
   </nav>
-  <a href="#o" id="settings" aria-label="Réglages" title="Réglages">
+  <nav aria-label="Réglages"><a href="#o" id="settings" aria-label="Réglages" title="Réglages">
     <svg class="i" width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
-  </a>
+  </a></nav>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

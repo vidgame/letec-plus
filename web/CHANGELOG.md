@@ -17,4 +17,4 @@ LETEC+ web sort de la phase alpha : toutes les fonctions sont là, il reste la d
 - Une page ouverte pendant la mise à jour nocturne des horaires se recharge d’elle-même au lieu d’afficher « Impossible de charger les horaires ».
 - Hors ligne dès la première visite : un arrêt consulté une fois s’affiche sans réseau.
 - Thème sombre : champs de date, menus, barres de défilement, boutons de la carte et barre d’état suivent le thème.
-- Accessibilité : nom du logo et état du filtre « Toutes » annoncés correctement.
+- Accessibilité : nom du logo et état du filtre « Toutes » annoncés correctement ; heures déjà passées de l’horaire d’une ligne lisibles en mode clair ; le panneau, les raccourcis, les réglages et le bouton Itinéraire sont des repères de page (navigation par repères des lecteurs d’écran).
