@@ -16,7 +16,8 @@ test("old timetable gone from the site: the page reloads onto the new one", asyn
   await page.route(/\/data\/[0-9a-f]{12}\/r\//, route => published ? route.fulfill({ status: 404, body: "" }) : route.fallback());
   published = true;
   await page.locator("#view").getByRole("link", { name: /Ligne 52/ }).click();
-  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("letec.reloaded"))).not.toBeNull();
+  // Asked while the page reloads, the question fails: ask again once the new page is there.
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("letec.reloaded")).catch(() => null)).not.toBeNull();
 });
 
 test("timetables published while the page is open: a bar offers to reload", async ({ page }) => {
