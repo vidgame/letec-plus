@@ -1,17 +1,18 @@
-// Accessibility: axe-core on every main view, light and dark. Serious and critical problems fail the test.
+// Accessibility: axe-core on every main view, light and dark. Any problem fails the test, minor ones included.
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { open } from "./helpers.ts";
 
 const VIEWS = ["", "#p/0", "#l/0", "#l/2/0", "#l/2/a", "#ln", "#i", "#f", "#o", "#a", "#j/4/6", "#n", "#m/50.411/4.444/Ici"];
-// Beyond the serious problems: the page's landmarks (each part of the page reachable by landmark navigation).
-const STRUCTURE = new Set(["region", "landmark-main-is-top-level", "landmark-no-duplicate-main", "landmark-unique"]);
+// Every rule but one: axe takes the app's addresses ("#l/2/a/…", links between views) for skip links to an element of
+// the page, which they are not.
+const counts = (v: { id: string }) => v.id !== "skip-link";
 
 // Thirteen views and a trip, each scanned by axe: longer than the default 30 s on a loaded machine.
 test.describe.configure({ timeout: 90_000 });
 
 for (const scheme of ["light", "dark"] as const) {
-  test(`no serious accessibility problem (${scheme})`, async ({ page }) => {
+  test(`no accessibility problem (${scheme})`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });
     await open(page, "", { alerts: [{ id: "a1", header: "Travaux", description: "Arrêt déplacé", routes: ["gr:tec:52"] }] });
     const found: string[] = [];
@@ -20,7 +21,7 @@ for (const scheme of ["light", "dark"] as const) {
       await page.waitForLoadState("networkidle");
       await page.waitForTimeout(400);
       const { violations } = await new AxeBuilder({ page }).exclude(".maplibregl-canvas").analyze();
-      for (const v of violations.filter(v => v.impact === "serious" || v.impact === "critical" || STRUCTURE.has(v.id)))
+      for (const v of violations.filter(counts))
         found.push(`${view || "#"} ${v.id}: ${v.help}\n    ${v.nodes.slice(0, 4).map(n => n.target.join(" ") + " — " + n.failureSummary?.split("\n").slice(1, 2).join("")).join("\n    ")}`);
     }
     // A trip, reached from the stop's next departure.
@@ -29,7 +30,7 @@ for (const scheme of ["light", "dark"] as const) {
     await expect(page.locator("#view")).not.toBeEmpty();
     await page.waitForTimeout(400);
     const { violations } = await new AxeBuilder({ page }).exclude(".maplibregl-canvas").analyze();
-    for (const v of violations.filter(v => v.impact === "serious" || v.impact === "critical" || STRUCTURE.has(v.id)))
+    for (const v of violations.filter(counts))
       found.push(`trajet ${v.id}: ${v.help}\n    ${v.nodes.slice(0, 4).map(n => n.target.join(" ")).join("\n    ")}`);
     expect(found, found.join("\n")).toEqual([]);
   });
@@ -55,7 +56,7 @@ test("a link followed from the keyboard puts the focus on the new view, not back
 test("search results and suggestions: valid for screen readers, walked with the arrow keys", async ({ page }) => {
   await open(page, "", {});
   const serious = async () => (await new AxeBuilder({ page }).exclude(".maplibregl-canvas").analyze()).violations
-    .filter(v => v.impact === "serious" || v.impact === "critical" || STRUCTURE.has(v.id)).map(v => `${v.id}: ${v.nodes.map(n => n.target.join(" ")).join(", ")}`);
+    .filter(counts).map(v => `${v.id}: ${v.nodes.map(n => n.target.join(" ")).join(", ")}`);
   const focused = () => page.evaluate(() => document.activeElement?.id || document.activeElement?.textContent?.trim().slice(0, 25) || "");
 
   // The search: down into the results, between them, and back up to the field.
