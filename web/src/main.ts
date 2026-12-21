@@ -10,6 +10,7 @@ import {
 import { Follower, readFollow, type Step } from "./follow.ts";
 import type { Alert, TripUpdate, Vehicle } from "./gtfsrt.ts";
 import type { AppMap, Feature, VehicleKind } from "./map.ts";
+import { noMap, type MapProblem } from "./nomap.ts";
 import { legClass, legColor, METRO, NAVY } from "./palette.ts";
 import { debounced, searchAddresses, type FoundPlace } from "./places.ts";
 import {
@@ -175,7 +176,7 @@ async function home() {
   view.innerHTML = `
     <div class="pad">
       <div class="section"><h3>Arrêts à proximité</h3><button id="near" class="square" aria-label="Ma position" title="Ma position">${icon("locate")}</button></div>
-      <p id="near-note" class="muted small">Dans un rayon de 2 km autour du centre de la carte.</p>
+      <p id="near-note" class="muted small">${document.body.classList.contains("no-map") ? "Autour de Charleroi : touchez la cible pour les arrêts autour de vous." : "Dans un rayon de 2 km autour du centre de la carte."}</p>
       <div id="nearby" class="card"></div>
       ${favs.length ? `<h3>Favoris</h3><div class="card">${favs.slice(0, 5).map(place => placeRow(s, place, "")).join("")}</div>` : ""}
     </div>`;
@@ -1868,6 +1869,23 @@ async function route_() {
   view.scrollTop = 0;
 }
 
+/** The map, or a stand-in (nomap.ts) when it cannot be shown: the rest of the site never depends on it. */
+async function openMap(): Promise<AppMap> {
+  let problem: MapProblem = "download";
+  try {
+    const { createMap } = await import("./map.ts");
+    problem = "webgl";
+    return createMap($("#map"), {
+      stop: async stop => { const s = await stops(); location.hash = `#p/${s.place[stop]}`; },
+      vehicle: id => { if (id.startsWith("#t/")) location.hash = id; else vehicleView(id); },
+      pin: (lat, lon) => { location.hash = `#m/${lat.toFixed(5)}/${lon.toFixed(5)}`; },
+    }, $<HTMLButtonElement>("#vehicles-chip"));
+  } catch (error) {
+    console.warn("Carte indisponible", error);
+    return noMap($("#map"), problem);
+  }
+}
+
 async function start() {
   // Timetables first: they download while the much larger map library is still on its way.
   meta().catch(() => {});
@@ -1884,12 +1902,7 @@ async function start() {
     e.preventDefault();
     if (history.length > 1) history.back(); else location.hash = "#";
   });
-  const { createMap } = await import("./map.ts");
-  appMap = createMap($("#map"), {
-    stop: async stop => { const s = await stops(); location.hash = `#p/${s.place[stop]}`; },
-    vehicle: id => { if (id.startsWith("#t/")) location.hash = id; else vehicleView(id); },
-    pin: (lat, lon) => { location.hash = `#m/${lat.toFixed(5)}/${lon.toFixed(5)}`; },
-  }, $<HTMLButtonElement>("#vehicles-chip"));
+  appMap = await openMap();
   window.addEventListener("hashchange", route_);
   loading();
   if (location.hash !== "#s" && readFollow()) {
@@ -1914,6 +1927,5 @@ async function start() {
 
 start().catch(error => {
   console.error(error);
-  // The map library did not arrive (offline before the first visit, or a just-replaced build): say so plainly.
-  view.innerHTML = `<p class="empty">Impossible de charger la carte. Vérifiez la connexion puis rechargez la page.</p>`;
+  view.innerHTML = `<p class="empty">LETEC+ n’a pas pu démarrer. Vérifiez la connexion puis rechargez la page.</p>`;
 });

@@ -8,6 +8,7 @@ setWorkerUrl(workerUrl);
 import type { Stops } from "./data.ts";
 import { detailedMap } from "./favourites.ts";
 import { METRO, NAVY } from "./palette.ts";
+import { toast } from "./toast.ts";
 
 // Android app colours (res/values/colors.xml): transit_primary and explorer_forest.
 const DARK = typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
@@ -83,22 +84,6 @@ export interface MapHandlers {
 const WALLONIA: LngLatBoundsLike = [[2.85, 49.5], [6.4, 50.8]];
 
 export const isWide = () => window.innerWidth >= 800;
-
-/** A short message at the bottom of the map, gone after a few seconds. One at a time. */
-let toastTimer: number | undefined;
-function toast(text: string) {
-  let box = document.getElementById("toast");
-  if (!box) {
-    box = document.createElement("div");
-    box.id = "toast";
-    box.setAttribute("role", "status");
-    document.body.append(box);
-  }
-  box.textContent = text;
-  box.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => { box!.hidden = true; }, 6000);
-}
 
 /** Room the floating search, shortcuts and panel take over the map, so fitted things land in the free part. */
 function visiblePadding() {
