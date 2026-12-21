@@ -12,6 +12,7 @@ import type { Alert, TripUpdate, Vehicle } from "./gtfsrt.ts";
 import type { AppMap, Feature, VehicleKind } from "./map.ts";
 import { noMap, type MapProblem } from "./nomap.ts";
 import { keepLoadedFiles, watchForUpdates } from "./update.ts";
+import { toast } from "./toast.ts";
 import { legClass, legColor, METRO, NAVY } from "./palette.ts";
 import { debounced, searchAddresses, type FoundPlace } from "./places.ts";
 import {
@@ -1861,6 +1862,46 @@ function reloadOnce(): boolean {
   return true;
 }
 
+// ---------- addresses that survive a new timetable ----------
+// Stops and lines are numbered in the order of each timetable, and that order changes with every publication: a stop
+// kept as a bookmark or on the home screen ("#p/12") could open another stop the next week. The address shown carries
+// the stop or line id as well ("#p/12~<stop id>"); opened later, the id finds the right one again.
+
+function keyed(arg: string | undefined): { index: number; key: string | undefined } {
+  const [index, key] = (arg ?? "").split("~");
+  return { index: Number(index), key: key ? decodeURIComponent(key) : undefined };
+}
+
+function showKey(kind: string, index: number, key: string) {
+  const hash = `#${kind}/${index}~${encodeURIComponent(key)}`;
+  if (location.hash !== hash) history.replaceState(history.state, "", hash);
+}
+
+/** The place of a "#p/…" address, or -1 when its stop is no longer in the timetable. */
+async function placeOf(arg: string | undefined): Promise<number> {
+  const { index, key } = keyed(arg);
+  const s = await stops();
+  const stop = key === undefined ? s.placeStops[index]?.[0] : s.id.indexOf(key);
+  if (stop === undefined || stop < 0) return -1;
+  const place = s.place[stop];
+  showKey("p", place, s.id[stop]);
+  return place;
+}
+
+/** The line of a "#l/…" address, or -1 when it is no longer in the timetable. */
+async function lineOf(arg: string | undefined): Promise<number> {
+  const { index, key } = keyed(arg);
+  const m = await meta();
+  const line = key === undefined ? (m.routes[index] ? index : -1) : m.routes.findIndex(r => r.id === key);
+  if (line >= 0) showKey("l", line, m.routes[line].id);
+  return line;
+}
+
+function gone(what: string) {
+  toast(`${what} ne figure plus dans les horaires actuels du TEC.`);
+  location.replace("#");
+}
+
 let routeGeneration = 0;
 async function route_() {
   const generation = ++routeGeneration;
@@ -1872,7 +1913,12 @@ async function route_() {
   if (kind !== "m") appMap?.pin(null);
   drawFollowChip();
   try {
-    if (kind === "p") await placeView(Number(args[0]));
+    if (kind === "p") {
+      const place = await placeOf(args[0]);
+      if (generation !== routeGeneration) return;
+      if (place < 0) return gone("Cet arrêt");
+      await placeView(place);
+    }
     else if (kind === "t") await tripView(Number(args[0]), Number(args[1]), decodeURIComponent(args[2]), args[3], Number(args[4]));
     else if (kind === "j") await journeyView(args[0] ? Number(args[0]) : undefined, args[1] ? Number(args[1]) : undefined);
     else if (kind === "i") await infoView();
@@ -1884,7 +1930,12 @@ async function route_() {
     else if (kind === "js") await openSharedJourney(args.join("/"));
     else if (kind === "m") await pinView(Number(args[0]), Number(args[1]), args[2] ? decodeURIComponent(args[2]) : undefined);
     else if (kind === "s") await followView();
-    else if (kind === "l") await lineView(Number(args[0]));
+    else if (kind === "l") {
+      const line = await lineOf(args[0]);
+      if (generation !== routeGeneration) return;
+      if (line < 0) return gone("Cette ligne");
+      await lineView(line);
+    }
     else if (kind === "n") await home();
     else await home();
     // Selection may have changed (trip opened or left): restyle the vehicles now rather than at the next poll.

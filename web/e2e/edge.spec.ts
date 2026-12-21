@@ -33,6 +33,24 @@ test("a timetable that has run out says so instead of looking like a quiet stop"
   await expect(page.locator("#view .coverage")).toHaveCount(0);
 });
 
+test("a stop or line address kept from an older timetable still opens the same stop or line", async ({ page }) => {
+  await open(page, "#p/0");
+  await expect(page.locator("#view .title")).toHaveText("CHARLEROI Gare du Sud");
+  // The address shown carries the stop id next to its number.
+  await expect(page).toHaveURL(/#p\/0~CGS\d$/);
+  const kept = new URL(page.url()).hash.split("~")[1];
+  // Next week's timetable numbers the stops differently: the id finds the right one again.
+  await page.goto(`./#p/3~${kept}`);
+  await expect(page.locator("#view .title")).toHaveText("CHARLEROI Gare du Sud");
+  await expect(page).toHaveURL(new RegExp(`#p/0~${kept}$`));
+  await page.goto("./#l/2~gr%3Atec%3A52");
+  await expect(page.locator("#view")).toContainText("Ligne 52");
+  // A stop removed from the network says so instead of opening another one.
+  await page.goto("./#p/0~NOWHERE");
+  await expect(page.locator("#toast")).toContainText("Cet arrêt ne figure plus dans les horaires actuels");
+  await expect(page).toHaveURL(/#$/);
+});
+
 test("a cancelled trip is shown as such at the stop", async ({ page }) => {
   await open(page, "#p/0", { trips: [{ tripId: "gt:tec:52-0-1000-W", startDate: TODAY, routeId: "gr:tec:52", canceled: true }] });
   const row = page.locator("#deps a.dep", { hasText: "COUILLET" }).first();
