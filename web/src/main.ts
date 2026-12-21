@@ -269,7 +269,7 @@ async function placeView(place: number) {
     const routes = [...new Map([...list, ...later].map(d => [d.route.index, d.route])).values()]
       .sort((a, b) => a.short.localeCompare(b.short, "fr", { numeric: true }));
     lines.hidden = routes.length < 2;
-    lines.innerHTML = `<button class="chip${only === undefined ? " on" : ""}" data-r="">Toutes</button>` +
+    lines.innerHTML = `<button class="chip${only === undefined ? " on" : ""}" data-r="" aria-pressed="${only === undefined}">Toutes</button>` +
       routes.map(r => `<button class="chip${only === r.index ? " on" : ""}" data-r="${r.index}" aria-pressed="${only === r.index}">${esc(r.short)}</button>`).join("");
   };
   lines.addEventListener("click", e => {
