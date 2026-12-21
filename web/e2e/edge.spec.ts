@@ -16,6 +16,23 @@ test("at night, with no bus in the next three hours, the next ones are listed by
   await expect(page.locator("#deps a.dep").first()).toContainText("05:00");
 });
 
+test("a timetable that has run out says so instead of looking like a quiet stop", async ({ page }) => {
+  // The fixture timetable ends on Sunday 31 January 2027, as if the nightly update had stopped since.
+  await page.clock.setFixedTime(new Date("2027-02-08T09:00:00Z"));
+  await answerOutside(page);
+  await page.goto("./#p/0");
+  await expect(page.locator("#deps .empty")).toHaveText(/Les horaires chargés se sont arrêtés le 31 janvier/);
+  await page.goto("./#l/0");
+  await expect(page.locator("#view .coverage")).toContainText("se sont arrêtés le 31 janvier");
+  // A week before the end, the stop still lists its departures and the line says nothing.
+  await page.clock.setFixedTime(new Date("2027-01-25T09:00:00Z"));
+  await page.goto("./#p/0");
+  await expect(page.locator("#deps a.dep").first()).toBeVisible();
+  await page.goto("./#l/0");
+  await expect(page.locator("#view h3")).toHaveText("Directions");
+  await expect(page.locator("#view .coverage")).toHaveCount(0);
+});
+
 test("a cancelled trip is shown as such at the stop", async ({ page }) => {
   await open(page, "#p/0", { trips: [{ tripId: "gt:tec:52-0-1000-W", startDate: TODAY, routeId: "gr:tec:52", canceled: true }] });
   const row = page.locator("#deps a.dep", { hasText: "COUILLET" }).first();

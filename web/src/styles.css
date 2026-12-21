@@ -118,6 +118,8 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0 0; }
 .journey[open] summary { background: var(--primary-soft); }
 .legs { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .alert { border-bottom: 1px solid var(--line); padding: 14px 16px; }
+/* The loaded timetable has ended (nightly update not published yet). */
+.coverage { margin: 12px 0; padding: 12px 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--late) 55%, transparent); background: color-mix(in srgb, var(--late) 12%, transparent); line-height: 1.45; }
 .alert:last-child { border-bottom: 0; }
 .alert summary { cursor: pointer; font-weight: 600; }
 .alert summary div { margin-top: 8px; display: flex; gap: 4px; flex-wrap: wrap; }

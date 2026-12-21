@@ -309,7 +309,7 @@ async function placeView(place: number) {
     box.innerHTML = rows.slice(0, 40).map(({ d, live }) => row(d, live)).join("")
       + (rows.length ? (updates ? "" : `<p class="empty small">${updates === null ? "Chargement des retards en direct…" : `${esc(status("trip-update") ?? "Temps réel indisponible")} : horaires théoriques.`}</p>`) : "")
       + laterRows
-      || `<p class="empty">Aucun passage prévu dans les sept prochains jours.</p>`;
+      || `<p class="empty">${esc(coverageEnd(m, brusselsNow().date, 7) ?? "Aucun passage prévu dans les sept prochains jours.")}</p>`;
     if (focusedHref) [...box.querySelectorAll<HTMLElement>("a")].find(a => a.getAttribute("href") === focusedHref)?.focus({ preventScroll: true });
   };
   let shown = false;
@@ -506,10 +506,22 @@ function journeyProblem(m: Meta, s: Stops, date: string, minutes: number): strin
   }
   const { first, last } = calendarRange(m);
   if (date < first || date > last) {
-    const day = (d: string) => new Intl.DateTimeFormat("fr-BE", { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`)).replace(/^1 /, "1er ");
-    return `Les horaires chargés ne couvrent pas cette date : ils vont du ${day(first)} au ${day(last)}. Une nouvelle version sera chargée dès sa publication.`;
+    return `Les horaires chargés ne couvrent pas cette date : ils vont du ${longDay(first)} au ${longDay(last)}. Une nouvelle version sera chargée dès sa publication.`;
   }
   return undefined;
+}
+
+/** « 31 janvier », « 1er février ». */
+const longDay = (d: string) =>
+  new Intl.DateTimeFormat("fr-BE", { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`)).replace(/^1 /, "1er ");
+
+/** The loaded timetable ends within `days` days of `date` (the nightly update did not run): says until when it goes. */
+function coverageEnd(m: Meta, date: string, days: number): string | undefined {
+  const { last } = calendarRange(m);
+  if (last >= addDays(date, days)) return undefined;
+  return last < date
+    ? `Les horaires chargés se sont arrêtés le ${longDay(last)}. Les suivants seront chargés dès leur publication par le TEC.`
+    : `Les horaires chargés s’arrêtent le ${longDay(last)}. Les suivants seront chargés dès leur publication par le TEC.`;
 }
 
 /** A link that reopens this journey: both ends (stop or point) and the chosen time, nothing else. */
@@ -1269,6 +1281,7 @@ async function lineView(routeIndex: number) {
   const list = directions(timetable.patterns);
   view.innerHTML = `${head(`${badge(r, "blue")} Ligne ${esc(r.short)}`, lineStar(r))}
     <div class="pad"><p class="muted">${esc(r.long)}</p>
+      ${(note => note ? `<p class="coverage">${esc(note)}</p>` : "")(coverageEnd(m, today, 1))}
       <div id="line-alerts"></div>
       <h3>Directions</h3>
       <div class="card">${list.map(p => {

@@ -45,7 +45,7 @@ Sans accès au GTFS TEC, `npm run data:fixture` écrit dans `public/data` un pet
 | `offline.spec.ts` | un arrêt ouvert une seule fois marche hors ligne (service worker) |
 | `nomap*.spec.ts` | le site marche sans WebGL2 et sans la bibliothèque de carte |
 | `update.spec.ts` | nouveaux horaires ou nouvelle version publiés pendant que la page reste ouverte |
-| `edge.spec.ts` | nuit sans bus, course supprimée, lien de trajet partagé, fiche horaire par jour, adresses inconnues |
+| `edge.spec.ts` | nuit sans bus, horaires arrivés à leur fin, course supprimée, lien de trajet partagé, fiche horaire par jour, adresses inconnues |
 | `a11y.spec.ts` | axe-core sur toutes les vues, en clair et en sombre |
 
 `npm run data -- --archive tec.zip` réutilise une archive déjà téléchargée.
