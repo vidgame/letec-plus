@@ -93,3 +93,17 @@ test("search results and suggestions: valid for screen readers, walked with the 
   await page.keyboard.press("ArrowUp");
   await expect(field).toBeFocused();
 });
+
+test("with the system's reduce motion, nothing moves in the panel", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page, "", {});
+  for (const view of ["#p/0", "#l/2/a", "#j/4/6", "#o"]) {
+    await page.goto(`./${view}`);
+    await expect(page.locator("#view h2").first()).toBeVisible();
+    const moving = await page.evaluate(() => [...document.querySelectorAll("body *:not(.maplibregl-map *)")].filter(e => {
+      const c = getComputedStyle(e);
+      return parseFloat(c.transitionDuration) > 0.01 || (c.animationName !== "none" && parseFloat(c.animationDuration) > 0.01);
+    }).map(e => `${e.localName}.${[...e.classList].join(".")}`));
+    expect(moving, view).toEqual([]);
+  }
+});
