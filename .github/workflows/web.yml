@@ -39,6 +39,16 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npm test
+      # Browser tests on a build of their own, with the made-up network of tools/fixture_gtfs.py (dist-e2e): the
+      # relay, the map tiles and Photon are answered by the tests, so they never depend on TEC or on the network.
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e2e-results
+          path: web/test-results
+          retention-days: 7
       - run: python tools/build_data.py --output public/data
       - run: npm run build
         env:
