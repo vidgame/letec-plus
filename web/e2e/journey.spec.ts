@@ -22,7 +22,7 @@ test("a direct metro journey planned from the stop page", async ({ page }) => {
   await page.locator("#q").fill("gilly");
   await page.locator("#results").getByRole("link", { name: /GILLY Sart-Culpart/ }).first().click();
   await page.getByRole("link", { name: "Partir d’ici" }).click();
-  await expect(page).toHaveURL(/#j\/\d+\/$/);
+  await expect(page).toHaveURL(/#j\/\d+~GIL1\/$/);
   await page.locator("#to").fill("gare du sud");
   await page.locator("#suggest").getByText("CHARLEROI Gare du Sud").first().click();
   const first = page.locator("#view details.journey").first();

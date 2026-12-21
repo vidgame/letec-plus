@@ -1912,6 +1912,23 @@ async function placeOf(arg: string | undefined): Promise<number> {
   return place;
 }
 
+/** One end of a "#j/…/…" address: undefined when empty, -1 when its stop is no longer in the timetable. */
+async function endOf(arg: string | undefined): Promise<number | undefined> {
+  if (!arg) return undefined;
+  const { index, key } = keyed(arg);
+  const s = await stops();
+  const stop = key === undefined ? s.placeStops[index]?.[0] : s.id.indexOf(key);
+  return stop === undefined || stop < 0 ? -1 : s.place[stop];
+}
+
+/** Writes the stop ids beside the ends of an itinerary address, as for "#p/…": a bookmark keeps its stops. */
+async function showEnds(from?: number, to?: number) {
+  const s = await stops();
+  const end = (place?: number) => place === undefined ? "" : `${place}~${encodeURIComponent(s.id[s.placeStops[place][0]])}`;
+  const hash = from === undefined && to === undefined ? "#j" : `#j/${end(from)}/${end(to)}`;
+  if (location.hash !== hash) history.replaceState(history.state, "", hash);
+}
+
 /** The line of a "#l/…" address, or -1 when it is no longer in the timetable. */
 async function lineOf(arg: string | undefined, rest = ""): Promise<number> {
   const { index, key } = keyed(arg);
@@ -1965,7 +1982,15 @@ async function route_() {
       await placeView(place);
     }
     else if (kind === "t") await tripView(Number(args[0]), Number(args[1]), decodeURIComponent(args[2]), args[3], Number(args[4]));
-    else if (kind === "j") await journeyView(args[0] ? Number(args[0]) : undefined, args[1] ? Number(args[1]) : undefined);
+    else if (kind === "j") {
+      const [from, to] = await Promise.all([endOf(args[0]), endOf(args[1])]);
+      if (generation !== routeGeneration) return;
+      // A stop that left the timetable: say so, and keep the planner with the other end.
+      if (from === -1 || to === -1) toast("Cet arrêt ne figure plus dans les horaires actuels du TEC.");
+      const kept = (end?: number) => end === -1 ? undefined : end;
+      if (args[0] || args[1]) await showEnds(kept(from), kept(to));
+      await journeyView(kept(from), kept(to));
+    }
     else if (kind === "i") await infoView();
     else if (kind === "o") await optionsView();
     else if (kind === "a") stageView();

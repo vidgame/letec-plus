@@ -12,7 +12,7 @@ LETEC+ web sort de la phase alpha : toutes les fonctions sont là, il reste la d
 
 **Corrections**
 
-- Un arrêt ou une ligne gardé en favori du navigateur ou sur l’écran d’accueil ouvre toujours le bon arrêt, la bonne ligne ou le bon horaire de ligne après une mise à jour des horaires (l’adresse contient désormais l’identifiant de l’arrêt ou de la ligne). Un arrêt supprimé du réseau le dit.
+- Un arrêt ou une ligne gardé en favori du navigateur ou sur l’écran d’accueil ouvre toujours le bon arrêt, la bonne ligne, le bon horaire de ligne ou le bon itinéraire (« Aller ici », « Partir d’ici ») après une mise à jour des horaires (l’adresse contient désormais l’identifiant de l’arrêt ou de la ligne). Un arrêt supprimé du réseau le dit ; une adresse d’itinéraire vers un arrêt inexistant ouvrait « Impossible de charger les horaires ».
 - Sans WebGL (anciens appareils, accélération graphique coupée) ou quand la carte ne se télécharge pas, le site reste utilisable : départs, recherche, itinéraires et arrêts proches marchent sans carte.
 - Une page ouverte pendant la mise à jour nocturne des horaires se recharge d’elle-même au lieu d’afficher « Impossible de charger les horaires ».
 - Hors ligne dès la première visite : un arrêt consulté une fois s’affiche sans réseau.

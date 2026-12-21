@@ -54,6 +54,24 @@ test("a stop or line address kept from an older timetable still opens the same s
   await page.goto("./#p/0~NOWHERE");
   await expect(page.locator("#toast")).toContainText("Cet arrêt ne figure plus dans les horaires actuels");
   await expect(page).toHaveURL(/#$/);
+  // An itinerary too ("Aller ici" kept on the home screen): its ends carry their stop ids.
+  await page.goto("./#j/4/6");
+  await expect(page.locator("#from")).toHaveValue("GOSSELIES Place");
+  await expect(page.locator("#to")).toHaveValue("MARCINELLE Église");
+  await expect(page).toHaveURL(/#j\/4~GOS1\/6~MAR1$/);
+  await page.goto("./#");
+  await page.goto("./#j/0~MAR1/1~GOS1");
+  await expect(page.locator("#from")).toHaveValue("MARCINELLE Église");
+  await expect(page.locator("#to")).toHaveValue("GOSSELIES Place");
+  await expect(page).toHaveURL(/#j\/6~MAR1\/4~GOS1$/);
+  // A gone stop, or a number past the end of the timetable, no longer breaks the planner.
+  for (const hash of ["#j//0~NOWHERE", "#j/99999/"]) {
+    await page.goto("./#");
+    await page.goto(`./${hash}`);
+    await expect(page.locator("#toast")).toContainText("Cet arrêt ne figure plus dans les horaires actuels");
+    await expect(page.locator(".route-form")).toBeVisible();
+    await expect(page).toHaveURL(/#j$/);
+  }
 });
 
 test("a cancelled trip is shown as such at the stop", async ({ page }) => {
