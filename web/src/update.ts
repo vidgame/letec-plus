@@ -41,3 +41,20 @@ export function watchForUpdates() {
     navigator.serviceWorker.addEventListener("controllerchange", () => showUpdate("site"), { once: true });
   }
 }
+
+/** Hands the worker the files this page loaded before it was in control (first visit): build files and timetable
+ *  files, so a single visit is enough to work offline. Sent again once the worker takes control, for the files read
+ *  in between. */
+export function keepLoadedFiles() {
+  if (!("serviceWorker" in navigator)) return;
+  const send = (worker: ServiceWorker | null | undefined) => {
+    const keep = performance.getEntriesByType("resource").map(entry => entry.name)
+      .filter(url => new URL(url).origin === location.origin && /\/(assets|data)\//.test(url));
+    worker?.postMessage({ keep });
+  };
+  const controlled = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.ready.then(registration => {
+    send(registration.active);
+    if (!controlled) navigator.serviceWorker.addEventListener("controllerchange", () => send(navigator.serviceWorker.controller), { once: true });
+  }).catch(() => {});
+}

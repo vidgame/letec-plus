@@ -29,7 +29,7 @@ async function networkFirst(request, cacheName, fallback) {
     if (response.ok) cache.put(fallback ?? request, response.clone());
     return response;
   } catch (error) {
-    const cached = await cache.match(fallback ?? request);
+    const cached = await cache.match(fallback ?? request, { ignoreVary: true });
     if (cached) return cached;
     throw error;
   }
@@ -37,7 +37,9 @@ async function networkFirst(request, cacheName, fallback) {
 
 async function cacheFirst(request, cacheName) {
   const cache = await caches.open(cacheName);
-  const cached = await cache.match(request);
+  // ignoreVary: a hashed file is the same whoever asked (the page's module request sends an Origin header that a
+  // copy kept by the worker itself did not).
+  const cached = await cache.match(request, { ignoreVary: true });
   if (cached) return cached;
   const response = await fetch(request);
   if (response.ok) cache.put(request, response.clone());
@@ -52,7 +54,7 @@ const canPack = typeof CompressionStream === "function" && typeof DecompressionS
 async function packed(event) {
   const request = event.request;
   const cache = await caches.open(DATA);
-  const cached = await cache.match(request);
+  const cached = await cache.match(request, { ignoreVary: true });
   if (cached) {
     if (!cached.headers.has(PACKED)) return cached;
     return new Response(cached.body.pipeThrough(new DecompressionStream("gzip")),
@@ -62,14 +64,45 @@ async function packed(event) {
   if (!response.ok) return response;
   const type = response.headers.get("Content-Type") || "application/json";
   const body = await response.arrayBuffer();
+  // Stored before answering: a page that downloads every file and then measures the cache sees all of them.
+  await storePacked(cache, request, body, type);
+  return new Response(body, { headers: { "Content-Type": type } });
+}
+
+/** Keeps a timetable file, gzipped when the browser can. A file that cannot be stored (storage full, cache being
+ *  replaced) is still answered: storing is a bonus, not a condition. */
+async function storePacked(cache, request, body, type) {
   const store = canPack
     ? new Response(new Blob([body]).stream().pipeThrough(new CompressionStream("gzip")), { headers: { "Content-Type": type, [PACKED]: "1" } })
     : new Response(body, { headers: { "Content-Type": type } });
-  // Stored before answering: a page that downloads every file and then measures the cache sees all of them. A file
-  // that cannot be stored (storage full, cache being replaced) is still answered: storing is a bonus, not a condition.
   try { await cache.put(request, store); } catch { /* answered anyway */ }
-  return new Response(body, { headers: { "Content-Type": type } });
 }
+
+// The files the page loaded before this worker controlled it (first visit): build files, the timetable version and
+// the timetable files already read. Without them the site would only work offline after a second visit. Only files of
+// this site's assets/ and data/ folders are taken.
+async function keep(url) {
+  const scope = self.registration.scope;
+  const path = url.slice(scope.length);
+  const assets = path.startsWith("assets/");
+  if (!assets && path !== "data/version.json" && !/^data\/[0-9a-f]{12}\//.test(path)) return;
+  const cache = await caches.open(assets ? SHELL : DATA);
+  if (path !== "data/version.json" && await cache.match(url, { ignoreVary: true })) return;
+  try {
+    const response = await fetch(url, path === "data/version.json" ? { cache: "no-cache" } : {});
+    if (!response.ok) return;
+    if (assets || path === "data/version.json") await cache.put(url, response);
+    else await storePacked(cache, url, await response.arrayBuffer(), response.headers.get("Content-Type") || "application/json");
+  } catch { /* offline again: kept at the next visit */ }
+}
+
+self.addEventListener("message", event => {
+  const urls = event.data?.keep;
+  if (!Array.isArray(urls)) return;
+  const scope = self.registration.scope;
+  const wanted = urls.filter(u => typeof u === "string" && u.startsWith(scope) && !u.includes("..") && !u.includes("?")).slice(0, 300);
+  event.waitUntil(Promise.all(wanted.map(keep)));
+});
 
 let trimming = false;
 async function trimTiles() {

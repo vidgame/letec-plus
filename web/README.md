@@ -15,7 +15,7 @@ C’est la **version candidate 1.0** (`1.0.0-rc.1`) : tout ce qui est décrit ic
 | Carte | OpenFreeMap (tuiles vectorielles gratuites, sans clé), fond simple ou détaillé | 0 |
 | Adresses | Photon (komoot, données OpenStreetMap) : seul le texte tapé est envoyé, jamais la position | 0 |
 
-Le navigateur ne télécharge que les lignes qui passent par les arrêts consultés (fichier `r/<ligne>.json`, quelques Ko chacun). Le service worker les garde : un arrêt déjà consulté marche sans réseau. **Réglages → Télécharger tous les horaires** rend tout le réseau disponible hors ligne.
+Le navigateur ne télécharge que les lignes qui passent par les arrêts consultés (fichier `r/<ligne>.json`, quelques Ko chacun). Le service worker les garde : un arrêt déjà consulté marche sans réseau, dès la première visite (la page lui passe les fichiers lus avant qu’il ne prenne la main). **Réglages → Télécharger tous les horaires** rend tout le réseau disponible hors ligne.
 
 ## Développer
 
@@ -42,7 +42,7 @@ Sans accès au GTFS TEC, `npm run data:fixture` écrit dans `public/data` un pet
 | `timetable.spec.ts` | recherche, départs avec retards en direct, filtre par ligne, course, relais en panne, lignes et métro, infos trafic, adresse |
 | `journey.spec.ts` | itinéraire tapé dans la recherche, correspondance, métro direct, « Arriver à… » |
 | `favourites.spec.ts` | arrêt, ligne et trajet favoris après rechargement, suivi pas à pas qui survit au rechargement |
-| `offline.spec.ts` | un arrêt déjà ouvert marche hors ligne (service worker) |
+| `offline.spec.ts` | un arrêt ouvert une seule fois marche hors ligne (service worker) |
 | `nomap*.spec.ts` | le site marche sans WebGL2 et sans la bibliothèque de carte |
 | `update.spec.ts` | nouveaux horaires ou nouvelle version publiés pendant que la page reste ouverte |
 | `edge.spec.ts` | nuit sans bus, course supprimée, lien de trajet partagé, fiche horaire par jour, adresses inconnues |

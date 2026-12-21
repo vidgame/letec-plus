@@ -11,7 +11,7 @@ import { Follower, readFollow, type Step } from "./follow.ts";
 import type { Alert, TripUpdate, Vehicle } from "./gtfsrt.ts";
 import type { AppMap, Feature, VehicleKind } from "./map.ts";
 import { noMap, type MapProblem } from "./nomap.ts";
-import { watchForUpdates } from "./update.ts";
+import { keepLoadedFiles, watchForUpdates } from "./update.ts";
 import { legClass, legColor, METRO, NAVY } from "./palette.ts";
 import { debounced, searchAddresses, type FoundPlace } from "./places.ts";
 import {
@@ -1941,7 +1941,7 @@ async function start() {
   // Map buttons on phones ride just above the sheet, whatever its height (none on the bare map).
   const panel = $("#panel");
   new ResizeObserver(() => document.documentElement.style.setProperty("--sheet-height", `${panel.getBoundingClientRect().height}px`)).observe(panel);
-  if ("serviceWorker" in navigator && import.meta.env.PROD) navigator.serviceWorker.register("sw.js");
+  if ("serviceWorker" in navigator && import.meta.env.PROD) navigator.serviceWorker.register("sw.js").then(keepLoadedFiles, () => {});
   watchForUpdates();
   // The installed site keeps the whole timetable offline, downloaded by itself in the background.
   if (installed()) syncOffline();
