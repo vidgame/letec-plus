@@ -228,6 +228,9 @@ button.chip { border: 0; font: inherit; font-weight: 700; }
 .row-wrap .go { flex: none; width: 40px; height: 40px; margin-right: 10px; border-radius: 50%; display: grid; place-items: center; color: var(--primary); }
 .row-wrap .go:hover { background: var(--primary-soft); }
 .row-wrap .go .i { width: 22px; height: 22px; }
+.row-wrap.gone .row { cursor: default; }
+.row-wrap.gone .row:hover { background: none; }
+.row-wrap.gone .pin { color: var(--late); }
 #results .pin { width: 36px; height: 36px; border-radius: 50%; }
 #results .pin .i { width: 19px; height: 19px; }
 .journey-row .pin { background: var(--primary-soft); }

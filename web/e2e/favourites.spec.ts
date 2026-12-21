@@ -46,3 +46,29 @@ test("a favourite journey, and step-by-step tracking that survives a reload", as
   await page.goto("./#f");
   await expect(page.locator("#view")).toContainText(/GOSSELIES Place.*GILLY Sart-Culpart|GILLY/);
 });
+
+test("a favourite stop or line gone from the timetable is said, kept, and can be removed", async ({ page }) => {
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem("seeded")) return;
+    sessionStorage.setItem("seeded", "1");
+    localStorage.setItem("letec.favs", JSON.stringify([{ stopId: "NOWHERE", name: "VIEUX Arrêt" }, { stopId: "CGS1", name: "CHARLEROI Gare du Sud" }]));
+    localStorage.setItem("letec.favLines", JSON.stringify([{ routeId: "gr:tec:999", short: "999" }]));
+  });
+  await open(page, "#f");
+  const gone = page.locator(".gone-favs");
+  await expect(gone).toHaveCount(2);
+  await expect(gone.first()).toContainText("VIEUX Arrêt");
+  await expect(gone.first()).toContainText("Absent des horaires actuels du TEC");
+  await expect(gone.last()).toContainText("Ligne 999");
+  // The stops still in the timetable are listed as before; no "add one" hint over a gone line.
+  await expect(page.locator("#view")).toContainText("CHARLEROI Gare du Sud");
+  await expect(page.locator("#view")).not.toContainText("Touchez l’étoile d’une ligne");
+  // Kept until removed: a stop taken out during works comes back with the next timetable.
+  await page.reload();
+  await expect(page.locator(".gone-favs")).toHaveCount(2);
+  await page.getByRole("button", { name: "Retirer VIEUX Arrêt des favoris" }).click();
+  await page.getByRole("button", { name: "Retirer Ligne 999 des favoris" }).click();
+  await expect(page.locator(".gone-favs")).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("letec.favs")!).map((f: { stopId: string }) => f.stopId))).toEqual(["CGS1"]);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("letec.favLines")!))).toEqual([]);
+});

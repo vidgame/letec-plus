@@ -1438,13 +1438,23 @@ async function favouritesView() {
   const favs = favourites().map(f => placeOfStopId(s, f.stopId)).filter(place => place >= 0);
   const lines = favouriteLines().map(f => m.routes.find(r => r.id === f.routeId)).filter((r): r is Route => !!r);
   const trips = favouriteJourneys();
+  // Kept, not dropped: the TEC often takes a stop or a line out of the timetable during works and puts it back
+  // after. Said, so a favourite does not just vanish, with a way to remove it for good.
+  const goneStops = favourites().filter(f => placeOfStopId(s, f.stopId) < 0);
+  const goneLines = favouriteLines().filter(f => !m.routes.some(r => r.id === f.routeId));
+  const goneRow = (name: string, note: string, attribute: string, id: string) => `<div class="row-wrap gone">
+      <div class="row"><span class="pin">${icon("alert")}</span><span class="grow">${esc(name)}<small>${note}</small></span></div>
+      <button class="go" ${attribute}="${esc(id)}" aria-label="Retirer ${esc(name)} des favoris" title="Retirer des favoris">${icon("close")}</button></div>`;
+  const gone = (rows: string[]) => rows.length ? `<div class="card gone-favs">${rows.join("")}</div>` : "";
   view.innerHTML = `${head("Favoris")}
     <div class="pad">
       <div id="fav-alerts"></div>
       <h3>Arrêts favoris</h3>
-      ${favs.length ? `<div class="card">${favs.map(place => placeRow(s, place, "")).join("")}</div>` : `<p class="muted small">Ouvrez un arrêt et touchez son étoile pour retrouver ses départs ici.</p>`}
+      ${favs.length ? `<div class="card">${favs.map(place => placeRow(s, place, "")).join("")}</div>` : goneStops.length ? "" : `<p class="muted small">Ouvrez un arrêt et touchez son étoile pour retrouver ses départs ici.</p>`}
+      ${gone(goneStops.map(f => goneRow(f.name, "Absent des horaires actuels du TEC (travaux ou arrêt supprimé) : il reviendra ici s’il reparaît.", "data-forget-stop", f.stopId)))}
       <h3>Lignes favorites</h3>
-      ${lines.length ? `<div class="card">${lines.map(lineRow).join("")}</div>` : `<p class="muted small">Touchez l’étoile d’une ligne pour retrouver ses horaires ici.</p>`}
+      ${lines.length ? `<div class="card">${lines.map(lineRow).join("")}</div>` : goneLines.length ? "" : `<p class="muted small">Touchez l’étoile d’une ligne pour retrouver ses horaires ici.</p>`}
+      ${gone(goneLines.map(f => goneRow(`Ligne ${f.short}`, "Absente des horaires actuels du TEC (travaux ou ligne supprimée) : elle reviendra ici si elle reparaît.", "data-forget-line", f.routeId)))}
       <h3>Trajets favoris</h3>
       ${trips.length ? `<div class="card">${trips.map((f, i) => `<div class="row-wrap">
           <button class="row" data-trip="${i}"><span class="pin">${icon("directions")}</span><span class="grow">${esc(f.from.label)} → ${esc(f.to.label)}<small>Calculer l’itinéraire maintenant</small></span></button>
@@ -1468,6 +1478,15 @@ async function favouritesView() {
   }));
   view.querySelectorAll<HTMLButtonElement>("[data-remove]").forEach(b => b.addEventListener("click", () => {
     removeFavouriteJourney(Number(b.dataset.remove));
+    favouritesView();
+  }));
+  view.querySelectorAll<HTMLButtonElement>("[data-forget-stop]").forEach(b => b.addEventListener("click", () => {
+    saveFavourites(favourites().filter(f => f.stopId !== b.dataset.forgetStop));
+    favouritesView();
+  }));
+  view.querySelectorAll<HTMLButtonElement>("[data-forget-line]").forEach(b => b.addEventListener("click", () => {
+    const line = favouriteLines().find(f => f.routeId === b.dataset.forgetLine);
+    if (line) toggleFavouriteLine(line);
     favouritesView();
   }));
 }
