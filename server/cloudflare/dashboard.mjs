@@ -1,3 +1,4 @@
+import { MAX_HISTORY_DAYS } from "./delay-history.mjs";
 const metrics = [
   ["upstream_calls", "Appels Belgian Mobility", "#9c2679"],
   ["cache_hits", "Réponses du cache", "#236a60"],
@@ -84,7 +85,7 @@ ${fields.map(([id, label, min, max, hint]) => `<label class="field">${label}<inp
 <label class="check"><input type="checkbox" name="collect_delays" ${settings.collect_delays ? "checked" : ""}> Collecter les retards</label>
 <small>Demande une clé Belgian Mobility. ${delays.trips ? `${number.format(delays.trips)} courses sur ${delays.days} jour(s) (${delays.first} → ${delays.last}), ${number.format(delays.inMemory ?? 0)} en cours.` : "Aucune course enregistrée."}</small>
 <div class="fields"><label class="field">Intervalle (secondes)<input name="delay_collect_seconds" type="number" value="${settings.delay_collect_seconds}" min="60" max="1800" required><small>TEC garde chaque course environ une heure après son dernier arrêt : 5 min suffisent.</small></label>
-<label class="field">Conservation (jours)<input name="delay_history_days" type="number" value="${settings.delay_history_days}" min="1" max="120" required><small>Les courses plus anciennes sont effacées.</small></label></div>
+<label class="field">Conservation (jours)<input name="delay_history_days" type="number" value="${settings.delay_history_days}" min="1" max="${MAX_HISTORY_DAYS}" required><small>Les courses plus anciennes sont effacées ; l’export du lundi garde la suite.</small></label></div>
 ${delays.lastSnapshot ? `<small>Dernier instantané : ${new Date(delays.lastSnapshot * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC. Export : <code>GET /history/trips</code>, état public : <a href="/history/status">/history/status</a>.</small>` : ""}</fieldset>
 <fieldset><legend>Clé Belgian Mobility</legend><label class="field">Nouvelle clé<input name="api_key" type="password" autocomplete="new-password" maxlength="512"><small>Laisse vide pour conserver la clé actuelle. Un nouveau secret BMC_API_KEY remplace la clé saisie ici.</small></label>
 <label class="check"><input name="remove_key" type="checkbox"> Retirer la clé</label></fieldset>

@@ -1,0 +1,18 @@
+{
+  "sources": [
+    "Vacances 2026-2027 des écoles de la Fédération Wallonie-Bruxelles : https://www.lacsc.be/vos-droits/travailler-dans-lenseignement/ma-carriere-travailler-dans-lenseignement-calendrier-scolaire et https://www.rtbf.be/article/calendrier-scolaire-quelles-seront-les-dates-de-rentree-et-des-vacances-jusqu-en-2032-10761315",
+    "Jours fériés légaux belges ; dates mobiles vérifiées dans l'arrêté du 5 décembre 2025 : https://gallilex.cfwb.be/sites/default/files/textes-normatifs/2025-12/53828_0000.pdf"
+  ],
+  "valid_until": "2027-08-29",
+  "public_holidays": [
+    "2026-11-01", "2026-11-11", "2026-12-25",
+    "2027-01-01", "2027-03-29", "2027-05-01", "2027-05-06", "2027-05-17", "2027-07-21", "2027-08-15"
+  ],
+  "school_holidays": [
+    ["2026-10-19", "2026-11-01"],
+    ["2026-12-21", "2027-01-03"],
+    ["2027-02-22", "2027-03-07"],
+    ["2027-04-26", "2027-05-09"],
+    ["2027-07-03", "2027-08-29"]
+  ]
+}

@@ -1,7 +1,7 @@
 // Run with: node --test server/cloudflare/test/*.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { TecRelay } from "../worker.mjs";
+import worker, { TecRelay } from "../worker.mjs";
 import { feed, sqlStorage } from "./helpers.mjs";
 
 // crypto.subtle.timingSafeEqual only exists on Cloudflare.
@@ -181,4 +181,66 @@ test("browsers get CORS (and gzip when it helps), the app gets the same response
   const preflight = await worker.fetch(new Request(url, { method: "OPTIONS" }), {});
   assert.equal(preflight.status, 204);
   assert.equal(preflight.headers.get("Access-Control-Allow-Origin"), "*");
+});
+
+// Cloudflare's answer once a daily quota is used up: every read, or every write, throws.
+function failing(storage, state) {
+  const refuse = kind => { if (state[kind]) throw new Error(`Exceeded allowed rows ${kind} in Durable Objects free tier.`); };
+  return { values: { get: key => storage.values.get(key), set: (key, value) => { refuse("written"); return storage.values.set(key, value); } },
+    sql: { exec: (query, ...bindings) => { refuse("read"); return storage.sql.exec(query, ...bindings); } } };
+}
+const later = (t, seconds) => { const at = Date.now() + seconds * 1000; t.mock.method(Date, "now", () => at); };
+
+test("live feeds survive a storage that refuses reads, and the collection starts again after", async t => {
+  t.mock.method(console, "error", () => {});
+  const now = Math.floor(Date.now() / 1000);
+  const upstream = t.mock.method(globalThis, "fetch", async () => new Response(feed(now, []), { status: 200 }));
+  const quota = { read: true };
+  const storage = failing({ values: new Map([["settings", { delay_history_days: 42 }]]), sql: sqlStorage() }, quota);
+  const { object, ready, alarm } = relay({}, {}, storage);
+  await ready();
+  const get = path => object.fetch(new Request(`https://relay${path}`));
+  assert.equal((await get("/v1/tec/trip-update")).status, 200);
+  assert.match(upstream.mock.calls[0].arguments[1].headers["bmc-partner-key"], /key/, "the key of the secret");
+  for (const path of ["/history/status", "/history/trips", "/admin"]) assert.equal((await get(path)).status, 503);
+  await object.alarm(); // must not throw: Cloudflare gives up after 6 failures
+  assert.equal(alarm(), null);
+
+  quota.read = false;
+  assert.equal((await get("/history/status")).status, 503, "tries again at most once a minute");
+  later(t, 61);
+  const status = await get("/history/status");
+  assert.equal(status.status, 200);
+  assert.equal((await status.json()).keep_days, 14, "a longer setting saved earlier would fill the storage");
+  assert.ok(alarm(), "collecting again");
+});
+
+test("without a key, a relay that cannot read its budget does not spend the public access", async t => {
+  t.mock.method(console, "error", () => {});
+  const upstream = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 500 }));
+  const { object, ready } = relay({}, { BMC_API_KEY: "" }, failing({ values: new Map(), sql: sqlStorage() }, { read: true }));
+  await ready();
+  assert.equal((await object.fetch(new Request("https://relay/v1/tec/alert"))).status, 503);
+  assert.equal(upstream.mock.callCount(), 0);
+});
+
+test("live feeds survive a storage that refuses writes", async t => {
+  t.mock.method(console, "error", () => {});
+  const now = Math.floor(Date.now() / 1000);
+  t.mock.method(globalThis, "fetch", async () => new Response(feed(now, []), { status: 200 }));
+  const { object, ready } = relay({}, {}, failing({ values: new Map(), sql: sqlStorage() }, { written: true }));
+  await ready();
+  assert.equal((await object.fetch(new Request("https://relay/v1/tec/trip-update"))).status, 200);
+});
+
+test("a lost alarm is armed again by the next request, and the cron trigger makes one", async t => {
+  const { object, ready, alarm, storage } = relay();
+  await ready();
+  assert.ok(alarm());
+  const second = relay({}, {}, storage);
+  await second.ready();
+  second.object.state.storage.setAlarm(null);
+  later(t, 12 * 60);
+  await worker.scheduled({}, { RELAY: { idFromName: name => name, get: () => second.object } });
+  assert.ok(second.alarm(), "armed again");
 });
