@@ -18,3 +18,4 @@ LETEC+ web sort de la phase alpha : toutes les fonctions sont là, il reste la d
 - Hors ligne dès la première visite : un arrêt consulté une fois s’affiche sans réseau.
 - Thème sombre : champs de date, menus, barres de défilement, boutons de la carte et barre d’état suivent le thème.
 - Accessibilité : nom du logo et état du filtre « Toutes » annoncés correctement ; heures déjà passées de l’horaire d’une ligne lisibles en mode clair ; le panneau, les raccourcis, les réglages et le bouton Itinéraire sont des repères de page (navigation par repères des lecteurs d’écran). Au clavier, un lien suivi dans le panneau place le focus sur la nouvelle vue au lieu de le renvoyer en haut de la page.
+- Mémoire : le planificateur d’itinéraire et « À proximité », quittés au clavier ou avec le bouton Retour du navigateur, restaient en mémoire à chaque visite. Une longue session ne ralentit plus la page.

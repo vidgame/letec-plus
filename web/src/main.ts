@@ -169,6 +169,7 @@ async function refreshVehicles() {
 
 // ---------- views ----------
 async function home() {
+  const left = viewLeft();
   selectedTrip = undefined;
   appMap.route([]);
   // The bare map: its panel is hidden, nothing to list (nearby stops are one tap away on "À proximité").
@@ -186,7 +187,7 @@ async function home() {
   // Nearby stops follow the map, like the phone's "Arrêts proches" (no location permission needed).
   const box = $("#nearby");
   const showNearby = () => {
-    if (!box.isConnected) { appMap.map.off("moveend", showNearby); return; }
+    if (!box.isConnected) return;
     if (appMap.map.getZoom() < 11) {
       box.innerHTML = `<p class="empty">Zoomez sur la carte pour voir les arrêts proches.</p>`;
       return;
@@ -200,6 +201,7 @@ async function home() {
       : `<p class="empty">Aucun arrêt TEC dans un rayon de 2 km.</p>`;
   };
   appMap.map.on("moveend", showNearby);
+  left.addEventListener("abort", () => appMap.map.off("moveend", showNearby));
   showNearby();
   $("#near").addEventListener("click", () => locate((lat, lon) => {
     $("#near-note").textContent = "Autour de votre position.";
@@ -639,6 +641,7 @@ function drawJourney(s: Stops, j: Journey, from?: Place, to?: Place) {
  * being typed in ("Votre position" first, then stops, then addresses and places), "Partir maintenant" or a chosen
  * time, and results as soon as both ends are known: no "Rechercher" button. */
 async function journeyView(fromPlace?: number, toPlace?: number) {
+  const left = viewLeft();
   selectedTrip = undefined;
   appMap.route([]);
   const [m, s] = await Promise.all([meta(), stops()]);
@@ -772,10 +775,9 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
   });
   // A tap anywhere else closes the suggestions.
   const outside = (e: PointerEvent) => {
-    if (!suggest.isConnected) return document.removeEventListener("pointerdown", outside);
     if (!(e.target as Element).closest?.(".route-form, #suggest")) suggest.hidden = true;
   };
-  document.addEventListener("pointerdown", outside);
+  document.addEventListener("pointerdown", outside, { signal: left });
   $("#swap").addEventListener("click", () => {
     [journeyState.from, journeyState.to] = [journeyState.to, journeyState.from];
     [from.value, to.value] = [to.value, from.value];
@@ -1913,9 +1915,17 @@ function focusView() {
 }
 const kindShown = () => !document.body.classList.contains("home");
 
+// Listeners a view puts on the document or the map end with it: left by the keyboard or the browser's history, without
+// a tap that would have noticed it, the view would otherwise stay in memory with them.
+let viewScope = new AbortController();
+/** The signal that the view being drawn is left; read at the start of a view, before it waits for anything. */
+const viewLeft = () => viewScope.signal;
+
 let routeGeneration = 0;
 async function route_() {
   const generation = ++routeGeneration;
+  viewScope.abort();
+  viewScope = new AbortController();
   clearInterval(pollTimer);
   selectedRoute = undefined;
   selectedTrips = undefined;
