@@ -1902,6 +1902,17 @@ function gone(what: string) {
   location.replace("#");
 }
 
+/** Puts the keyboard focus on the view's title (or the panel), unless a view already focused one of its fields. */
+function focusView() {
+  const active = document.activeElement;
+  if (active && active !== document.body && active.isConnected) return;
+  const target = view.querySelector<HTMLElement>("h2") ?? (kindShown() ? $("#panel") : null);
+  if (!target) return;
+  target.tabIndex = -1;
+  target.focus({ preventScroll: true });
+}
+const kindShown = () => !document.body.classList.contains("home");
+
 let routeGeneration = 0;
 async function route_() {
   const generation = ++routeGeneration;
@@ -1909,6 +1920,8 @@ async function route_() {
   selectedRoute = undefined;
   selectedTrips = undefined;
   const [kind, ...args] = location.hash.slice(1).split("/");
+  // A link of the panel followed from the keyboard disappears with the old view: the focus then goes to the new view.
+  const focusInView = view.contains(document.activeElement);
   layout(kind);
   if (kind !== "m") appMap?.pin(null);
   drawFollowChip();
@@ -1947,6 +1960,7 @@ async function route_() {
     else await home();
     // Selection may have changed (trip opened or left): restyle the vehicles now rather than at the next poll.
     if (appMap) refreshVehicles().catch(() => {});
+    if (focusInView && generation === routeGeneration) focusView();
   } catch (error) {
     console.error(error);
     // A view left before it finished loading must not replace the one shown now with its error.

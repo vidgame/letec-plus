@@ -34,3 +34,20 @@ for (const scheme of ["light", "dark"] as const) {
     expect(found, found.join("\n")).toEqual([]);
   });
 }
+
+test("a link followed from the keyboard puts the focus on the new view, not back at the top of the page", async ({ page }) => {
+  await open(page, "#ln", {});
+  const focused = () => page.evaluate(() => document.activeElement === document.body ? "body" : document.activeElement?.textContent?.trim() ?? "");
+  await page.locator("#view a[href^='#l/']").first().focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(focused).toBe("1 Ligne 1");
+  // A departure, then back to the stop with the browser.
+  await page.goto("./#p/0");
+  await page.locator("#view a[href^='#t/']").first().focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(focused).toBe("Course");
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#view :focus")).toHaveCount(1); // Tab continues inside the view
+  await page.goBack();
+  await expect.poll(focused).toBe("Arrêt");
+});
