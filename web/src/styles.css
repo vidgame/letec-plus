@@ -199,6 +199,15 @@ button.chip { border: 0; font: inherit; font-weight: 700; }
 #map .fab:focus-visible { outline: 3px solid var(--primary-soft); outline-offset: 2px; }
 #map .fab .i { width: 26px; height: 26px; stroke-width: 2.2; }
 #map .maplibregl-ctrl-group button { border-radius: 0; }
+/* Map buttons and credits follow the dark theme (MapLibre draws them white with black icons). */
+@media (prefers-color-scheme: dark) {
+  #map .maplibregl-ctrl-group, #map .maplibregl-ctrl-attrib.maplibregl-compact { background: var(--soft); }
+  #map .maplibregl-ctrl-group button + button { border-top-color: var(--line); }
+  #map .maplibregl-ctrl-group button:not(:disabled):hover { background-color: var(--line); }
+  #map .maplibregl-ctrl button .maplibregl-ctrl-icon, #map .maplibregl-ctrl-attrib-button { filter: invert(1) hue-rotate(180deg); }
+  #map .maplibregl-ctrl-attrib, #map .maplibregl-ctrl-attrib a { color: var(--ink); }
+  #map .maplibregl-ctrl-attrib:not(.maplibregl-compact) { background: rgb(18 22 32 / .7); }
+}
 
 /* Settings: a plain gear in the top right corner, as Google Maps keeps its account button there. */
 #settings { position: fixed; z-index: 5; top: 12px; right: 12px; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
