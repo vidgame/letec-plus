@@ -51,7 +51,7 @@ DAY_TYPES = ("semaine", "vacances", "samedi", "dimanche")
 OIDC_AUDIENCE = "letec-relay"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)  # slots: six weeks of history are over 20 million of them
 class Observation:
     service_date: date
     route_id: str
@@ -140,6 +140,27 @@ def write_history_file(path: Path, rows):
             stream.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
 
 
+def history_start(rows, keep_days: int) -> str:
+    """First service date to keep: `keep_days` days up to the most recent row."""
+    last = max((row["last_seen"] for row in rows), default=None)
+    if last is None:
+        return "00000000"
+    return (datetime.fromtimestamp(last, timezone.utc).date() - timedelta(days=keep_days)).strftime("%Y%m%d")
+
+
+def merge_history(saved, fetch, since: str = "00000000", keep_days: int | None = None):
+    """Adds the relay's rows to the saved ones, sorted. The relay only keeps two weeks: the weekly file is what
+    holds the longer history. `fetch(since)` is asked for the days the saved rows may not have in full: a trip is
+    stored after its last stop, so the last two service days before the last export can still change."""
+    rows = {(row["service_date"], row["trip_id"]): row for row in saved}
+    first = max(since, history_start(rows.values(), 2))
+    for row in fetch(first):
+        rows[(row["service_date"], row["trip_id"])] = row  # the relay's row is the most recent
+    if keep_days:
+        since = max(since, history_start(rows.values(), keep_days))
+    return [rows[key] for key in sorted(rows) if key[0] >= since]
+
+
 # --- Static GTFS --------------------------------------------------------------------------------------------------
 
 def gtfs_seconds(value: str) -> int | None:
@@ -199,6 +220,12 @@ def _measured_delay(delay, timestamp, start, planned):
     return delay
 
 
+def _not_passed(timestamp, skipped, frozen) -> bool:
+    """The relay freezes a stop once it is passed. Otherwise the last value is only a forecast: the trip left the feed
+    before that stop (the TEC feed emptied or stopped for hours several times in December 2026)."""
+    return not frozen and not skipped and timestamp is not None
+
+
 def resolve(rows, schedule: dict):
     """Turns stored trips into one Observation per stop with a usable value.
 
@@ -208,7 +235,7 @@ def resolve(rows, schedule: dict):
     Returns (observations, cancelled trips as one Observation at their first stop, report)."""
     observations = []
     report = {"trips": 0, "unknown_trips": 0, "resolved_from_feed": 0, "cancelled_trips": 0, "stops": 0,
-              "unmatched_stops": 0, "no_value": 0, "implausible": 0}
+              "unmatched_stops": 0, "not_passed": 0, "no_value": 0, "implausible": 0}
     cancelled = []
     for row in rows:
         report["trips"] += 1
@@ -238,8 +265,11 @@ def resolve(rows, schedule: dict):
         by_id = {}
         for sequence, (stop_id, _, _) in trip.stops.items():
             by_id.setdefault(stop_id, []).append(sequence)
-        for key, stop_id, kind, delay, timestamp, skipped, _frozen in json.loads(row["stops"]):
+        for key, stop_id, kind, delay, timestamp, skipped, frozen in json.loads(row["stops"]):
             report["stops"] += 1
+            if _not_passed(timestamp, skipped, frozen):
+                report["not_passed"] += 1
+                continue
             if isinstance(key, int):
                 sequence = key
             else:
@@ -281,8 +311,11 @@ def _resolve_from_feed(row, day: date, report: dict):
         return None if planned is None else [Observation(day, row["route_id"], direction, "", planned, None, row["trip_id"])]
     start = service_day_start(day).timestamp()
     found = []
-    for _key, stop_id, _kind, delay, timestamp, skipped, _frozen in json.loads(row["stops"]):
+    for _key, stop_id, _kind, delay, timestamp, skipped, frozen in json.loads(row["stops"]):
         report["stops"] += 1
+        if _not_passed(timestamp, skipped, frozen):
+            report["not_passed"] += 1
+            continue
         if skipped or not stop_id or delay is None or timestamp is None:
             report["no_value"] += 1
             continue
@@ -297,14 +330,24 @@ def _resolve_from_feed(row, day: date, report: dict):
 # --- Buckets ------------------------------------------------------------------------------------------------------
 
 def load_calendar(path: Path | None) -> dict:
-    """{"public_holidays": ["2026-12-25", ...], "school_holidays": [["2026-12-21", "2027-01-03"], ...]}"""
+    """{"public_holidays": ["2026-12-25", ...], "school_holidays": [["2026-12-21", "2027-01-03"], ...],
+    "valid_until": "2027-08-29"} (server/calendar.json)"""
     if path is None:
-        return {"public_holidays": set(), "school_holidays": []}
+        return {"public_holidays": set(), "school_holidays": [], "valid_until": None}
     data = json.loads(path.read_text(encoding="utf-8"))
     return {
         "public_holidays": {date.fromisoformat(day) for day in data.get("public_holidays", [])},
         "school_holidays": [(date.fromisoformat(a), date.fromisoformat(b)) for a, b in data.get("school_holidays", [])],
+        "valid_until": date.fromisoformat(data["valid_until"]) if data.get("valid_until") else None,
     }
+
+
+def calendar_warning(days: list, calendar: dict) -> str | None:
+    """Past its last known day, holidays would silently count as ordinary days and spoil the medians."""
+    until = calendar.get("valid_until")
+    if days and until and days[-1] > until:
+        return f"Calendrier à compléter : server/calendar.json s'arrête au {until.isoformat()}."
+    return None
 
 
 def day_type(day: date, calendar: dict) -> str:
@@ -384,6 +427,11 @@ def predict(stats: dict, o: Observation, calendar: dict, predictor: str = DEFAUL
     return PREDICTORS[predictor](*_buckets(stats, o, calendar))
 
 
+def _day_types(days: list, calendar: dict) -> dict:
+    kinds = [day_type(day, calendar) for day in days]
+    return {kind: kinds.count(kind) for kind in DAY_TYPES if kind in kinds}
+
+
 def evaluate(observations, cancelled, calendar: dict, test_days: int, min_samples: int = MIN_SAMPLES) -> dict:
     """Learns on all days but the last `test_days`, then scores every predictor on those, on the same passages: the
     ones for which a stop or line bucket exists (`coverage` of the test passages). Publish only if the chosen
@@ -410,6 +458,8 @@ def evaluate(observations, cancelled, calendar: dict, test_days: int, min_sample
     return {
         "train_days": len(days) - test_days, "test_days": test_days, "test_observations": len(test),
         "coverage": round(covered / len(test), 3) if test else 0,
+        # A type of day never seen in training has no prediction: explains a low coverage (first week of holidays).
+        "train_day_types": _day_types(days[:-test_days], calendar), "test_day_types": _day_types(days[-test_days:], calendar),
         "predictors": scores, "best": best,
         # Kept for the first reports: the chosen predictor against the timetable.
         "mae_prediction_s": scores[DEFAULT_PREDICTOR]["mae_s"] if scores else None,
@@ -436,9 +486,12 @@ def encode(stats: dict, days: list, min_samples: int) -> bytes:
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
-def markdown_report(report: dict, observations: int, days: list, evaluation: dict | None, stats: dict | None) -> str:
+def markdown_report(report: dict, observations: int, days: list, evaluation: dict | None, stats: dict | None,
+                    warning: str | None = None) -> str:
     """Summary for the GitHub Actions job page."""
     lines = ["## Prévision des retards", ""]
+    if warning:
+        lines += [f"> ⚠️ {warning}", ""]
     period = f"{days[0].isoformat()} → {days[-1].isoformat()} ({len(days)} jours)" if days else "aucun jour"
     lines += [f"Historique : {report['trips']} courses, {observations} passages, {period}.", "",
               "| Résolution | |", "| --- | ---: |"]
@@ -448,6 +501,8 @@ def markdown_report(report: dict, observations: int, days: list, evaluation: dic
     if evaluation:
         lines += ["", f"Évaluation : {evaluation['train_days']} jours d'apprentissage, {evaluation['test_days']} jours de test, "
                       f"{evaluation['test_observations']} passages, couverture {round(100 * evaluation['coverage'])} %.", ""]
+        for label, key in (("Apprentissage", "train_day_types"), ("Test", "test_day_types")):
+            lines += [f"{label} : " + ", ".join(f"{count} j. {kind}" for kind, count in evaluation[key].items()) + ".", ""]
         if evaluation["predictors"]:
             lines += ["| Prévision | Erreur moyenne | ≤ 1 min | ≤ 2 min |", "| --- | ---: | ---: | ---: |"]
             for name, score in evaluation["predictors"].items():
@@ -459,11 +514,12 @@ def markdown_report(report: dict, observations: int, days: list, evaluation: dic
 
 def main():
     parser = argparse.ArgumentParser(description="Statistiques de retard à partir de l'historique du relais")
-    source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--relay", help="Adresse du relais (LETEC_HISTORY_TOKEN, ou jeton OIDC dans GitHub Actions)")
-    source.add_argument("--history", type=Path, action="append", help="Fichier NDJSON (ou .ndjson.xz) déjà téléchargé")
+    parser.add_argument("--relay", help="Adresse du relais (LETEC_HISTORY_TOKEN, ou jeton OIDC dans GitHub Actions)")
+    parser.add_argument("--history", type=Path, action="append", default=[],
+                        help="Fichier NDJSON (ou .ndjson.xz) déjà téléchargé ; avec --relay, complété par le relais")
+    parser.add_argument("--keep-days", type=int, help="Ne garde que les N derniers jours")
     parser.add_argument("--since", default="00000000", help="Premier jour de service (AAAAMMJJ)")
-    parser.add_argument("--save-history", type=Path, help="Enregistre les lignes brutes du relais (.xz pour compresser)")
+    parser.add_argument("--save-history", type=Path, help="Enregistre toutes les lignes brutes (.xz pour compresser)")
     parser.add_argument("--gtfs", type=Path, action="append", default=[],
                         help="Archive GTFS statique TEC ; répéter pour plusieurs versions, la plus récente d'abord")
     parser.add_argument("--calendar", type=Path, help="Jours fériés et vacances scolaires (JSON)")
@@ -472,20 +528,20 @@ def main():
     parser.add_argument("--output", type=Path, help="Fichier de statistiques pour l'app")
     parser.add_argument("--summary", type=Path, help="Rapport Markdown (par exemple $GITHUB_STEP_SUMMARY)")
     args = parser.parse_args()
+    if not args.relay and not args.history:
+        parser.error("--relay ou --history est nécessaire")
 
+    # Later files win; rows are read one file at a time.
+    saved = (row for path in args.history for row in read_history_file(path))
+    fetch = lambda since: ()
     if args.relay:
         authorization = history_credentials()
         if authorization is None:
             parser.error("aucun accès : LETEC_HISTORY_TOKEN, ou GitHub Actions avec id-token: write")
-        rows = list(fetch_history(args.relay, authorization, args.since))
-        if args.save_history:
-            write_history_file(args.save_history, rows)
-    else:
-        rows = {}
-        for path in args.history:
-            for row in read_history_file(path):
-                rows[(row["service_date"], row["trip_id"])] = row  # later files win
-        rows = [row for row in rows.values() if row["service_date"] >= args.since]
+        fetch = lambda since: fetch_history(args.relay, authorization, since)
+    rows = merge_history(saved, fetch, args.since, args.keep_days)
+    if args.save_history:
+        write_history_file(args.save_history, rows)
     archives = [ZipFile(path) for path in args.gtfs]
     try:
         schedule = load_schedules(archives, {row["trip_id"] for row in rows})
@@ -493,8 +549,12 @@ def main():
         for archive in archives:
             archive.close()
     observations, cancelled, report = resolve(rows, schedule)
+    del rows, schedule  # large, and no longer needed
     calendar = load_calendar(args.calendar)
     days = sorted({o.service_date for o in observations})
+    warning = calendar_warning(days, calendar)
+    if warning:
+        print(f"::warning::{warning}")
     print(json.dumps({"resolution": report, "observations": len(observations)}, ensure_ascii=False))
     evaluation = None
     if args.evaluate_days:
@@ -509,7 +569,7 @@ def main():
         print(f"{len(stats['stops'])} cases par arrêt, {len(stats['routes'])} par ligne → {args.output}")
     if args.summary:
         with args.summary.open("a", encoding="utf-8") as stream:
-            stream.write(markdown_report(report, len(observations), days, evaluation, stats))
+            stream.write(markdown_report(report, len(observations), days, evaluation, stats, warning))
 
 
 if __name__ == "__main__":

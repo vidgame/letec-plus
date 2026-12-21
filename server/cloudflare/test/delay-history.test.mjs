@@ -1,7 +1,7 @@
 // Run with: node --test server/cloudflare/test/*.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DelayCollector, TRIP_GONE_SECONDS } from "../delay-history.mjs";
+import { DelayCollector, TRIP_GONE_SECONDS, PAGE_SQL } from "../delay-history.mjs";
 import { decodeTripUpdates } from "../gtfs-rt.mjs";
 import { feed, sqlStorage } from "./helpers.mjs";
 
@@ -85,6 +85,30 @@ test("pages in order and purges old service days", () => {
   collector.purge(now, 30);
   assert.deepEqual(collector.status().first, "20251219");
   assert.equal(collector.status().trips, 4);
+});
+
+test("a page of the export starts at its own rows, without reading the previous ones again", () => {
+  const storage = sqlStorage();
+  const collector = new DelayCollector(storage);
+  // Rows read are what the free plan limits. The seek must use both columns of the key, not just the date.
+  const plan = storage.explain(PAGE_SQL, "20251219", "A", 1000);
+  assert.match(plan, /SEARCH delay_trips USING PRIMARY KEY \(\(service_date,trip_id\)>\(\?,\?\)\)/);
+  assert.doesNotMatch(plan, /SCAN|TEMP B-TREE/);
+  // Walking through all the pages gives every trip once, from `since` on.
+  const now = Date.parse("2025-12-20T12:00:00Z") / 1000;
+  collector.ingest(decodeTripUpdates(feed(now, ["20251218", "20251219", "20251220"].flatMap(day =>
+    ["A", "B", "C"].map(id => trip([], { tripId: id, startDate: day }))))));
+  collector.flush({ all: true });
+  const seen = [];
+  for (let after = ""; ;) {
+    const page = collector.page({ since: "20251219", after, limit: 2 });
+    if (!page.length) break;
+    seen.push(...page.map(r => `${r.service_date}|${r.trip_id}`));
+    after = seen.at(-1);
+  }
+  assert.deepEqual(seen, ["20251219|A", "20251219|B", "20251219|C", "20251220|A", "20251220|B", "20251220|C"]);
+  // A position before `since` does not bring back older days.
+  assert.equal(collector.page({ since: "20251220", after: "20251218|B", limit: 1 })[0].service_date, "20251220");
 });
 
 test("the latest state of a trip wins, and an upstream outage writes nothing", () => {

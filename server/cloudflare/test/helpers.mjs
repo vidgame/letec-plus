@@ -42,6 +42,8 @@ export function sqlStorage() {
       const rows = /^\s*SELECT/i.test(query) ? statement.all(...bindings) : (statement.run(...bindings), []);
       return { toArray: () => rows };
     },
+    /** How SQLite would run the query, one step per line. */
+    explain: (query, ...bindings) => db.prepare(`EXPLAIN QUERY PLAN ${query}`).all(...bindings).map(row => row.detail).join("\n"),
   };
 }
 

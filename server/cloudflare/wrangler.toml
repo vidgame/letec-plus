@@ -6,6 +6,10 @@ preview_urls = false
 # Variables set in the Cloudflare dashboard survive a deploy.
 keep_vars = true
 
+# Wakes the relay every 15 minutes, so that the delay collection starts again by itself after an outage.
+[triggers]
+crons = ["*/15 * * * *"]
+
 [[durable_objects.bindings]]
 name = "RELAY"
 class_name = "TecRelay"
