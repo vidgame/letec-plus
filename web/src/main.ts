@@ -673,7 +673,7 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
           <button id="day-next" class="square" type="button" aria-label="Jour suivant" title="Jour suivant">${icon("next")}</button>
         </span>
       </div>
-      <div id="suggest" class="card" role="listbox" aria-label="Suggestions" hidden></div>
+      <div id="suggest" class="card" role="group" aria-label="Suggestions" hidden></div>
     </div>
     <div class="pad" id="journeys-box">
       <div id="sorts" class="chips sorts" role="group" aria-label="Trier les itinéraires" hidden></div>
@@ -754,6 +754,7 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
       if (e.key === "Escape") { suggest.hidden = true; input.blur(); }
     });
   }
+  arrowKeys([from, to], suggest, () => inputs[active]);
   // The suggestion row is tapped before the field loses focus: no blur handler needed to keep it alive.
   suggest.addEventListener("click", async e => {
     const row = (e.target as HTMLElement).closest<HTMLElement>("[data-p], [data-here], [data-ll], [data-mappin]");
@@ -1768,6 +1769,7 @@ function setupSearch() {
     if (e.key === "Escape") { close(); q.blur(); }
     if (e.key === "Enter") results.querySelector<HTMLAnchorElement>("a.row, a.shortcut")?.click();
   });
+  arrowKeys([q], results, () => q);
   // A result opens its view: the search is done. Stops and lines opened from here become "Récents".
   results.addEventListener("click", async e => {
     const favTrip = (e.target as Element).closest<HTMLElement>("[data-fav-trip]");
@@ -1851,6 +1853,26 @@ function announce(text: string) {
   box.textContent = "";
   // A fresh text, a moment later, is read even when it is the same as the last one.
   setTimeout(() => { box.textContent = text; }, 50);
+}
+
+/** Arrow keys between search fields and what they found (links and buttons, in one box): down from a field to the
+ * first, up and down between them, up from the first or Escape back to the field being filled. */
+function arrowKeys(fields: HTMLInputElement[], box: HTMLElement, field: () => HTMLInputElement) {
+  const items = () => [...box.querySelectorAll<HTMLElement>("a[href], button")].filter(el => el.getClientRects().length > 0);
+  for (const input of fields) input.addEventListener("keydown", e => {
+    if (e.key !== "ArrowDown" || box.hidden) return;
+    const first = items()[0];
+    if (!first) return;
+    e.preventDefault();
+    first.focus();
+  });
+  box.addEventListener("keydown", e => {
+    const list = items(), at = list.indexOf(document.activeElement as HTMLElement);
+    if (at < 0) return;
+    if (e.key === "ArrowDown") { e.preventDefault(); list[Math.min(at + 1, list.length - 1)].focus(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); (at === 0 ? field() : list[at - 1]).focus(); }
+    else if (e.key === "Escape") { e.preventDefault(); field().focus(); }
+  });
 }
 
 // ---------- router ----------

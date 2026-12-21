@@ -51,3 +51,44 @@ test("a link followed from the keyboard puts the focus on the new view, not back
   await page.goBack();
   await expect.poll(focused).toBe("Arrêt");
 });
+
+test("search results and suggestions: valid for screen readers, walked with the arrow keys", async ({ page }) => {
+  await open(page, "", {});
+  const serious = async () => (await new AxeBuilder({ page }).exclude(".maplibregl-canvas").analyze()).violations
+    .filter(v => v.impact === "serious" || v.impact === "critical" || STRUCTURE.has(v.id)).map(v => `${v.id}: ${v.nodes.map(n => n.target.join(" ")).join(", ")}`);
+  const focused = () => page.evaluate(() => document.activeElement?.id || document.activeElement?.textContent?.trim().slice(0, 25) || "");
+
+  // The search: down into the results, between them, and back up to the field.
+  await page.locator("#q").fill("charleroi");
+  const first = page.locator("#results a.row").first();
+  await expect(first).toBeVisible();
+  expect(await serious()).toEqual([]);
+  await page.keyboard.press("ArrowDown");
+  await expect(first).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(first).not.toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(first).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(page.locator("#q")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#q")).toBeFocused();
+
+  // The itinerary: both fields share one box of suggestions, each key moves by one.
+  await page.goto("./#j");
+  const field = page.locator(".route-form input").first();
+  await field.fill("gare");
+  const suggestion = page.locator("#suggest .row").first();
+  await expect(suggestion).toBeVisible();
+  expect(await serious()).toEqual([]);
+  await page.keyboard.press("ArrowDown");
+  await expect(suggestion).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  const second = await focused();
+  await page.keyboard.press("ArrowUp");
+  await expect(suggestion).toBeFocused();
+  expect(second).not.toBe(await focused());
+  await page.keyboard.press("ArrowUp");
+  await expect(field).toBeFocused();
+});
