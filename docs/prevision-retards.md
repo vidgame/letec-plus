@@ -139,7 +139,9 @@ quotas gratuits des Durable Objects SQLite (par jour : 100 000 lignes écrites, 
   courses). Chaque page commence maintenant directement à ses lignes ; un test vérifie le plan de la requête.
 - Depuis, si le stockage refuse les lectures ou les écritures, le relais **sert quand même le temps réel** depuis la
   mémoire, avec la clé du secret `BMC_API_KEY` et les réglages par défaut (ceux de `/admin` sont illisibles). Il réessaie
-  au plus une fois par minute. Un déclencheur (`crons`, toutes les 15 min) relance la collecte sans attendre une app.
+  au plus une fois par minute. **Il faut pour cela que la clé soit un secret** (`npx wrangler secret put BMC_API_KEY
+  --config server/cloudflare/wrangler.toml`) : saisie seulement dans `/admin`, elle est dans le stockage illisible, et
+  les flux répondent 503 jusqu'au retour du stockage. Un déclencheur (`crons`, toutes les 15 min) relance la collecte sans attendre une app.
 - **Ne pas garder plus de 14 jours dans le relais** (`MAX_HISTORY_DAYS`) : à 1 Go, Cloudflare refuse toute écriture.
   `storage_bytes` dans `/history/status` donne la taille réelle.
 - `/admin` et `/history/status` ne lisent que `delay_days`, jamais `delay_trips`.
