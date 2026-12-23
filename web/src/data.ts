@@ -51,9 +51,44 @@ export function version() {
   return versionPromise;
 }
 
+/**
+ * Thrown when the site has published a new timetable since this page loaded its own: the old files are gone from the
+ * site (and from the offline cache), so only a reload can go on. Happens to a tab, or an installed app, left open
+ * across a nightly update.
+ */
+export class OutdatedTimetable extends Error {
+  constructor() {
+    super("OutdatedTimetable: de nouveaux horaires ont été publiés");
+    this.name = "OutdatedTimetable";
+  }
+}
+export const isOutdated = (error: unknown) => String(error).includes("OutdatedTimetable");
+
+/**
+ * Whether the site now publishes another timetable than the one this page loaded (false when it cannot tell). Asked
+ * as "version.json?check": the service worker then only passes the question on. A plain read of version.json makes
+ * it drop the files of any other timetable, which this page still runs on until it is reloaded: an installed app
+ * would lose its offline timetable at the half-hourly check.
+ */
+export async function newerVersion(): Promise<boolean> {
+  const loaded = await versionPromise?.catch(() => undefined);
+  if (!loaded) return false;
+  try {
+    const fresh = await json<{ v: string }>(DATA + "version.json?check", { cache: "no-store" });
+    return fresh.v !== loaded.v;
+  } catch {
+    return false;
+  }
+}
+
 async function file<T>(name: string): Promise<T> {
   const { v } = await version();
-  return json<T>(`${DATA}${v}/${name}`);
+  try {
+    return await json<T>(`${DATA}${v}/${name}`);
+  } catch (error) {
+    if (await newerVersion()) throw new OutdatedTimetable();
+    throw error;
+  }
 }
 
 export function meta(): Promise<Meta> {

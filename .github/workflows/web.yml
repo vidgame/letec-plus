@@ -28,23 +28,37 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npm test
+      # Browser tests on a build of their own, with the made-up network of tools/fixture_gtfs.py (dist-e2e): the
+      # relay, the map tiles and Photon are answered by the tests, so they never depend on TEC or on the network.
+      # Not on the nightly run: it only publishes new TEC timetables with code already tested on its push, and a
+      # flaky test or a failed browser download must not hold the timetables back until they run out.
+      - if: github.event_name != 'schedule'
+        run: npx playwright install --with-deps chromium
+      - if: github.event_name != 'schedule'
+        run: npm run test:e2e
+      - if: failure() && github.event_name != 'schedule'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-results
+          path: web/test-results
+          retention-days: 7
       - run: python tools/build_data.py --output public/data
       - run: npm run build
         env:
           VITE_LETEC_API_BASE_URL: ${{ vars.LETEC_API_BASE_URL }}
       - if: github.event_name != 'pull_request'
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: web/dist
 

@@ -107,6 +107,14 @@ class ResolveTest(unittest.TestCase):
         self.assertEqual([(o.route_id, o.direction_id, o.planned) for o in cancelled], [("R9", "0", 7 * 3600 + 2400)])
         self.assertEqual(report["cancelled_trips"], 1)
 
+    def test_a_stop_the_trip_had_not_reached_is_not_an_observation(self):
+        day = date(2026, 12, 18)
+        stored = row("new", [[1, "A", "a", 120, epoch(day, 7 * 3600 + 120), 0, 1], [2, "B", "a", 600, epoch(day, 8 * 3600), 0, 0]])
+        stored.update(service_date="20261218", route_id="R1", direction_id=0)
+        observations, _, report = delay_stats.resolve([stored], {})
+        self.assertEqual([o.stop_id for o in observations], ["A"])
+        self.assertEqual(report["not_passed"], 1)
+
     def test_after_midnight_times_count_from_the_service_day(self):
         day = date(2026, 12, 7)
         observations, _, _ = delay_stats.resolve(

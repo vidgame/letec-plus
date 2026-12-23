@@ -1,6 +1,6 @@
 name: Retards TEC
-# Weekly: exports the delay history collected by the relay, keeps it as an artifact (the relay forgets it after
-# delay_history_days), then resolves it against the current TEC timetable and evaluates the predictions.
+# Weekly: adds the delays collected by the relay (which only keeps two weeks) to the history of the previous run, keeps
+# the last KEEP_DAYS days as an artifact, then resolves it against the current TEC timetable and evaluates the predictions.
 # See docs/prevision-retards.md. The relay accepts this workflow's OIDC token (main branch of this repository only):
 # no secret to configure.
 on:
@@ -25,31 +25,50 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      actions: read # the artifact of the previous run
     env:
+      KEEP_DAYS: '42'
       RELAY: ${{ vars.LETEC_API_BASE_URL || 'https://letec-relay.zanoni-louis.workers.dev' }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - run: python -m unittest server.test_delay_stats
+      - run: python -m unittest server.test_delay_stats server.test_delay_fetch
       - name: État de la collecte
         run: |
           curl -fsS --retry 3 "$RELAY/history/status" | tee status.json
           echo '```json' >> "$GITHUB_STEP_SUMMARY"; cat status.json >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
       - name: Horaires TEC
         run: curl -fsSL --retry 3 -o gtfs.zip https://opendata-discovery-gtfs-static.api.production.belgianmobility.io/api/gtfs/feed/tec/static
+      - name: Historique de la semaine précédente
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          runs=$(gh run list --workflow retards.yml --branch main --status success --limit 5 --json databaseId --jq '.[].databaseId')
+          for run in $runs; do
+            if gh run download "$run" --dir previous --pattern 'retards-*'; then break; fi
+            rm -rf previous
+          done
+          if [ -z "$(find previous -name 'historique-*.ndjson.xz' 2>/dev/null)" ]; then
+            echo "::warning::Aucun historique précédent : seulement les jours gardés par le relais."
+          fi
       - name: Historique, résolution et évaluation
         env:
           EVALUATE_DAYS: ${{ inputs.evaluate_days || '7' }}
         run: |
           day=$(date -u +%Y%m%d)
           mkdir out
-          python -m server.delay_stats --relay "$RELAY" --gtfs gtfs.zip \
+          history=()
+          while IFS= read -r file; do history+=(--history "$file"); done \
+            < <(find previous -name 'historique-*.ndjson.xz' 2>/dev/null | sort)
+          python -m server.delay_stats --relay "$RELAY" "${history[@]}" --keep-days "$KEEP_DAYS" \
+            --gtfs gtfs.zip --calendar server/calendar.json \
             --evaluate-days "$EVALUATE_DAYS" \
             --save-history "out/historique-$day.ndjson.xz" --output "out/retards-$day.json" \
             --summary "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: retards-${{ github.run_number }}
           path: out/
