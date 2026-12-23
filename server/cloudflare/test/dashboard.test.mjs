@@ -5,7 +5,7 @@ import { dashboard } from "../dashboard.mjs";
 
 const settings = {
   enabled: true, api_key: "secret-key-should-not-appear", max_calls_per_minute: 4, min_interval_seconds: 5,
-  cache_ttl_seconds: 30, alert_cache_seconds: 600, collect_delays: true, delay_collect_seconds: 300, delay_history_days: 60,
+  cache_ttl_seconds: 30, alert_cache_seconds: 600, collect_delays: true, delay_collect_seconds: 300, delay_history_days: 10,
 };
 const dates = ["2026-12-11", "2026-12-12"];
 const rows = [
@@ -49,7 +49,7 @@ test("badge and form follow the settings", () => {
   const on = dashboard(settings, dates, [], "n");
   assert.match(on, /name="enabled" checked/);
   assert.match(on, /name="max_calls_per_minute" type="number" value="4" min="1" max="600"/);
-  assert.match(on, /name="delay_history_days" type="number" value="60" min="1" max="120"/);
+  assert.match(on, /name="delay_history_days" type="number" value="10" min="1" max="14"/);
 });
 
 test("delay collection status is summarised", () => {

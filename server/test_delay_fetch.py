@@ -1,8 +1,9 @@
 """Delay history: retries, credentials and paging against the relay, all without network access."""
-from datetime import date
+from datetime import date, datetime, timezone
 import io
 import json
 import os
+from pathlib import Path
 import unittest
 from unittest import mock
 from urllib.error import HTTPError, URLError
@@ -147,7 +148,7 @@ class HelpersTest(unittest.TestCase):
         self.assertEqual(delay_stats.day_type(date(2027, 1, 4), calendar), "semaine")
 
     def test_load_calendar(self):
-        self.assertEqual(delay_stats.load_calendar(None), {"public_holidays": set(), "school_holidays": []})
+        self.assertEqual(delay_stats.load_calendar(None), {"public_holidays": set(), "school_holidays": [], "valid_until": None})
         import tempfile
         from pathlib import Path
         with tempfile.TemporaryDirectory() as directory:
@@ -165,6 +166,51 @@ class HelpersTest(unittest.TestCase):
             delay_stats.write_history_file(path, [{"a": "é"}, {"b": [1]}])
             self.assertIn("é", path.read_text(encoding="utf-8"))
             self.assertEqual(delay_stats.read_history_file(path), [{"a": "é"}, {"b": [1]}])
+
+
+class MergeHistoryTest(unittest.TestCase):
+    @staticmethod
+    def row(day, trip="T", value=0):
+        seen = datetime.strptime(day, "%Y%m%d").replace(hour=12, tzinfo=timezone.utc).timestamp()
+        return {"service_date": day, "trip_id": trip, "last_seen": int(seen), "value": value}
+
+    def test_the_relay_completes_the_saved_history(self):
+        asked = []
+
+        def fetch(since):
+            asked.append(since)
+            return [self.row("20261220", value=2), self.row("20261222")]
+
+        saved = [self.row("20261211"), self.row("20261220", value=1), self.row("20261221")]
+        rows = delay_stats.merge_history(iter(saved), fetch)
+        self.assertEqual(asked, ["20261219"], "only the days that can still have changed")
+        self.assertEqual([(r["service_date"], r["value"]) for r in rows],
+                         [("20261211", 0), ("20261220", 2), ("20261221", 0), ("20261222", 0)])
+
+    def test_everything_is_asked_without_a_saved_history_and_old_days_are_dropped(self):
+        asked = []
+
+        def fetch(since):
+            asked.append(since)
+            return [self.row("20261101"), self.row("20261222")]
+
+        rows = delay_stats.merge_history([], fetch, keep_days=42)
+        self.assertEqual(asked, ["00000000"])
+        self.assertEqual([r["service_date"] for r in rows], ["20261222"])
+        self.assertEqual(delay_stats.merge_history([], lambda since: []), [])
+
+
+class CalendarFileTest(unittest.TestCase):
+    def test_the_published_calendar(self):
+        calendar = delay_stats.load_calendar(Path(__file__).with_name("calendar.json"))
+        kinds = {day: delay_stats.day_type(date.fromisoformat(day), calendar)
+                 for day in ("2026-12-18", "2026-12-21", "2026-12-25", "2027-01-04", "2027-03-04", "2027-05-17")}
+        self.assertEqual(list(kinds.values()), ["semaine", "vacances", "dimanche", "semaine", "vacances", "dimanche"])
+        for start, end in calendar["school_holidays"]:
+            self.assertLess(start, end)
+            self.assertLessEqual(end, calendar["valid_until"])
+        self.assertIsNone(delay_stats.calendar_warning([date(2027, 8, 29)], calendar))
+        self.assertIn("2027-08-29", delay_stats.calendar_warning([date(2027, 8, 30)], calendar))
 
 
 if __name__ == "__main__":

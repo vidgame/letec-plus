@@ -23,7 +23,13 @@ export const TRIP_GONE_SECONDS = 15 * 60;
 export const STOP_PASSED_SECONDS = 2 * 60;
 // Guard against a runaway feed: past this, the oldest trips are written early.
 const MAX_TRIPS_IN_MEMORY = 20_000;
+// The free plan stops writing at 1 GB per Durable Object. A trip takes about 3 KB (measured on a week of December
+// 2026: 121,000 trips, 363 MB), so 14 days are about 0.8 GB. The weekly export keeps the longer history.
+export const MAX_HISTORY_DAYS = 14;
 const SERVICE_DATE = /^\d{8}$/;
+// The row value comparison lets SQLite seek in the primary key; an OR on the two columns does not (see the test).
+export const PAGE_SQL = `SELECT * FROM delay_trips WHERE (service_date, trip_id) > (?, ?)
+  ORDER BY service_date, trip_id LIMIT ?`;
 
 export class DelayCollector {
   constructor(sql) {
@@ -146,10 +152,12 @@ export class DelayCollector {
 
   /** One page of stored trips, ordered by (service_date, trip_id), strictly after `after` ("date|trip"). */
   page({ since = "00000000", after = "", limit = 1000 } = {}) {
-    const [afterDate = "", afterTrip = ""] = after.split("|");
-    return this.sql.exec(`SELECT * FROM delay_trips
-      WHERE service_date >= ? AND (service_date > ? OR (service_date = ? AND trip_id > ?))
-      ORDER BY service_date, trip_id LIMIT ?`, since, afterDate, afterDate, afterTrip, limit).toArray();
+    const [afterDate, afterTrip = ""] = after.split("|");
+    // Starts right at the page (PAGE_SQL): a page must read only its own rows. On 21 December 2026 each page still
+    // walked through all the previous ones: the export of 167,000 trips read some 14 million rows, used up the free
+    // daily quota (5 million) and Cloudflare refused every request of the relay, live feeds included, until 00:00 UTC.
+    const start = afterDate >= since ? [afterDate, afterTrip] : [since, ""];
+    return this.sql.exec(PAGE_SQL, ...start, limit).toArray();
   }
 
   /** Reads only the per-day counters (at most delay_history_days rows). */

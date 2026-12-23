@@ -1,11 +1,11 @@
 import { dashboard } from "./dashboard.mjs";
-import { DelayCollector } from "./delay-history.mjs";
+import { DelayCollector, MAX_HISTORY_DAYS } from "./delay-history.mjs";
 import { decodeTripUpdates } from "./gtfs-rt.mjs";
 import { verifyGitHubToken } from "./github-oidc.mjs";
 
 const defaults = { enabled: true, min_interval_seconds: 5, cache_ttl_seconds: 30, alert_cache_seconds: 600, max_calls_per_minute: 4, api_key: "",
   // Delay history (docs/prevision-retards.md). On by default, switched off in /admin; only runs with a Belgian Mobility key.
-  collect_delays: true, delay_collect_seconds: 300, delay_history_days: 42 };
+  collect_delays: true, delay_collect_seconds: 300, delay_history_days: MAX_HISTORY_DAYS };
 const booleanSettings = new Set(["enabled", "collect_delays"]);
 // Trips in progress of the delay collection, gzipped, under one storage key (2 MB limit per value).
 const LIVE_KEY = "delay_live";
@@ -45,6 +45,13 @@ export default {
     }
     return new Response("Introuvable", { status: 404 });
   },
+
+  // Cron trigger (wrangler.toml): wakes the relay even when no app uses it. Cloudflare gives up on an alarm after
+  // 6 failures, so after an outage of its storage nothing else would start the collection again.
+  async scheduled(_controller, env) {
+    const response = await env.RELAY.get(env.RELAY.idFromName("tec")).fetch(new Request("https://relay/history/status"));
+    await response.body?.cancel();
+  },
 };
 
 export class TecRelay {
@@ -60,44 +67,90 @@ export class TecRelay {
     this.startedAt = Math.floor(Date.now() / 1000);
     this.alarms = 0;
     this.sql = state.storage.sql;
+    // Until the storage has been read, and for as long as Cloudflare refuses it (daily quota used up, storage full),
+    // the live feeds work from memory with the default settings. See open() and heal().
+    this.settings = { ...defaults, api_key: env.BMC_API_KEY || "" };
+    this.key = null;
+    this.budget = { calls: [], publicCalls: [], last: 0, publicRetry: 0, subscribedRetry: 0 };
+    this.delays = null;
+    this.restored = 0;
+    this.loaded = false; // the stored settings are known
+    this.degraded = false; // the storage refused something: heal() tries again
+    this.lastAlarm = Date.now();
+    this.healAt = 0;
+    state.blockConcurrencyWhile(() => this.open());
+  }
+
+  // Reads the stored state. Never throws: on 21 December 2026 the daily quota of rows read was used up, this failed
+  // in the constructor, and every request was refused until 00:00 UTC, live feeds included.
+  async open() {
+    this.healAt = Date.now() + minute;
+    try {
+      if (!this.loaded) await this.readStorage();
+      this.degraded = false;
+      await this.armCollector();
+    } catch (error) {
+      this.degraded = true;
+      console.error("Stockage indisponible : temps réel servi sans lui", error);
+    }
+  }
+
+  async readStorage() {
+    const { storage } = this.state;
     this.sql.exec(`CREATE TABLE IF NOT EXISTS usage_daily (
       date TEXT NOT NULL, feed TEXT NOT NULL, metric TEXT NOT NULL, total INTEGER NOT NULL,
       PRIMARY KEY (date, feed, metric)
     ) WITHOUT ROWID`);
-    state.blockConcurrencyWhile(async () => {
-      const values = await state.storage.get(["settings", "budget", "key", LIVE_KEY]);
-      const secret = env.BMC_API_KEY || "";
-      const { api_key: legacyKey, ...stored } = values.get("settings") || {};
-      // A key typed in /admin is kept with the secret it replaced. Once the BMC_API_KEY secret changes, the
-      // secret wins again: rotating it with wrangler always takes effect.
-      let key = values.get("key");
-      if (!key && legacyKey !== undefined) {
-        // Earlier versions saved the key with the other settings, even when it only came from the secret.
-        key = legacyKey === secret ? null : { value: legacyKey, secret };
-        await state.storage.put({ settings: stored, ...(key ? { key } : {}) });
+    const values = await storage.get(["settings", "budget", "key", LIVE_KEY]);
+    const secret = this.env.BMC_API_KEY || "";
+    const { api_key: legacyKey, ...stored } = values.get("settings") || {};
+    // A key typed in /admin is kept with the secret it replaced. Once the BMC_API_KEY secret changes, the
+    // secret wins again: rotating it with wrangler always takes effect.
+    let key = values.get("key");
+    if (!key && legacyKey !== undefined) {
+      // Earlier versions saved the key with the other settings, even when it only came from the secret.
+      key = legacyKey === secret ? null : { value: legacyKey, secret };
+      await storage.put({ settings: stored, ...(key ? { key } : {}) });
+    }
+    const delays = new DelayCollector(this.sql);
+    let restored = 0;
+    if (values.get(LIVE_KEY)) {
+      try {
+        restored = delays.restore(await gunzipJson(values.get(LIVE_KEY)));
+      } catch (error) {
+        console.error("Courses en cours illisibles", error);
       }
-      this.key = key && key.secret === secret ? key : null;
-      this.settings = { ...defaults, ...stored, api_key: this.key ? this.key.value : secret };
-      this.budget = values.get("budget") || { calls: [], publicCalls: [], last: 0, publicRetry: 0, subscribedRetry: 0 };
-      this.delays = new DelayCollector(this.sql);
-      this.restored = 0;
-      if (values.get(LIVE_KEY)) {
-        try {
-          this.restored = this.delays.restore(await gunzipJson(values.get(LIVE_KEY)));
-        } catch (error) {
-          console.error("Courses en cours illisibles", error);
-        }
-      }
-      await this.armCollector();
-    });
+    }
+    // Everything was read: replace the defaults in one go.
+    this.key = key && key.secret === secret ? key : null;
+    this.settings = { ...defaults, ...stored, api_key: this.key ? this.key.value : secret };
+    this.settings.delay_history_days = Math.min(this.settings.delay_history_days, MAX_HISTORY_DAYS);
+    const budget = values.get("budget");
+    if (budget && budget.last >= this.budget.last) this.budget = budget;
+    this.delays = delays;
+    this.restored = restored;
+    this.loaded = true;
+  }
+
+  // Called by every request, acts at most once a minute: reads the storage again after a failure, and arms the
+  // collection again when its alarm is long overdue.
+  async heal() {
+    if (Date.now() < this.healAt) return;
+    const late = this.collecting() && Date.now() - this.lastAlarm > (2 * this.settings.delay_collect_seconds + 60) * 1000;
+    if (this.degraded || late) await this.open();
   }
 
   async fetch(request) {
     const path = new URL(request.url).pathname;
+    await this.heal();
+    if (!this.loaded && !feeds.has(path)) {
+      return new Response("Stockage du relais indisponible\n", { status: 503, headers: { "Retry-After": "60", "Cache-Control": "no-store" } });
+    }
     if (path.startsWith("/admin")) return this.admin(request, path);
     if (path === "/history/trips") return this.history(request);
     if (path === "/history/status") return this.historyStatus();
-    if (!this.settings.enabled) return unavailable(request, 503, 60);
+    // Without the stored budget, the public access (80 calls a day) could be used up without knowing it.
+    if (!this.settings.enabled || (!this.loaded && !this.settings.api_key)) return unavailable(request, 503, 60);
     const result = await this.load(path, true);
     if (!result.body) {
       if (result.status === 429) this.record(path, "rate_limited");
@@ -164,11 +217,20 @@ export class TecRelay {
   // the instance: Cloudflare drops an idle Durable Object from memory after 10 s, and restarts it every few minutes
   // even when busy. They are saved after each snapshot (saveDelays) and restored by the constructor.
   async alarm() {
-    if (!this.collecting()) return; // not re-armed: armCollector starts it again
+    this.lastAlarm = Date.now();
+    await this.heal();
+    if (!this.loaded || !this.collecting()) return; // not re-armed: armCollector starts it again
     const started = Date.now();
     this.alarms++;
     let wait = this.settings.delay_collect_seconds;
     try {
+      // First, so that a full storage can still make room for the new trips.
+      const now = Math.floor(Date.now() / 1000);
+      const today = dateKey(now * 1000);
+      if (this.delayPurgeDate !== today) {
+        this.delays.purge(now, this.settings.delay_history_days);
+        this.delayPurgeDate = today;
+      }
       // A snapshot the apps fetched since the last collection is used as is: no upstream call.
       const cached = this.cache.get("/v1/tec/trip-update");
       const fresh = cached && cached !== this.lastCollected && Date.now() - cached.at < wait * 1000;
@@ -187,19 +249,18 @@ export class TecRelay {
           await this.saveDelays();
         }
       }
-      const now = Math.floor(Date.now() / 1000);
-      const today = dateKey(now * 1000);
-      if (this.delayPurgeDate !== today) {
-        this.delays.purge(now, this.settings.delay_history_days);
-        this.delayPurgeDate = today;
-      }
     } catch (error) {
       this.record("/v1/tec/delay-history", "errors");
       // /history/status is public: only say that it failed; the message stays in the Worker logs.
       this.lastAttempt = { at: Math.floor(Date.now() / 1000), error: true };
       console.error("Collecte des retards", error);
     } finally {
-      await this.state.storage.setAlarm(Date.now() + wait * 1000);
+      try {
+        await this.state.storage.setAlarm(Date.now() + wait * 1000);
+      } catch (error) {
+        this.degraded = true; // heal() arms it again
+        console.error("Alarme refusée", error);
+      }
     }
   }
 
@@ -219,7 +280,7 @@ export class TecRelay {
     const { perDay, ...status } = this.delays.status();
     return Response.json({ collecting: this.collecting(), interval_seconds: this.settings.delay_collect_seconds,
       keep_days: this.settings.delay_history_days, instance_since: this.startedAt, alarms: this.alarms,
-      restored: this.restored, saved_bytes: this.savedBytes ?? null,
+      restored: this.restored, saved_bytes: this.savedBytes ?? null, storage_bytes: this.sql.databaseSize ?? null,
       last_attempt: this.lastAttempt ?? null, ...status,
       per_day: perDay.slice(-14) },
     { headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
@@ -291,7 +352,7 @@ export class TecRelay {
     budget.last = now;
     budget.calls.push(now);
     if (!key) budget.publicCalls.push(now);
-    await this.state.storage.put("budget", budget);
+    await this.saveBudget();
     if (generation !== this.generation) return { status: 503, retry: 1 };
     const host = key ? "api-management-opendata-production" : "api-management-discovery-production";
     const endpoint = path.split("/").at(-1);
@@ -316,12 +377,22 @@ export class TecRelay {
         const until = Date.now() + (retry || 900) * 1000;
         if (key) budget.subscribedRetry = Math.max(budget.subscribedRetry, until);
         else budget.publicRetry = Math.max(budget.publicRetry, until);
-        await this.state.storage.put("budget", budget);
+        await this.saveBudget();
         return { status: 429, retry: key ? Math.max(1, settings.min_interval_seconds) : (retry || 900) };
       }
       return this.failed(path, generation, retry || 15);
     } catch {
       return this.failed(path, generation, 15);
+    }
+  }
+
+  // The budget also stays in memory: a storage that refuses writes must not stop the live feeds.
+  async saveBudget() {
+    try {
+      await this.state.storage.put("budget", this.budget);
+    } catch (error) {
+      this.degraded = true;
+      console.error("Budget non enregistré", error);
     }
   }
 
@@ -468,7 +539,7 @@ function validSettings(values) {
       if (name === "api_key") return typeof value === "string" && /^[!-~]{0,512}$/.test(value) && value.trim() === value;
       if (!Number.isInteger(value)) return false;
       if (name === "max_calls_per_minute") return value >= 1 && value <= 600;
-      if (name === "delay_history_days") return value >= 1 && value <= 120;
+      if (name === "delay_history_days") return value >= 1 && value <= MAX_HISTORY_DAYS;
       if (name === "delay_collect_seconds") return value >= 60 && value <= 1800;
       return value >= 0 && value <= 86400;
     });

@@ -27,7 +27,7 @@ TEC trip-update ──(1/5 min)──▶ Worker Cloudflare (Durable Object)
                                            │  GET /history/trips (jeton OIDC GitHub ou LETEC_HISTORY_TOKEN)
                                            ▼
                    workflow « Retards TEC » (chaque lundi) : server/delay_stats.py + GTFS statique
-                   ├─ archive l'historique brut (artefact, 90 jours)
+                   ├─ complète l'historique de la semaine précédente (artefact, 42 jours d'historique)
                    ├─ retrouve ligne, sens, heure prévue de chaque arrêt (ou, sans GTFS, depuis le flux)
                    ├─ cases : ligne × sens × arrêt × type de jour × demi-heure
                    ├─ évaluation de 4 prévisions sur les 7 derniers jours (rapport dans la page du workflow)
@@ -127,23 +127,37 @@ quotas gratuits des Durable Objects SQLite (par jour : 100 000 lignes écrites, 
 
 | Poste | Par jour | Quota gratuit |
 | --- | --- | --- |
-| Lignes écrites | ~21 000 courses + ~21 000 effacées par la purge (après 42 jours) + 288 sauvegardes + quelques compteurs ≈ **43 000** | 100 000 |
-| Lignes lues | ~21 000 (une par course écrite) + l'export du lundi (~150 000 une fois par semaine) | 5 000 000 |
-| Stockage | ~1,3 Ko par course ≈ 27 Mo par jour, **~1,2 Go** au bout de 42 jours, plus le bloc `delay_live` (~200 Ko) | 5 Go |
+| Lignes écrites | ~21 000 courses + ~21 000 effacées par la purge (après 14 jours) + 288 sauvegardes + quelques compteurs ≈ **43 000** | 100 000 |
+| Lignes lues | ~21 000 (une par course écrite) + l'export du lundi (une par course des 9 derniers jours, ~170 000) | 5 000 000 |
+| Stockage | **3 Ko par course** (mesuré du 14 au 20 décembre 2026) ≈ 52 Mo par jour, **~0,8 Go** au bout de 14 jours, plus le bloc `delay_live` (~200 Ko) | **1 Go par objet** (5 Go par compte) |
 | Requêtes | 288 alarmes | 100 000 |
 | CPU | ~120 ms par collecte (décodage + sauvegarde) | — |
 
 - Les compteurs par jour (`delay_days`) sont mis à jour **une fois par lot**, pas une fois par course.
+- Un quota dépassé arrête **tout** le relais (temps réel compris, erreur 1101) jusqu'à 00:00 UTC. C'est arrivé le
+  21 décembre 2026 : chaque page de l'export relisait toutes les précédentes (~14 millions de lignes pour 167 000
+  courses). Chaque page commence maintenant directement à ses lignes ; un test vérifie le plan de la requête.
+- Depuis, si le stockage refuse les lectures ou les écritures, le relais **sert quand même le temps réel** depuis la
+  mémoire, avec la clé du secret `BMC_API_KEY` et les réglages par défaut (ceux de `/admin` sont illisibles). Il réessaie
+  au plus une fois par minute. **Il faut pour cela que la clé soit un secret** (`npx wrangler secret put BMC_API_KEY
+  --config server/cloudflare/wrangler.toml`) : saisie seulement dans `/admin`, elle est dans le stockage illisible, et
+  les flux répondent 503 jusqu'au retour du stockage. Un déclencheur (`crons`, toutes les 15 min) relance la collecte sans attendre une app.
+- **Ne pas garder plus de 14 jours dans le relais** (`MAX_HISTORY_DAYS`) : à 1 Go, Cloudflare refuse toute écriture.
+  `storage_bytes` dans `/history/status` donne la taille réelle.
 - `/admin` et `/history/status` ne lisent que `delay_days`, jamais `delay_trips`.
 - Attention : chaque requête des apps écrit aussi une ligne de statistiques (`usage_daily`), en plus de ce tableau.
   Les deux partagent les 100 000 lignes écrites par jour.
-- Pour réduire : baisser `delay_history_days` dans `/admin` (stockage), ou décocher la collecte.
+- Pour réduire : baisser `delay_history_days` dans `/admin` (au moins 9 jours, l'export est hebdomadaire), ou décocher la
+  collecte.
 
 ## Calcul et validation
 
 - **Types de jour** : semaine, vacances scolaires, samedi, dimanche/férié. Les dates viennent d'un fichier
-  `--calendar` (`{"public_holidays": [...], "school_holidays": [[début, fin], ...]}`) **à remplir avec le
-  calendrier officiel** (Fédération Wallonie-Bruxelles) : aucune date n'est codée en dur.
+  `server/calendar.json` (`--calendar`), **à compléter chaque année** : rempli jusqu'au 29 août 2027 (`valid_until`),
+  le rapport avertit au-delà. L'évaluation indique les types de jour appris et testés : sans jour comparable dans
+  l'apprentissage (première semaine de vacances), pas de prévision, donc une couverture basse.
+- **Arrêts non atteints ignorés** (`not_passed`) : quand une course quitte le flux avant la fin, la dernière valeur
+  n'est qu'une estimation, pas un passage.
 - **Cases** de 30 min, deux niveaux : par arrêt, et par ligne/sens en repli quand un arrêt a trop peu de données.
 - **Minimum 8 observations** par case, sinon rien n'est publié.
 - **Valeurs** : médiane, 80ᵉ centile, % en retard (≥ 3 min, seuil arbitraire), arrêts supprimés, % de courses
@@ -168,8 +182,10 @@ quotas gratuits des Durable Objects SQLite (par jour : 100 000 lignes écrites, 
 - **GTFS qui change** : les courses que l'archive GTFS ne connaît plus sont résolues depuis le flux, avec une
   heure prévue à la minute près (le retard du flux est arrondi). Garder les anciennes archives et les passer avec
   `--gtfs` donne une résolution exacte.
-- **L'historique du relais est effacé après 42 jours** ; les artefacts du workflow sont gardés 90 jours. Pour un
-  historique plus long, archiver les artefacts ailleurs (release, stockage) : à faire si l'évaluation le justifie.
+- **L'historique du relais est effacé après 14 jours.** Chaque lundi, le workflow reprend l'artefact de la semaine
+  précédente, y ajoute les jours récents et garde 42 jours (`KEEP_DAYS`). Deux lundis manqués de suite font un trou.
+- **Le flux TEC s'interrompt parfois** : vidé de ses courses en circulation les 14 et 15 décembre 2026 vers 22 h 15 UTC,
+  sans nouvel instantané le 18 de 7 h 25 à 9 h 18 UTC. Ces passages sont perdus.
 - Seuls les arrêts présents dans le flux sont comptés ; les retards propagés par l'app aux arrêts suivants ne le
   sont pas.
 
@@ -177,9 +193,9 @@ quotas gratuits des Durable Objects SQLite (par jour : 100 000 lignes écrites, 
 
 - [x] Lancer `inspect-trip-updates.mjs` sur des instantanés réels et trancher les 4 questions ci-dessus
 - [x] Activer la collecte (par défaut avec une clé, case dans `/admin`), export automatique sans secret (OIDC)
-- [ ] Vérifier le volume et les quotas au bout de 2–3 jours (`/history/status`)
-- [ ] Première résolution GTFS (workflow **Retards TEC**) : taux de courses et d'arrêts retrouvés
-- [ ] Remplir le calendrier (fériés, vacances scolaires)
+- [x] Vérifier le volume et les quotas (21 décembre 2026 : voir Coûts)
+- [x] Première résolution GTFS : 99 % des courses et des arrêts retrouvés (dont 19 % des courses depuis le flux seul)
+- [x] Remplir le calendrier (`server/calendar.json`)
 - [ ] Après 4 semaines : évaluation, choix du minimum d'observations et du seuil de retard
 - [ ] Publication : fichier xz signé (`schedule_v2.signed_manifest`) à côté des horaires, dans `schedule.yml`
 - [ ] App : téléchargement et vérification de signature comme les horaires, puis affichage
