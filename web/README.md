@@ -46,6 +46,7 @@ Sans accès au GTFS TEC, `npm run data:fixture` écrit dans `public/data` un pet
 | `nomap*.spec.ts` | le site marche sans WebGL2 et sans la bibliothèque de carte |
 | `update.spec.ts` | nouveaux horaires ou nouvelle version publiés pendant que la page reste ouverte |
 | `edge.spec.ts` | nuit sans bus, horaires arrivés à leur fin, adresses d’arrêt et de ligne gardées d’un ancien horaire, course supprimée, lien de trajet partagé, fiche horaire par jour, adresses inconnues |
+| `views.spec.ts` | une vue quittée avant l’arrivée de ses données ne remplace pas celle ouverte depuis |
 | `a11y.spec.ts` | axe-core sur toutes les vues, en clair et en sombre |
 
 `npm run data -- --archive tec.zip` réutilise une archive déjà téléchargée.
