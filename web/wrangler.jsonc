@@ -1,5 +1,5 @@
 {
-  // LETEC+ web on Cloudflare (letec.norlide.com): static files only, no Worker code, so visits do not count against the
+  // The website on Cloudflare (letec.norlide.com): static files only, no Worker code, so visits do not count against the
   // daily request limit. The live relay is another Worker (server/cloudflare/wrangler.toml).
   // The custom domain is attached once in the dashboard: the deploy token then only needs access to this Worker.
   "name": "letec",

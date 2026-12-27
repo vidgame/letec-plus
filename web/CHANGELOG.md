@@ -1,11 +1,12 @@
-# Notes de version — LETEC+ web
+# Notes de version — Interligne, site web
 
 ## Version 1.0 RC 1 (version candidate)
 
-LETEC+ web sort de la phase alpha : toutes les fonctions sont là, il reste la dernière série de vérifications avant la version 1.0. La pastille « Bêta » le rappelle à côté de la recherche.
+Le site sort de la phase alpha : toutes les fonctions sont là, il reste la dernière série de vérifications avant la version 1.0. La pastille « Bêta » le rappelle à côté de la recherche.
 
 **Nouveautés**
 
+- LETEC+ devient **Interligne** : nouveau nom (provisoire) et nouveau logo, pour ne pas être confondu avec le TEC. Favoris, réglages et horaires hors ligne sont conservés. L’application Android garde son ancien nom pour l’instant.
 - Appui long sur l’icône de l’app installée : raccourcis vers l’itinéraire, les favoris et les infos trafic.
 - Quand de nouveaux horaires ou une nouvelle version du site sont publiés pendant que la page reste ouverte, un bandeau propose de recharger.
 - Si les horaires chargés arrivent à leur fin (mise à jour du TEC pas encore publiée), l’arrêt et la ligne le disent au lieu de sembler sans service.

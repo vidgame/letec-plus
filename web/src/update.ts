@@ -1,6 +1,7 @@
 // New versions while the page stays open. GitHub Pages publishes new timetables every night and the site whenever it
 // changes; a tab, or an installed app brought back from the background, can keep the previous ones for days. A bar
 // offers to reload (never forced: the user may be in the middle of a journey).
+import { APP_NAME } from "./app.ts";
 import { newerVersion } from "./data.ts";
 
 const CHECK_EVERY = 30 * 60_000;
@@ -20,7 +21,7 @@ export function showUpdate(kind: "site" | "data") {
       else bar!.hidden = true;
     });
   }
-  bar.innerHTML = `<span>${kind === "data" ? "Nouveaux horaires TEC disponibles." : "Nouvelle version de LETEC+ disponible."}</span>
+  bar.innerHTML = `<span>${kind === "data" ? "Nouveaux horaires TEC disponibles." : `${APP_NAME} : nouvelle version disponible.`}</span>
     <button data-act="reload" class="go-here">Recharger</button><button data-act="later" class="icon-btn" aria-label="Plus tard" title="Plus tard">✕</button>`;
   bar.hidden = false;
 }

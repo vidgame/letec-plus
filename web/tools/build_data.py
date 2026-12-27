@@ -1,4 +1,4 @@
-"""Turns the official TEC GTFS archive into small static JSON files for the LETEC+ website.
+"""Turns the official TEC GTFS archive into small static JSON files for the website.
 
 Nothing runs on a server: GitHub Actions (or any PC) runs this script, and the output is served as plain files.
 
