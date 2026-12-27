@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
     private var followNeedsRecenter = false
     private var settingsPage: SettingsPage? = null
     private val journeyNotifications = JourneyNotifications(this)
+    private val transition = AppTransition(this)
     private val settings by lazy { getSharedPreferences("journey_settings", MODE_PRIVATE) }
     private val alightingAlertsEnabled get() = settings.getBoolean("alighting_alerts", true)
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -290,6 +291,7 @@ class MainActivity : ComponentActivity() {
 
     private fun showLegalNotices() {
         val notices = resources.openRawResource(R.raw.legal_notices).bufferedReader().use { it.readText() }
+            .replace("{APP_NAME}", getString(R.string.app_name))
         AlertDialog.Builder(this)
             .setTitle(R.string.tec_settings_legal)
             .setMessage(notices)
@@ -341,6 +343,9 @@ class MainActivity : ComponentActivity() {
             },
             onCheckAppUpdate = { checkAppUpdate(manual = true) },
             onLegal = ::showLegalNotices,
+            onBackupExport = transition::export,
+            onBackupImport = transition::chooseFile,
+            onPredecessorImport = (transition::importFromPredecessor).takeIf { AppTransition.predecessorInstalled(this) },
         ).also { page ->
             page.setOnDismissListener { settingsPage = null }
             page.show()
@@ -412,10 +417,13 @@ class MainActivity : ComponentActivity() {
     private fun checkAppUpdate(manual: Boolean) {
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) { runCatching { AppUpdates.check() } }
+            // Only the last version of the former app has a successor, offered once that version itself is up to date.
+            val successor = if (result.getOrNull() == null) withContext(Dispatchers.IO) { AppTransition.successor() } else null
             AppUpdates.checked(this@MainActivity)
             if (isFinishing || appUpdateDialog?.isShowing == true) return@launch
             val release = result.getOrNull()
             when {
+                successor != null && (manual || !AppUpdates.snoozed(this@MainActivity, successor)) -> offerSuccessor(successor)
                 release != null && (manual || !AppUpdates.snoozed(this@MainActivity, release)) -> offerAppUpdate(release)
                 !manual -> Unit
                 result.isFailure -> appUpdateMessage(getString(R.string.app_update_check_failed))
@@ -436,9 +444,28 @@ class MainActivity : ComponentActivity() {
             if (release.notes.isNotBlank()) append("\n\n").append(release.notes)
         }
         appUpdateDialog = AlertDialog.Builder(this)
-            .setTitle(getString(R.string.app_update_available_title, release.versionName))
+            .setTitle(getString(R.string.app_update_available_title, getString(R.string.app_name), release.versionName))
             .setMessage(text)
             .setPositiveButton(R.string.app_update_install) { _, _ -> startAppUpdate(release) }
+            .setNegativeButton(R.string.tec_schedule_stale_later) { _, _ -> AppUpdates.snooze(this, release) }
+            .show()
+    }
+
+    /** The app now continues under another application id: installs it, or opens it once installed. */
+    private fun offerSuccessor(release: AppRelease) {
+        val name = release.appName.ifBlank { getString(R.string.successor_new_app) }
+        val current = getString(R.string.app_name)
+        val installed = AppTransition.successorInstalled(this)
+        val size = "%.0f".format(java.util.Locale.FRANCE, release.size / 1e6)
+        appUpdateDialog = AlertDialog.Builder(this)
+            .setTitle(getString(R.string.successor_title, current))
+            .setMessage(
+                if (installed) getString(R.string.successor_installed_text, name, current)
+                else getString(R.string.successor_install_text, name, current, size)
+            )
+            .setPositiveButton(if (installed) R.string.successor_open else R.string.successor_install) { _, _ ->
+                if (installed) AppTransition.openSuccessor(this) else startAppUpdate(release)
+            }
             .setNegativeButton(R.string.tec_schedule_stale_later) { _, _ -> AppUpdates.snooze(this, release) }
             .show()
     }
@@ -463,7 +490,7 @@ class MainActivity : ComponentActivity() {
             addView(label)
             addView(bar)
         }
-        val progress = AlertDialog.Builder(this).setTitle(getString(R.string.app_update_available_title, release.versionName))
+        val progress = AlertDialog.Builder(this).setTitle(getString(R.string.app_update_available_title, release.appName.ifBlank { getString(R.string.app_name) }, release.versionName))
             .setView(box).setCancelable(false).show()
         appUpdateDialog = progress
         lifecycleScope.launch {
@@ -477,7 +504,7 @@ class MainActivity : ComponentActivity() {
                             runOnUiThread { bar.progress = step }
                         }
                     }
-                    AppUpdates.install(this@MainActivity, apk)
+                    AppUpdates.install(this@MainActivity, apk, release.packageName)
                 }
             }
             progress.dismiss()
@@ -602,6 +629,7 @@ class MainActivity : ComponentActivity() {
             awaiting != null && AppUpdates.canInstall(this) && appUpdateDialog?.isShowing != true -> startAppUpdate(awaiting)
             AppUpdates.shouldCheck(this) -> checkAppUpdate(manual = false)
         }
+        transition.offerOnce()
         if (tec.isJourneyFollowActive && hasLocationPermission()) JourneyLocationService.start(this)
         if (hasLocationPermission()) startLocation()
     }
@@ -614,6 +642,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() { started = false; stopLocation(); mapView.onStop(); super.onStop() }
     override fun onDestroy() {
         settingsPage?.dismiss()
+        transition.close()
         JourneyLocationService.stop(this)
         tec.close()
         mapView.onDestroy()

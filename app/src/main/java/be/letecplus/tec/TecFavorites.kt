@@ -24,23 +24,13 @@ internal class TecFavorites(context: Context) {
     private val preferences = context.getSharedPreferences("tec_favorites", Context.MODE_PRIVATE)
 
     val lines: List<FavoriteLine>
-        get() = read(LINE) { routeId, data ->
-            val directions = data.optJSONArray("directions")?.let { saved ->
-                List(saved.length()) { saved.optString(it) }.filter(String::isNotBlank)
-            }.orEmpty()
-            FavoriteLine(routeId, data.getString("label"), TecMode.fromCache(data.getLong("mode")), directions)
-        }.sortedWith(compareBy<FavoriteLine> { it.label }.thenBy { it.routeId })
+        get() = read(LINE, ::line).sortedWith(compareBy<FavoriteLine> { it.label }.thenBy { it.routeId })
 
     val journeys: List<FavoriteJourney>
-        get() = read(JOURNEY) { _, data ->
-            FavoriteJourney(data.getJSONObject("from").journeyPlace(), data.getJSONObject("to").journeyPlace())
-        }.sortedBy(FavoriteJourney::title)
+        get() = read(JOURNEY) { _, data -> journey(data) }.sortedBy(FavoriteJourney::title)
 
     val stops: List<TecStop>
-        get() = read(STOP) { id, data ->
-            val place = data.journeyPlace()
-            TecStop(id, place.name, place.point)
-        }.sortedWith(compareBy<TecStop> { it.name }.thenBy { it.id })
+        get() = read(STOP, ::stop).sortedWith(compareBy<TecStop> { it.name }.thenBy { it.id })
 
     fun hasStop(area: NearbyStop) = area.platforms.any { preferences.contains(STOP + it.id) }
 
@@ -76,6 +66,18 @@ internal class TecFavorites(context: Context) {
 
     fun removeJourney(journey: FavoriteJourney) = remove(JOURNEY + journey.key)
 
+    /** Every favourite as it is stored, to be handed to another installation with [addAll]. */
+    fun stored(): Map<String, String> = preferences.all.mapNotNull { (key, value) ->
+        if (value is String && isFavorite(key, value)) key to value else null
+    }.toMap()
+
+    /** Adds favourites read elsewhere with [stored]; those already here are kept as they are. */
+    fun addAll(favorites: Map<String, String>) = synchronized(lock) {
+        val edit = preferences.edit()
+        favorites.forEach { (key, value) -> if (!preferences.contains(key) && isFavorite(key, value)) edit.putString(key, value) }
+        edit.apply()
+    }
+
     private fun remove(key: String) = synchronized(lock) {
         preferences.edit().remove(key).apply()
     }
@@ -98,12 +100,46 @@ internal class TecFavorites(context: Context) {
             }
         }
 
-    private companion object {
-        val lock = Any()
-        const val LINE = "line:"
-        const val JOURNEY = "journey:"
-        const val STOP = "stop:"
+    companion object {
+        private val lock = Any()
+
+        /** Whether a stored entry reads back as a line, a journey or a stop. */
+        fun isFavorite(key: String, value: String): Boolean {
+            val id = key.substringAfter(':')
+            if (id.isBlank()) return false
+            return try {
+                val data = JSONObject(value)
+                when {
+                    key.startsWith(LINE) -> line(id, data)
+                    key.startsWith(JOURNEY) -> journey(data)
+                    key.startsWith(STOP) -> stop(id, data)
+                    else -> return false
+                }
+                true
+            } catch (_: JSONException) {
+                false
+            }
+        }
     }
+}
+
+private const val LINE = "line:"
+private const val JOURNEY = "journey:"
+private const val STOP = "stop:"
+
+private fun line(routeId: String, data: JSONObject): FavoriteLine {
+    val directions = data.optJSONArray("directions")?.let { saved ->
+        List(saved.length()) { saved.optString(it) }.filter(String::isNotBlank)
+    }.orEmpty()
+    return FavoriteLine(routeId, data.getString("label"), TecMode.fromCache(data.getLong("mode")), directions)
+}
+
+private fun journey(data: JSONObject) =
+    FavoriteJourney(data.getJSONObject("from").journeyPlace(), data.getJSONObject("to").journeyPlace())
+
+private fun stop(id: String, data: JSONObject): TecStop {
+    val place = data.journeyPlace()
+    return TecStop(id, place.name, place.point)
 }
 
 internal fun JourneyPlace.toJson() = JSONObject().apply {

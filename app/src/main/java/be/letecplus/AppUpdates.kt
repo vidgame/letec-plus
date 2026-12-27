@@ -34,7 +34,7 @@ import kotlinx.coroutines.launch
 import be.letecplus.tec.copyLimitedTo
 import org.json.JSONObject
 
-/** A published version of the app, as described by update.json next to the APK in a GitHub release. */
+/** A published version of an app, as described by its update file next to the APK in a GitHub release. */
 internal data class AppRelease(
     val versionCode: Int,
     val versionName: String,
@@ -42,12 +42,15 @@ internal data class AppRelease(
     val sha256: String,
     val size: Long,
     val notes: String,
+    /** The app this release installs: this one, or the one that replaces it (AppTransition.kt). Never read from the file. */
+    val packageName: String = BuildConfig.APPLICATION_ID,
+    val appName: String = "",
 )
 
 /**
  * Self-update from GitHub Releases. Trust comes from the APK signature: an update is installed only if it is
- * signed with the same certificate as the installed app (Android enforces it too), carries this package name,
- * a higher version code, and matches the size and SHA-256 published in update.json.
+ * signed with the same certificate as the installed app (Android enforces it too), carries the expected package
+ * name, a higher version code, and matches the size and SHA-256 published in the update file.
  */
 internal object AppUpdates {
     private const val MAX_APK_BYTES = 150L * 1024 * 1024
@@ -76,7 +79,7 @@ internal object AppUpdates {
             (parsed.port == -1 || parsed.port == 443)
     }.getOrDefault(false)
 
-    fun parse(json: String): AppRelease {
+    fun parse(json: String, packageName: String = BuildConfig.APPLICATION_ID): AppRelease {
         val root = JSONObject(json)
         val release = AppRelease(
             versionCode = root.getInt("versionCode"),
@@ -85,6 +88,8 @@ internal object AppUpdates {
             sha256 = root.getString("sha256").lowercase(),
             size = root.getLong("size"),
             notes = root.optString("notes"),
+            packageName = packageName,
+            appName = root.optString("appName").trim().take(40),
         )
         if (release.versionCode <= 0 || release.versionName.isBlank() || release.versionName.length > 40) {
             throw IOException("Version de mise à jour invalide")
@@ -96,10 +101,13 @@ internal object AppUpdates {
     }
 
     /** The newest release when it is newer than the installed app, or null. */
-    fun check(installedVersionCode: Int = BuildConfig.VERSION_CODE): AppRelease? {
+    fun check(installedVersionCode: Int = BuildConfig.VERSION_CODE): AppRelease? =
+        read(BuildConfig.UPDATE_URL, BuildConfig.APPLICATION_ID).takeIf { it.versionCode > installedVersionCode }
+
+    fun read(url: String, packageName: String): AppRelease {
         val body = java.io.ByteArrayOutputStream()
-        open(BuildConfig.UPDATE_URL, "application/json") { input, _ -> input.copyLimitedTo(body, MAX_JSON_BYTES.toLong()) }
-        return parse(body.toString(Charsets.UTF_8.name())).takeIf { it.versionCode > installedVersionCode }
+        open(url, "application/json") { input, _ -> input.copyLimitedTo(body, MAX_JSON_BYTES.toLong()) }
+        return parse(body.toString(Charsets.UTF_8.name()), packageName)
     }
 
     fun shouldCheck(context: Context, now: Long = System.currentTimeMillis()): Boolean =
@@ -126,15 +134,20 @@ internal object AppUpdates {
     }
 
     private fun apkFile(context: Context, release: AppRelease) =
-        File(File(context.noBackupFilesDir, "updates").apply { mkdirs() }, "letec-plus-${release.versionCode}.apk")
+        File(File(context.noBackupFilesDir, "updates").apply { mkdirs() }, "${release.packageName}-${release.versionCode}.apk")
 
     /** Deletes downloaded APKs that are already installed (or older): they are no longer needed. */
     fun cleanup(context: Context) {
-        val versionedApk = Regex("letec-plus-(\\d+)\\.apk(\\.part)?")
+        val versionedApk = Regex("(.+)-(\\d+)\\.apk(\\.part)?")
         synchronized(downloadLock) {
             File(context.noBackupFilesDir, "updates").listFiles()?.forEach { file ->
-                val version = versionedApk.matchEntire(file.name)?.groupValues?.get(1)?.toIntOrNull()
-                if (version == null || version <= BuildConfig.VERSION_CODE) file.delete()
+                val name = versionedApk.matchEntire(file.name)?.groupValues
+                val waiting = when (name?.get(1)) {
+                    BuildConfig.APPLICATION_ID -> (name[2].toIntOrNull() ?: 0) > BuildConfig.VERSION_CODE
+                    BuildConfig.SUCCESSOR_ID -> !AppTransition.successorInstalled(context)
+                    else -> false
+                }
+                if (!waiting) file.delete()
             }
         }
     }
@@ -198,13 +211,13 @@ internal object AppUpdates {
         val pm = context.packageManager
         val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
         val archive = pm.getPackageArchiveInfo(apk.path, flags) ?: throw IOException("Mise à jour illisible")
-        if (archive.packageName != context.packageName) throw IOException("La mise à jour n’est pas LETEC+")
+        if (archive.packageName != release.packageName) throw IOException("Le fichier est celui d’une autre application")
         if (archive.longVersionCodeCompat() != release.versionCode.toLong() ||
-            archive.longVersionCodeCompat() <= BuildConfig.VERSION_CODE
+            (release.packageName == context.packageName && archive.longVersionCodeCompat() <= BuildConfig.VERSION_CODE)
         ) throw IOException("Version de la mise à jour inattendue")
         val installed = pm.getPackageInfo(context.packageName, flags)
         if (!sameSigner(installed, archive)) {
-            throw IOException("La mise à jour n’est pas signée par la clé de LETEC+ installée")
+            throw IOException("La mise à jour n’est pas signée par la clé de l’application installée")
         }
     }
 
@@ -234,22 +247,22 @@ internal object AppUpdates {
         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
 
     /**
-     * Hands the APK to Android. After a first update installed by LETEC+ itself, Android 12+ may install the
+     * Hands the APK to Android. After a first update installed by the app itself, Android 12+ may install the
      * next ones without asking; otherwise [AppUpdateReceiver] shows Android's confirmation.
      */
-    fun install(context: Context, apk: File) {
+    fun install(context: Context, apk: File, packageName: String = context.packageName) {
         val installer = context.packageManager.packageInstaller
         // A confirmation the user never answered leaves its session open: drop it rather than pile up a new one.
         installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
-            setAppPackageName(context.packageName)
+            setAppPackageName(packageName)
             setSize(apk.length())
             if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
         val id = installer.createSession(params)
         try {
             installer.openSession(id).use { session ->
-                session.openWrite("letec-plus.apk", 0, apk.length()).use { output ->
+                session.openWrite("app.apk", 0, apk.length()).use { output ->
                     apk.inputStream().use { it.copyTo(output, 64 * 1024) }
                     session.fsync(output)
                 }
@@ -274,7 +287,7 @@ internal object AppUpdates {
                 connection.connectTimeout = 15_000
                 connection.readTimeout = 30_000
                 connection.setRequestProperty("Accept", accept)
-                connection.setRequestProperty("User-Agent", "LETEC+/${BuildConfig.VERSION_NAME}")
+                connection.setRequestProperty("User-Agent", "${BuildConfig.APPLICATION_ID}/${BuildConfig.VERSION_NAME}")
                 when (val code = connection.responseCode) {
                     in 300..399 -> {
                         val location = connection.getHeaderField("Location") ?: throw IOException("Redirection invalide")
@@ -330,7 +343,8 @@ internal class AppUpdateReceiver : BroadcastReceiver() {
                 if (!shown) AppUpdates.notify(context, context.getString(R.string.app_update_ready_title),
                     context.getString(R.string.app_update_ready_text), confirm)
             }
-            PackageInstaller.STATUS_SUCCESS -> Unit
+            PackageInstaller.STATUS_SUCCESS ->
+                if (intent.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME) == BuildConfig.SUCCESSOR_ID) AppTransition.openSuccessor(context)
             // The user declined Android's confirmation: a choice, not a failure. The update is offered again later.
             PackageInstaller.STATUS_FAILURE_ABORTED -> Log.i("AppUpdates", "Installation annulée par l’utilisateur")
             else -> {
@@ -358,7 +372,7 @@ internal class AppUpdateJob : JobService() {
                     // Never replace the app under the user's fingers: the next launch offers the update instead.
                     if (AppUpdates.foreground) AppUpdates.checkAgainOnResume(applicationContext)
                     else if (AppUpdates.canInstall(applicationContext)) AppUpdates.install(applicationContext, apk)
-                    else AppUpdates.notify(applicationContext, getString(R.string.app_update_available_title, release.versionName),
+                    else AppUpdates.notify(applicationContext, getString(R.string.app_update_available_title, getString(R.string.app_name), release.versionName),
                         getString(R.string.app_update_permission_text), AppUpdates.installPermissionIntent(applicationContext))
                 }
                 false

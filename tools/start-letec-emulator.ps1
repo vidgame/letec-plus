@@ -1,4 +1,7 @@
-﻿param([string]$Avd = 'Letec_Pixel_9_Android17')
+﻿param(
+    [string]$Avd = 'Letec_Pixel_9_Android17',
+    [switch]$Legacy # l'ancienne application au lieu de la nouvelle
+)
 
 $ErrorActionPreference = 'Stop'
 $sdk = $env:ANDROID_HOME
@@ -13,16 +16,19 @@ if ($Avd -notmatch '^[\w.-]+$' -or !((& $emulator -list-avds) -contains $Avd)) {
 }
 
 $projectDir = Split-Path -Parent $PSScriptRoot
-# La version la plus haute parmi les LETEC-plus-X.Y.Z.apk du dossier (les variantes comme -test sont ignorées).
-$apkPath = Get-ChildItem -LiteralPath $projectDir -Filter 'LETEC-plus-*.apk' |
-    Where-Object { $_.Name -match '^LETEC-plus-(\d+\.\d+\.\d+)\.apk$' } |
-    Sort-Object { [version]($_.Name -replace '^LETEC-plus-(\d+\.\d+\.\d+)\.apk$', '$1') } -Descending |
+. (Join-Path $PSScriptRoot 'AppIdentity.ps1')
+$app = Get-AppIdentity $Legacy.IsPresent
+# La version la plus haute parmi les <nom>-X.Y.Z.apk du dossier (les variantes comme -test sont ignorées).
+$apkName = '^' + [regex]::Escape($app.FilePrefix) + '-(\d+\.\d+\.\d+)\.apk$'
+$apkPath = Get-ChildItem -LiteralPath $projectDir -Filter '*.apk' |
+    Where-Object { $_.Name -match $apkName } |
+    Sort-Object { [version]($_.Name -replace $apkName, '$1') } -Descending |
     Select-Object -First 1 -ExpandProperty FullName
 if (!$apkPath) {
-    $apkPath = Join-Path $projectDir 'app\build\outputs\apk\debug\app-debug.apk'
+    $apkPath = Join-Path $projectDir "app\build\outputs\apk\$($app.Flavor)\debug\app-$($app.Flavor)-debug.apk"
 }
 if (!(Test-Path -LiteralPath $apkPath -PathType Leaf)) {
-    throw "APK introuvable. Placez LETEC-plus-X.Y.Z.apk dans le dossier du projet ou compilez avec gradlew.bat assembleDebug."
+    throw "APK introuvable. Placez $($app.FilePrefix)-X.Y.Z.apk dans le dossier du projet ou compilez avec gradlew.bat assemble$($app.Task)Debug."
 }
 
 function Open-Letec([string]$Serial) {
@@ -32,7 +38,7 @@ function Open-Letec([string]$Serial) {
     }
     if ($attempt -eq 90) { throw "Android ne termine pas son démarrage." }
     $installedHash = ''
-    $installed = & $adb -s $Serial shell pm path be.letecplus
+    $installed = & $adb -s $Serial shell pm path $app.Package
     foreach ($entry in $installed) {
         if ($entry -match '^package:([/A-Za-z0-9._+=~-]+/base\.apk)$') {
             $remoteApk = $Matches[1]
@@ -51,11 +57,11 @@ function Open-Letec([string]$Serial) {
     }
     if ($installedHash -ne $localHash) {
         & $adb -s $Serial install -r $apkPath
-        if ($LASTEXITCODE) { throw "Android a refusé la mise à jour de LETEC+." }
+        if ($LASTEXITCODE) { throw "Android a refusé l'installation de $($app.Name)." }
     }
-    & $adb -s $Serial shell am start -W -n be.letecplus/.MainActivity
-    if ($LASTEXITCODE) { throw "Impossible de lancer LETEC+ sur $Serial." }
-    Write-Host "LETEC+ est ouvert sur $Avd ($Serial)."
+    & $adb -s $Serial shell am start -W -n "$($app.Package)/be.letecplus.MainActivity"
+    if ($LASTEXITCODE) { throw "Impossible de lancer $($app.Name) sur $Serial." }
+    Write-Host "$($app.Name) est ouvert sur $Avd ($Serial)."
 }
 
 function Get-AvdName([string]$Serial) {

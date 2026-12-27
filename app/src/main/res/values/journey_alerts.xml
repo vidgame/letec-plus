@@ -25,7 +25,7 @@
         <item quantity="other">%1$d correspondances</item>
     </plurals>
     <string name="journey_alert_stop_action">Arrêter le suivi</string>
-    <string name="journey_alert_no_schedule">Les horaires ne sont pas encore téléchargés. Ouvrez Letec+ pour les préparer.</string>
+    <string name="journey_alert_no_schedule">Les horaires ne sont pas encore téléchargés. Ouvrez l’application pour les préparer.</string>
     <string name="journey_alert_no_service">Aucun bus ou métro trouvé pour ce trajet dans les quatre prochaines heures.</string>
 
     <string name="journey_alert_dialog_title">Rappel de départ</string>
@@ -58,7 +58,7 @@
     <string name="journey_alert_save">Enregistrer</string>
     <string name="journey_alert_delete">Supprimer le rappel</string>
     <string name="journey_alert_exact">Android peut décaler le rappel de quelques minutes. Autorisez les alarmes à l’heure exacte.</string>
-    <string name="journey_alert_notifications_off">Les notifications de Letec+ sont désactivées. Touchez ici pour les autoriser.</string>
+    <string name="journey_alert_notifications_off">Les notifications de l’application sont désactivées. Touchez ici pour les autoriser.</string>
     <string name="journey_alert_edit">Régler le rappel de départ</string>
     <string name="journey_alert_summary_once">Rappel à %1$s · une fois</string>
     <string name="journey_alert_summary_daily">Rappel à %1$s · tous les jours</string>
@@ -70,7 +70,7 @@
     <string name="journey_alert_here_title">Partir de ma position en direct</string>
     <string name="journey_alert_here_detail">Au moment du rappel, le trajet est calculé depuis l’endroit où vous êtes. Sinon, depuis le départ enregistré.</string>
     <string name="journey_alert_here_permission">Pour lire votre position quand l’app est fermée, choisissez « Toujours autoriser » dans Autorisations → Position.</string>
-    <string name="journey_alert_battery">L’optimisation de la batterie peut retarder ou bloquer les rappels. Touchez ici pour laisser Letec+ fonctionner en arrière-plan.</string>
+    <string name="journey_alert_battery">L’optimisation de la batterie peut retarder ou bloquer les rappels. Touchez ici pour laisser l’application fonctionner en arrière-plan.</string>
     <string name="journey_alert_yesterday">hier</string>
     <string name="journey_alert_last_run">Dernier rappel %1$s à %2$s : %3$s</string>
     <string name="journey_alert_status_waiting">alarme reçue, en attente du réseau ou d’Android</string>

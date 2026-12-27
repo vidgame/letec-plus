@@ -41,6 +41,10 @@ internal class SettingsPage(
     onAppAutoUpdateChanged: (Boolean) -> Unit = {},
     onCheckAppUpdate: () -> Unit = {},
     onLegal: () -> Unit = {},
+    onBackupExport: () -> Unit = {},
+    onBackupImport: () -> Unit = {},
+    /** Shown only while the former app is installed. */
+    onPredecessorImport: (() -> Unit)? = null,
 ) : Dialog(activity, R.style.AppTheme) {
     private val ink = context.getColor(R.color.explorer_text)
     private val muted = context.getColor(R.color.explorer_muted)
@@ -90,6 +94,11 @@ internal class SettingsPage(
             link(R.string.tec_data_info, onDataInfo),
             link(R.string.tec_settings_source, onDataSource),
         ))
+        addView(section(R.string.backup_section, *listOfNotNull(
+            onPredecessorImport?.let { link(R.string.predecessor_import, it) },
+            link(R.string.backup_export, onBackupExport),
+            link(R.string.backup_import, onBackupImport),
+        ).toTypedArray()))
         addView(section(R.string.app_update_section,
             toggle(R.string.app_update_auto, R.string.app_update_auto_detail, appAutoUpdate, onAppAutoUpdateChanged),
             link(R.string.app_update_check, onCheckAppUpdate),
@@ -97,7 +106,10 @@ internal class SettingsPage(
         addView(section(R.string.tec_settings_about,
             link(R.string.tec_settings_legal, onLegal),
         ))
-        addView(text(R.string.unofficial_notice, 13, muted).apply { setPadding(dp(4), 0, dp(4), 0) })
+        addView(text(R.string.unofficial_notice, 13, muted).apply {
+            text = context.getString(R.string.unofficial_notice, context.getString(R.string.app_name))
+            setPadding(dp(4), 0, dp(4), 0)
+        })
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

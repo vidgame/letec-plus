@@ -1,0 +1,7 @@
+<!-- The app's public name and tagline, defined here only (the "legacy" flavor overrides the name). The name is
+     provisional: texts elsewhere say "l’application", or take it as a %s argument; legal_notices.txt has {APP_NAME}.
+     The application id never depends on it. -->
+<resources>
+    <string name="app_name">Interligne</string>
+    <string name="explorer_tagline">Horaires de bus en Wallonie, application non officielle</string>
+</resources>
