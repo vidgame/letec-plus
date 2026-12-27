@@ -26,6 +26,10 @@ input:focus-visible, button:focus-visible, a:focus-visible, select:focus-visible
 button { cursor: pointer; border: 1px solid var(--line); background: var(--bg); border-radius: 16px; padding: 12px 14px; }
 button.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); font-weight: 600; }
 button.wide { width: 100%; margin: 10px 0; min-height: 50px; display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 600; }
+/* A link inside a sentence. */
+.link, noscript a { color: var(--primary); text-decoration: underline; }
+/* Without JavaScript there is no map: the message takes its place. */
+noscript p { position: fixed; z-index: 4; left: 20px; right: 20px; top: 140px; text-align: center; }
 .muted { color: var(--muted); }
 .small, small { font-size: 13px; }
 .pad { padding: 10px 18px; }

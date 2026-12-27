@@ -5,5 +5,10 @@
 // would be lost), the relay address, the "letec" Worker.
 export const APP_NAME: string = "Interligne";
 export const APP_TAGLINE: string = "Horaires de bus en Wallonie, application non officielle";
+/** Title of the home page: browser tab and search results. */
+export const APP_TITLE: string = `${APP_NAME} : horaires de bus TEC en Wallonie`;
+/** The public address, with its final "/": the one search engines keep (canonical links, sitemap). The same build is also
+ *  published on GitHub Pages and workers.dev. */
+export const SITE_URL: string = "https://interligne.norlide.com/";
 /** Name of the Android app as published today; set it to APP_NAME once the renamed app is released. */
 export const ANDROID_APP_NAME: string = "LETEC+";
