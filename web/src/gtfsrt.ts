@@ -1,4 +1,4 @@
-// Minimal GTFS-Realtime decoder: only the fields LETEC+ shows. No protobuf library, about 3 kB once minified.
+// Minimal GTFS-Realtime decoder: only the fields the site shows. No protobuf library, about 3 kB once minified.
 
 class Reader {
   pos = 0;

@@ -1,6 +1,8 @@
-# LETEC+ web (version candidate 1.0)
+# Interligne, site web (version candidate 1.0)
 
-Version web et PWA de LETEC+ : carte, recherche d’arrêts, de lignes et d’adresses, prochains départs avec retards en direct (et les jours suivants quand rien ne passe bientôt), détail d’une course, véhicules en direct, itinéraires jusqu’à 4 correspondances avec tris et retards en direct, suivi pas à pas, repère par appui long sur la carte, fiches horaires par date et tous sens, infos trafic, favoris (arrêts, lignes, trajets), et horaires disponibles hors ligne.
+*Horaires de bus en Wallonie, application non officielle.* Anciennement LETEC+ ; « Interligne » est un nom provisoire.
+
+Version web et PWA de l’application : carte, recherche d’arrêts, de lignes et d’adresses, prochains départs avec retards en direct (et les jours suivants quand rien ne passe bientôt), détail d’une course, véhicules en direct, itinéraires jusqu’à 4 correspondances avec tris et retards en direct, suivi pas à pas, repère par appui long sur la carte, fiches horaires par date et tous sens, infos trafic, favoris (arrêts, lignes, trajets), et horaires disponibles hors ligne.
 
 C’est la **version candidate 1.0** (`1.0.0-rc.1`) : tout ce qui est décrit ici est vérifié par des tests de bout en bout dans Chromium (téléphone et ordinateur) à chaque modification. L’étiquette « Bêta » à côté du logo ouvre une page qui le dit. Nouveautés et corrections : [notes de version](CHANGELOG.md).
 
@@ -33,6 +35,16 @@ npm run test:e2e    # parcours complets dans Chromium, sur un réseau fictif (vo
 
 Sans accès au GTFS TEC, `npm run data:fixture` écrit dans `public/data` un petit réseau inventé autour de Charleroi (`tools/fixture_gtfs.py`), suffisant pour développer.
 
+## Changer le nom de l’app
+
+1. `src/app.ts` : `APP_NAME` et `APP_TAGLINE`. Le titre, le manifest et tous les textes affichés suivent au build ; les tests lisent la même constante.
+2. `public/icon.svg` : le logo, aussi affiché dans la page. `icon-192.png` et `icon-512.png` sont le même dessin sans coins arrondis.
+3. Ce README et le titre de `CHANGELOG.md`.
+
+`ANDROID_APP_NAME`, dans le même fichier, est le nom de l’app Android réellement publiée. S’il diffère de `APP_NAME`, la carte « Installez l’application Android » le signale.
+
+Ne pas renommer : les clés `letec.*` du stockage local et les caches `letec-*` (favoris et horaires hors ligne seraient perdus), l’adresse du relais, le Worker `letec`.
+
 ## Tests de bout en bout
 
 `npm run test:e2e` construit le site à part (`dist-e2e/`), y place le réseau fictif de `tools/fixture_gtfs.py` (lignes 1, 52 et M1, semaine et week-end, décembre 2026 – janvier 2027), puis le pilote dans Chromium en format téléphone et ordinateur. L’horloge est fixée au lundi 14 décembre 2026 à 10 h. Rien ne sort de la machine : le relais (flux GTFS-RT encodés par `e2e/gtfsrt.ts`), les tuiles et Photon sont simulés par `e2e/helpers.ts`.
@@ -44,6 +56,7 @@ Sans accès au GTFS TEC, `npm run data:fixture` écrit dans `public/data` un pet
 | `favourites.spec.ts` | arrêt, ligne et trajet favoris après rechargement, suivi pas à pas qui survit au rechargement |
 | `offline.spec.ts` | un arrêt ouvert une seule fois marche hors ligne (service worker) |
 | `nomap*.spec.ts` | le site marche sans WebGL2 et sans la bibliothèque de carte |
+| `identity.spec.ts` | nom, sous-titre et logo de l’app dans la page et le manifest, carte de l’app Android |
 | `update.spec.ts` | nouveaux horaires ou nouvelle version publiés pendant que la page reste ouverte |
 | `edge.spec.ts` | nuit sans bus, horaires arrivés à leur fin, adresses d’arrêt et de ligne gardées d’un ancien horaire, course supprimée, lien de trajet partagé, fiche horaire par jour, adresses inconnues |
 | `a11y.spec.ts` | axe-core sur toutes les vues, en clair et en sombre |

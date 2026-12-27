@@ -1,4 +1,4 @@
-// Live TEC data through the LETEC+ relay (the Cloudflare Worker in server/cloudflare). The relay shares one cache and
+// Live TEC data through the app's relay (the Cloudflare Worker in server/cloudflare). The relay shares one cache and
 // one Belgian Mobility quota between every user, so the website adds no infrastructure of its own.
 import { decodeFeed, type Alert, type Feed, type TripUpdate, type Vehicle } from "./gtfsrt.ts";
 import { RELAY } from "./relay.ts";

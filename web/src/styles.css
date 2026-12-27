@@ -129,7 +129,7 @@ progress { width: 100%; accent-color: var(--primary); }
 /* Settings: the Android app, offered instead of installing the site. */
 .app-card { display: flex; gap: 14px; align-items: flex-start; margin: 14px 0 4px; padding: 14px 16px; border-radius: 18px; background: var(--primary-soft); }
 .app-card .grow p { margin: 2px 0 10px; font-size: 14px; line-height: 1.45; }
-.app-card .app-icon { width: 44px; height: 44px; flex: none; border-radius: 12px; background: var(--primary); color: var(--on-primary); display: grid; place-items: center; font-weight: 900; font-size: 18px; letter-spacing: -1px; }
+.app-card .app-icon { width: 44px; height: 44px; flex: none; }
 .app-card .go-here { display: inline-flex; min-height: 40px; border-radius: 20px; }
 /* Settings: link to the author's GitHub, a quiet card at the bottom. */
 .github { display: flex; align-items: center; gap: 14px; margin: 16px 0 8px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 18px; color: var(--ink); text-decoration: none; transition: background .15s, border-color .15s; }
@@ -176,9 +176,8 @@ button.chip { border: 0; font: inherit; font-weight: 700; }
 
 #search { position: fixed; z-index: 6; display: flex; align-items: center; gap: 2px; height: 52px; padding: 0 6px 0 8px;
   background: var(--bg); border-radius: 26px; box-shadow: var(--float); }
-#search .logo { flex: none; width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 900;
-  font-size: 18px; letter-spacing: -1px; color: var(--navy); }
-#search .logo i { font-style: normal; color: var(--primary); }
+#search .logo { flex: none; width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+#search .logo img { display: block; width: 30px; height: 30px; }
 #search .logo:hover { background: var(--soft); }
 /* "Bêta" tag: noticeable (amber, next to the logo on every screen) without shouting. */
 #search .stage { flex: none; margin-right: 4px; padding: 3px 7px; border-radius: 7px; background: #ffe6ad; color: #6e4300;
@@ -267,7 +266,7 @@ body.home #panel, body.home #panel-toggle { display: none; }
      follows its width, without taking more than 38 % of a smaller window. */
   :root { --panel-width: clamp(420px, 38vw, 502px); }
   #search { top: 12px; left: 12px; width: calc(var(--panel-width) - 24px); height: 56px; border-radius: 28px; padding: 0 7px 0 9px; }
-  #search .logo { width: 40px; height: 40px; font-size: 19px; }
+  #search .logo { width: 40px; height: 40px; }
   #search .stage { font-size: 11.5px; padding: 3px 7px; margin-right: 5px; }
   #search input { height: 52px; font-size: 17px; }
   #search .icon-btn, #search .directions { width: 42px; height: 42px; }
