@@ -5,8 +5,8 @@
     android:viewportWidth="108" android:viewportHeight="108">
     <group android:scaleX="0.175" android:scaleY="0.175" android:translateX="9.2" android:translateY="9.2">
         <path android:strokeColor="#FFFFFF" android:strokeWidth="40" android:strokeLineCap="round"
-            android:pathData="M118,306 L195.5,228.5 M260.5,163.5 L306,118 M206,394 L251.5,348.5 M316.5,283.5 L394,206" />
+            android:pathData="M118,306 L223.5,200.5 M288.5,135.5 L306,118 M206,394 L223.5,376.5 M288.5,311.5 L394,206" />
         <path android:strokeColor="#FFFFFF" android:strokeWidth="28"
-            android:pathData="M190,196 a38,38 0 1,0 76,0 a38,38 0 1,0 -76,0 M246,316 a38,38 0 1,0 76,0 a38,38 0 1,0 -76,0" />
+            android:pathData="M218,168 a38,38 0 1,0 76,0 a38,38 0 1,0 -76,0 M218,344 a38,38 0 1,0 76,0 a38,38 0 1,0 -76,0" />
     </group>
 </vector>
