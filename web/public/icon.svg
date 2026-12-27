@@ -2,7 +2,7 @@
   <rect width="512" height="512" rx="112" fill="#3154C9"/>
   <g transform="translate(256 256) scale(1.2) translate(-256 -256)" stroke="#fff" fill="#3154C9">
     <path d="M118 306 306 118M206 394 394 206" stroke-width="40" stroke-linecap="round"/>
-    <circle cx="228" cy="196" r="38" stroke-width="28"/>
-    <circle cx="284" cy="316" r="38" stroke-width="28"/>
+    <circle cx="256" cy="168" r="38" stroke-width="28"/>
+    <circle cx="256" cy="344" r="38" stroke-width="28"/>
   </g>
 </svg>
