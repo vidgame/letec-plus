@@ -1,4 +1,5 @@
 import "./styles.css";
+import { ANDROID_APP_NAME, APP_NAME, APP_TAGLINE } from "./app.ts";
 import {
   calendarRange, departures, downloadAll, distanceMeters, fold, isOutdated, meta, nearby, route, runs, scheduledPositions, searchPlaces, stops, version,
   type Departure, type Meta, type Pattern, type Route, type Stops, type Trip,
@@ -1048,7 +1049,7 @@ function stageView() {
   appMap.route([]);
   view.innerHTML = `${head(`Version ${esc(VERSION)}`)}
     <div class="pad">
-      <p>LETEC+ web est en dernière phase de test avant sa version 1.0 : tout ce qui est décrit ici marche et est vérifié automatiquement à chaque modification. Si quelque chose ne va pas, signalez-le sur GitHub.</p>
+      <p>Ce site est en dernière phase de test avant sa version 1.0 : tout ce qui est décrit ici marche et est vérifié automatiquement à chaque modification. Si quelque chose ne va pas, signalez-le sur GitHub.</p>
       <h3>Ce qui marche</h3>
       <p class="small">Recherche d’arrêts, de lignes et d’adresses, prochains départs avec retards en direct, véhicules sur la carte, fiches horaires, infos trafic, favoris (arrêts, lignes, trajets), itinéraires jusqu’à ${MAX_TRANSFERS} correspondances avec suivi pas à pas, et horaires hors ligne.</p>
       <h3>Limites connues</h3>
@@ -1157,7 +1158,7 @@ function installSteps() {
   }
   if (/Android/.test(ua)) return "Sur Android : ouvrez le menu du navigateur (les trois points ⋮), puis « Installer l’application » ou « Ajouter à l’écran d’accueil ».";
   if (/Firefox/.test(ua)) return "Firefox sur ordinateur ne sait pas installer les sites : ouvrez cette page dans Chrome ou Edge pour le faire.";
-  return "Sur ordinateur, dans Chrome ou Edge : cliquez sur l’icône d’installation à droite de la barre d’adresse, ou dans le menu ⋮, « Installer LETEC+ ».";
+  return `Sur ordinateur, dans Chrome ou Edge : cliquez sur l’icône d’installation à droite de la barre d’adresse, ou dans le menu ⋮, « Installer ${APP_NAME} ».`;
 }
 
 /** Android app download page: the latest release, whatever its version. */
@@ -1173,9 +1174,9 @@ async function optionsView() {
   view.innerHTML = `${head("Réglages")}
     <div class="pad">
       <div class="app-card">
-        <span class="app-icon" aria-hidden="true">L+</span>
-        <div class="grow"><b>Installez l’application LETEC+</b>
-          <p>L’application Android est plus stable et plus complète que ce site : alertes avant le départ, suivi de votre trajet même écran éteint, et horaires mis à jour tout seuls et toujours disponibles hors ligne.</p>
+        <img class="app-icon" src="icon.svg" alt="" width="44" height="44">
+        <div class="grow"><b>Installez l’application Android</b>
+          <p>${ANDROID_APP_NAME === APP_NAME ? "" : `Elle porte encore l’ancien nom, ${esc(ANDROID_APP_NAME)}. `}L’application Android est plus stable et plus complète que ce site : alertes avant le départ, suivi de votre trajet même écran éteint, et horaires mis à jour tout seuls et toujours disponibles hors ligne.</p>
           <a class="go-here" href="${APP_URL}" target="_blank" rel="noopener noreferrer">${icon("download")} Télécharger pour Android</a>
         </div>
       </div>
@@ -1201,7 +1202,8 @@ async function optionsView() {
         <input type="checkbox" id="opt-auto"${followSettings().automatic ? " checked" : ""}></label>
       <p class="note">Le suivi marche tant que cette page reste ouverte : l’écran reste allumé pendant le trajet. L’application Android, elle, suit aussi le trajet écran éteint.</p>
       <h3>À propos</h3>
-      <p class="small">LETEC+ web, version ${esc(VERSION)}. Horaires du ${esc(m.published)} (jeu ${esc(v.v)}), ${m.routes.length} lignes.<br>
+      <p class="small"><b>${esc(APP_NAME)}</b> · ${esc(APP_TAGLINE)}.<br>
+      Version ${esc(VERSION)}. Horaires du ${esc(m.published)} (jeu ${esc(v.v)}), ${m.routes.length} lignes.<br>
       Source : LETEC – Open Data, CC BY 4.0. Carte © OpenStreetMap, OpenFreeMap.<br>
       Projet indépendant, non affilié au TEC.</p>
       <a class="github" href="${GITHUB_URL}" target="_blank" rel="noopener noreferrer">
@@ -2110,5 +2112,5 @@ async function start() {
 
 start().catch(error => {
   console.error(error);
-  view.innerHTML = `<p class="empty">LETEC+ n’a pas pu démarrer. Vérifiez la connexion puis rechargez la page.</p>`;
+  view.innerHTML = `<p class="empty">${esc(APP_NAME)} n’a pas pu démarrer. Vérifiez la connexion puis rechargez la page.</p>`;
 });

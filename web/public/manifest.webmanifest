@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "LETEC+",
-  "short_name": "LETEC+",
-  "description": "Horaires TEC hors ligne, départs en direct et itinéraires en Wallonie.",
+  "name": "%APP_NAME%",
+  "short_name": "%APP_NAME%",
+  "description": "%APP_TAGLINE%",
   "lang": "fr",
   "dir": "ltr",
   "start_url": "./",

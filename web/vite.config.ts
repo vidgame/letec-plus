@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { defineConfig, loadEnv, type Plugin } from "vite";
+import { APP_NAME, APP_TAGLINE } from "./src/app.ts";
 import { RELAY } from "./src/relay.ts";
 
 const TILES = "https://tiles.openfreemap.org";
@@ -42,11 +44,33 @@ function contentSecurityPolicy(relay: string): Plugin {
   };
 }
 
+const MANIFEST = "manifest.webmanifest";
+
+/** Writes the name and tagline of src/app.ts into index.html and the manifest (%APP_NAME%, %APP_TAGLINE%). */
+function appIdentity(): Plugin {
+  const fill = (text: string) => text.replaceAll("%APP_NAME%", APP_NAME).replaceAll("%APP_TAGLINE%", APP_TAGLINE);
+  return {
+    name: "app-identity",
+    transformIndexHtml: { order: "pre", handler: fill },
+    // Files of public/ are copied as they are: the copy is filled in once written.
+    writeBundle({ dir }) {
+      const file = join(dir!, MANIFEST);
+      writeFileSync(file, fill(readFileSync(file, "utf8")));
+    },
+    configureServer(server) {
+      server.middlewares.use(`/${MANIFEST}`, (_request, response) => {
+        response.setHeader("Content-Type", "application/manifest+json");
+        response.end(fill(readFileSync(join("public", MANIFEST), "utf8")));
+      });
+    },
+  };
+}
+
 // Relative base: the same build works at the root of a domain or under /letec-plus/ on GitHub Pages.
 export default defineConfig(({ mode }) => ({
   base: "./",
   define: { __APP_VERSION__: JSON.stringify(JSON.parse(readFileSync("package.json", "utf8")).version) },
-  plugins: [contentSecurityPolicy(loadEnv(mode, process.cwd(), "VITE_").VITE_LETEC_API_BASE_URL || RELAY)],
+  plugins: [appIdentity(), contentSecurityPolicy(loadEnv(mode, process.cwd(), "VITE_").VITE_LETEC_API_BASE_URL || RELAY)],
   build: {
     target: "es2022",
     chunkSizeWarningLimit: 1200,

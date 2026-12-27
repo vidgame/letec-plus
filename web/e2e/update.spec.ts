@@ -1,6 +1,7 @@
 // A page left open while new timetables are published: it offers to reload, and recovers by itself when it needs a
 // file of its old timetable that the site no longer has.
 import { test, expect } from "@playwright/test";
+import { APP_NAME } from "../src/app.ts";
 import { open } from "./helpers.ts";
 
 test("old timetable gone from the site: the page reloads onto the new one", async ({ page }) => {
@@ -46,7 +47,7 @@ test.describe("with the service worker", () => {
     await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
     await expect(page.locator("#view").getByRole("link", { name: /Ligne 52/ })).toBeVisible();
     await page.evaluate(() => navigator.serviceWorker.dispatchEvent(new Event("controllerchange")));
-    await expect(page.locator("#update")).toContainText("Nouvelle version de LETEC+ disponible");
+    await expect(page.locator("#update")).toContainText(`${APP_NAME} : nouvelle version disponible`);
   });
 
   test("the half-hourly check keeps the timetable this page still runs on", async ({ page, context }) => {

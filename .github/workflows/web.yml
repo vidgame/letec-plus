@@ -1,5 +1,5 @@
 name: Site web
-# Builds the LETEC+ website and publishes it on Cloudflare (letec.norlide.com) and GitHub Pages (old address). No server: the timetable is converted into
+# Builds the website and publishes it on Cloudflare (letec.norlide.com) and GitHub Pages (old address). No server: the timetable is converted into
 # static files here, and live data comes from the existing relay (server/cloudflare).
 on:
   push:

@@ -1,4 +1,4 @@
-// LETEC+ service worker: the site works offline once visited. No build step: plain JS.
+// Service worker: the site works offline once visited. No build step: plain JS.
 //  - pages: network first, cached copy when offline
 //  - hashed assets and timetable files (data/<version>/…): cache first, they never change
 //  - data/version.json: network first, and on a new version the old timetable files are dropped (not for
