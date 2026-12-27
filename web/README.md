@@ -62,6 +62,16 @@ Le site appelle le relais depuis le navigateur, ce qui demande des en-têtes COR
 npx wrangler deploy --config server/cloudflare/wrangler.toml
 ```
 
+### Site : Cloudflare (`https://letec.norlide.com/`)
+
+Le même workflow publie le site sur le Worker `letec` (`web/wrangler.jsonc`, fichiers statiques seulement), à chaque push sur `main` qui touche `web/` et chaque nuit avec les nouveaux horaires. À régler une fois :
+
+1. **Cloudflare → Workers et Pages** : créer le Worker `letec`, puis dans **Paramètres → Compilations → Jeton API pour CI/CD externe**, créer un jeton limité à ce Worker.
+2. **GitHub → Settings → Secrets and variables → Actions** : ce jeton dans le secret `CLOUDFLARE_API_TOKEN`, l’identifiant du compte dans la variable `CLOUDFLARE_ACCOUNT_ID`. Sans cette variable, l’étape est ignorée.
+3. Lancer **Actions → Site web → Run workflow**, vérifier l’adresse `workers.dev`, puis ajouter le domaine personnalisé `letec.norlide.com` au Worker.
+
+Les favoris sont enregistrés par adresse : ceux de `vidgame.github.io` ne suivent pas.
+
 ### Site : GitHub Pages
 
 Le workflow `.github/workflows/web.yml` teste, génère les horaires, construit et publie le site à chaque push sur `main` qui touche `web/`.

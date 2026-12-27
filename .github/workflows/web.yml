@@ -1,5 +1,5 @@
 name: Site web
-# Builds the LETEC+ website (alpha) and publishes it on GitHub Pages. No server: the timetable is converted into
+# Builds the LETEC+ website and publishes it on Cloudflare (letec.norlide.com) and GitHub Pages (old address). No server: the timetable is converted into
 # static files here, and live data comes from the existing relay (server/cloudflare).
 on:
   push:
@@ -57,6 +57,13 @@ jobs:
       - run: npm run build
         env:
           VITE_LETEC_API_BASE_URL: ${{ vars.LETEC_API_BASE_URL }}
+      # letec.norlide.com. Skipped until the repository variable CLOUDFLARE_ACCOUNT_ID exists (web/README.md). Only this
+      # step sees the token, and only on main.
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID != ''
+        run: npx --yes wrangler@4.177.0 deploy
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       - if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
