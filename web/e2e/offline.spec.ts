@@ -28,3 +28,17 @@ test("a stop already opened still shows its timetable offline", async ({ page, c
   await expect(page.locator("#deps a.dep").first()).toContainText("10:00");
   await expect(page.locator("#deps")).toContainText("Hors ligne : horaires théoriques");
 });
+
+test("the presentation page does not replace the app kept for offline use", async ({ page, context }) => {
+  await answerOutside(context);
+  await page.goto("./");
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+  await page.goto("./a-propos");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Les horaires des bus TEC");
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Les horaires des bus TEC");
+  await page.goto("./");
+  await expect(page.locator("#search")).toBeVisible();
+});

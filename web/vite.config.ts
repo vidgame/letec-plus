@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { defineConfig, loadEnv, type Plugin } from "vite";
-import { APP_NAME, APP_TAGLINE } from "./src/app.ts";
+import { APP_NAME, APP_TAGLINE, APP_TITLE, SITE_URL } from "./src/app.ts";
 import { RELAY } from "./src/relay.ts";
 
 const TILES = "https://tiles.openfreemap.org";
@@ -46,22 +46,30 @@ function contentSecurityPolicy(relay: string): Plugin {
 
 const MANIFEST = "manifest.webmanifest";
 
-/** Writes the name and tagline of src/app.ts into index.html and the manifest (%APP_NAME%, %APP_TAGLINE%). */
+/** Files of public/ that name the app or its address. */
+const FILLED = { [MANIFEST]: "application/manifest+json", "robots.txt": "text/plain", "sitemap.xml": "application/xml" };
+
+/** Writes the name, title, tagline and address of src/app.ts into the pages and the files above (%APP_NAME%…). */
 function appIdentity(): Plugin {
-  const fill = (text: string) => text.replaceAll("%APP_NAME%", APP_NAME).replaceAll("%APP_TAGLINE%", APP_TAGLINE);
+  const fill = (text: string) => text.replaceAll("%APP_NAME%", APP_NAME).replaceAll("%APP_TAGLINE%", APP_TAGLINE)
+    .replaceAll("%APP_TITLE%", APP_TITLE).replaceAll("%SITE_URL%", SITE_URL);
   return {
     name: "app-identity",
     transformIndexHtml: { order: "pre", handler: fill },
     // Files of public/ are copied as they are: the copy is filled in once written.
     writeBundle({ dir }) {
-      const file = join(dir!, MANIFEST);
-      writeFileSync(file, fill(readFileSync(file, "utf8")));
+      for (const name of Object.keys(FILLED)) {
+        const file = join(dir!, name);
+        writeFileSync(file, fill(readFileSync(file, "utf8")));
+      }
     },
     configureServer(server) {
-      server.middlewares.use(`/${MANIFEST}`, (_request, response) => {
-        response.setHeader("Content-Type", "application/manifest+json");
-        response.end(fill(readFileSync(join("public", MANIFEST), "utf8")));
-      });
+      for (const [name, type] of Object.entries(FILLED)) {
+        server.middlewares.use(`/${name}`, (_request, response) => {
+          response.setHeader("Content-Type", type);
+          response.end(fill(readFileSync(join("public", name), "utf8")));
+        });
+      }
     },
   };
 }
@@ -75,6 +83,8 @@ export default defineConfig(({ mode }) => ({
     target: "es2022",
     chunkSizeWarningLimit: 1200,
     rolldownOptions: {
+      // The map, and the presentation page: text that search engines can read.
+      input: ["index.html", "a-propos.html"],
       // MapLibre in a file of its own: it changes far less often than the app, so a site update only re-downloads
       // the small app file and returning visitors keep the map library from their cache.
       output: { codeSplitting: { groups: [{ name: "maplibre", test: /node_modules[\\/]maplibre-gl/ }] } },

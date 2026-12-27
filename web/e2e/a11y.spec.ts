@@ -32,6 +32,8 @@ for (const scheme of ["light", "dark"] as const) {
     const { violations } = await new AxeBuilder({ page }).exclude(".maplibregl-canvas").analyze();
     for (const v of violations.filter(counts))
       found.push(`trajet ${v.id}: ${v.help}\n    ${v.nodes.slice(0, 4).map(n => n.target.join(" ")).join("\n    ")}`);
+    await page.goto("./a-propos");
+    for (const v of (await new AxeBuilder({ page }).analyze()).violations) found.push(`a-propos ${v.id}: ${v.help}`);
     expect(found, found.join("\n")).toEqual([]);
   });
 }

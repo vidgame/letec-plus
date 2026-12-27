@@ -1,5 +1,5 @@
 // Service worker: the site works offline once visited. No build step: plain JS.
-//  - pages: network first, cached copy when offline
+//  - pages: network first, cached copy when offline (the app; any other page is kept under its own address)
 //  - hashed assets and timetable files (data/<version>/…): cache first, they never change
 //  - data/version.json: network first, and on a new version the old timetable files are dropped (not for
 //    "version.json?check", the page's question whether a newer one is out: straight to the network)
@@ -154,7 +154,7 @@ self.addEventListener("fetch", event => {
     const path = url.pathname.startsWith(scope) ? url.pathname.slice(scope.length) : url.pathname;
     // Live feeds served from this same site (a relay behind the same host): straight to the network, never stored.
     if (path.startsWith("v1/")) return;
-    if (request.mode === "navigate") event.respondWith(networkFirst(request, SHELL, "./"));
+    if (request.mode === "navigate") event.respondWith(networkFirst(request, SHELL, path === "" || path === "index.html" ? "./" : undefined));
     // "?check": the page asks whether a newer timetable is out; it still runs on its own, so nothing is dropped.
     else if (path === "data/version.json") event.respondWith(url.searchParams.has("check") ? fetch(request) : dataVersion(request));
     else if (path.startsWith("data/")) event.respondWith(packed(event));
