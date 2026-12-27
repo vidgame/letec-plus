@@ -20,6 +20,7 @@ from pathlib import Path
 import socket
 from threading import BoundedSemaphore, Event, Lock, Timer
 
+from . import APP_NAME
 from .admin import handle_admin
 
 
@@ -345,7 +346,7 @@ class RelayHandler(BaseHTTPRequestHandler):
         self._send(404, b"Introuvable\n")
 
     def _cors_headers(self):
-        # The feeds are public and read-only: any site (the LETEC+ website included) may read them. /admin never
+        # The feeds are public and read-only: any site (the app's website included) may read them. /admin never
         # gets these headers.
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Expose-Headers", "ETag, Retry-After, X-Letec-Source")
@@ -434,7 +435,7 @@ def main() -> None:
         raise SystemExit("Configuration du relais illisible ou invalide.") from None
     address = (os.environ.get("HOST", "127.0.0.1"), int(os.environ.get("PORT", "8080")))
     with create_server(address, state) as server:
-        print(f"Relais Letec+ en écoute sur {address[0]}:{server.server_port}", flush=True)
+        print(f"Relais {APP_NAME} en écoute sur {address[0]}:{server.server_port}", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

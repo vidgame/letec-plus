@@ -1,6 +1,7 @@
 // Run with: node --test server/cloudflare/test/*.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { APP_NAME } from "../dashboard.mjs";
 import worker, { TecRelay } from "../worker.mjs";
 import { feed, sqlStorage } from "./helpers.mjs";
 
@@ -243,4 +244,17 @@ test("a lost alarm is armed again by the next request, and the cron trigger make
   later(t, 12 * 60);
   await worker.scheduled({}, { RELAY: { idFromName: name => name, get: () => second.object } });
   assert.ok(second.alarm(), "armed again");
+});
+
+test("the administration asks for its password under the name of the app", async () => {
+  const { object, ready } = relay({}, { LETEC_ADMIN_PASSWORD: "p".repeat(16) });
+  await ready();
+  const refused = await object.fetch(new Request("https://relay/admin"));
+  assert.equal(refused.status, 401);
+  assert.equal(refused.headers.get("WWW-Authenticate"), `Basic realm="${APP_NAME}", charset="UTF-8"`);
+  const page = await object.fetch(new Request("https://relay/admin", {
+    headers: { Authorization: `Basic ${btoa(`admin:${"p".repeat(16)}`)}` },
+  }));
+  assert.equal(page.status, 200);
+  assert.ok((await page.text()).includes(APP_NAME));
 });

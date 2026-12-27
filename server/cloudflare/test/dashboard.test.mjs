@@ -1,7 +1,7 @@
 // Administration page of the Worker: totals of the day, settings in the form, and data embedded safely in the script.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dashboard } from "../dashboard.mjs";
+import { APP_NAME, dashboard } from "../dashboard.mjs";
 
 const settings = {
   enabled: true, api_key: "secret-key-should-not-appear", max_calls_per_minute: 4, min_interval_seconds: 5,
@@ -57,4 +57,10 @@ test("delay collection status is summarised", () => {
   assert.match(html, /courses sur 3 jour\(s\) \(2026-12-10 → 2026-12-12\), 42 en cours\./);
   assert.match(html, /Dernier instantané : 2027-01-15 08:00 UTC/);
   for (const bad of ["undefined", "NaN"]) assert.ok(!html.includes(bad), bad);
+});
+
+test("the page shows the name of the app", () => {
+  const html = dashboard(settings, dates, rows, "n");
+  assert.ok(html.includes(`<title>Administration · ${APP_NAME}</title>`));
+  assert.match(html, new RegExp(`<div class="brand"><svg class="logo".*</svg> ${APP_NAME}</div>`));
 });

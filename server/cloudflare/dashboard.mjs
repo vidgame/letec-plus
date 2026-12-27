@@ -1,4 +1,11 @@
 import { MAX_HISTORY_DAYS } from "./delay-history.mjs";
+
+// Displayed name of the app, provisional. Printable ASCII only: it is also sent in the WWW-Authenticate header.
+// Same name in server/__init__.py for the Python relay.
+export const APP_NAME = "Interligne";
+// Same drawing as web/public/icon.svg.
+const logo = `<svg class="logo" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="#3154C9"/><g transform="translate(256 256) scale(1.2) translate(-256 -256)" stroke="#fff" fill="#3154C9"><path d="M118 306 306 118M206 394 394 206" stroke-width="40" stroke-linecap="round"/><circle cx="256" cy="168" r="38" stroke-width="28"/><circle cx="256" cy="344" r="38" stroke-width="28"/></g></svg>`;
+
 const metrics = [
   ["upstream_calls", "Appels Belgian Mobility", "#9c2679"],
   ["cache_hits", "Réponses du cache", "#236a60"],
@@ -25,7 +32,7 @@ export function dashboard(settings, dates, rows, nonce, delays = {}) {
   ];
   return `<!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Administration · Letec+</title>
+<title>Administration · ${APP_NAME}</title>
 <style nonce="${nonce}">
 :root{color-scheme:light;--ink:#251826;--muted:#645b68;--brand:#852264;--line:#e8dfe7}
 *{box-sizing:border-box}body{margin:0;background:#f8f4f7;color:var(--ink);font:15px/1.5 "Inter",system-ui,sans-serif}
@@ -33,7 +40,7 @@ header{background:#30152c;color:white;border-bottom:4px solid #e7a3d3}
 .wrap{max-width:1160px;margin:auto;padding-inline:clamp(16px,4vw,44px)}
 .nav,.section-head,.actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .nav{padding-block:16px}.brand{display:flex;align-items:center;gap:12px;font-size:21px;font-weight:800}
-.logo{display:grid;place-items:center;width:42px;height:42px;border-radius:12px;background:#f9dc65;color:#30152c;font-size:20px}
+.logo{display:block;width:42px;height:42px}
 a{color:inherit;text-underline-offset:4px}main{padding-block:32px 56px}
 h1,h2,p{margin:0}h1{font-size:clamp(28px,5vw,42px);letter-spacing:-.05em;line-height:1.15}
 h2{font-size:20px;letter-spacing:-.025em}.muted,small{color:var(--muted)}.intro p{margin-top:7px}
@@ -61,7 +68,7 @@ button:disabled{opacity:.55}output{color:#86253f}:focus-visible{outline:2px soli
 th,td{padding:8px;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}thead th{font-size:12px;color:var(--muted)}
 @media(max-width:820px){.layout{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head><body>
-<header><div class="wrap nav"><div class="brand"><span class="logo" aria-hidden="true">L+</span> Letec+</div><a href="/admin">Actualiser</a></div></header>
+<header><div class="wrap nav"><div class="brand">${logo} ${APP_NAME}</div><a href="/admin">Actualiser</a></div></header>
 <main class="wrap">
 <div class="section-head intro"><div><h1>Administration du relais</h1><p class="muted">Belgian Mobility · Activité du ${shortDate(today)} (UTC)</p></div>
 <span class="badge">${settings.enabled ? (settings.api_key ? "Clé configurée" : "Accès public") : "Flux suspendus"}</span></div>
