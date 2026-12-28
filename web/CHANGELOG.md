@@ -1,5 +1,13 @@
 # Notes de version — Halte, site web
 
+## Version 1.1 RC 4 (version candidate)
+
+**Corrections**
+
+- Sur téléphone, une course laisse la place à ses arrêts : destination et boutons tiennent sur une ligne, et l’en-tête se réduit à la recherche tant qu’un arrêt, une course ou une fiche horaire est ouvert.
+- Une course s’ouvre sur l’arrêt où en est le bus, au lieu des arrêts déjà passés.
+- Page de présentation : le petit bus ne prend plus de retard sur le défilement.
+
 ## Version 1.1 RC 3 (version candidate)
 
 **Nouveautés**

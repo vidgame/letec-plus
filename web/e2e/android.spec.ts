@@ -79,7 +79,7 @@ test("the timetable opens on the next departure, turns round, and closes on the 
 test("a short trip opened from the stop leads to every departure of its direction", async ({ page }, info) => {
   await open(page, "#p/0");
   await page.locator("#deps a.dep", { hasText: "MARCINELLE" }).click();
-  await expect(page.locator("#view h2")).toHaveText("Course");
+  await expect(page.locator("#view h2")).toHaveText("Course Vers MARCINELLE Église");
   if (info.project.name === "phone") {
     // The sheet to the whole screen from a button, and back.
     const height = async () => (await page.locator("#panel").boundingBox())!.height;
@@ -96,6 +96,14 @@ test("a short trip opened from the stop leads to every departure of its directio
   for (const time of ["10:00", "12:00", "12:20"]) await expect(page.locator("#trip-chips").getByText(time, { exact: true })).toBeAttached();
   await page.locator(".towards a.grow").click();
   await expect(page.locator("#view .card").getByRole("link", { name: /Vers COUILLET Bas/ })).toContainText("Aussi vers MARCINELLE Église");
+});
+
+test("a trip opens on the stop it is at, not on the first one", async ({ page }, info) => {
+  test.skip(info.project.name !== "phone", "phone layout");
+  await page.setViewportSize({ width: 390, height: 430 });
+  await open(page, "#t/0/0/1-0-1000-W/2026-12-14/3");
+  await expect(page.locator("#stops .here")).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => page.locator("#view").evaluate(v => v.scrollTop)).toBeGreaterThan(0);
 });
 
 test("cancelled trips in a banner: the first four, then all of them", async ({ page }) => {
