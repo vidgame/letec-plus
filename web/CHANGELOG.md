@@ -1,5 +1,11 @@
 # Notes de version — Halte, site web
 
+## Version 1.1 RC 6 (version candidate)
+
+**Corrections**
+
+- Ouverte pendant la mise en ligne d’une nouvelle version, l’app pouvait rester sans mise en page (texte brut et grandes formes noires), même après rechargement. Elle se répare maintenant d’elle-même en quelques secondes.
+
 ## Version 1.1 RC 5 (version candidate)
 
 - Sur téléphone, une course laisse plus de place à la carte : la recherche disparaît et le panneau des horaires descend.

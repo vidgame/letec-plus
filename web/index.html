@@ -20,21 +20,35 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
   <script>
-    // Right after a new version goes live, a cached page can still name the previous build's files, which no longer
-    // exist: reload once to get the current page instead of showing it unstyled or without its map.
-    // At most one reload a minute, so a real outage never turns into a reload loop.
-    function reloadOnce() {
+    // Right after a new version goes live, one of its files can be missing for a few seconds, or a cached page can still
+    // name the previous build's files. The page would stay unstyled or without its map, and for good if the browser
+    // kept the "404". So: ask for the file again past the browser's cache until it is there (or until the page itself
+    // has changed), then reload. At most three reloads a minute: a real outage never turns into a reload loop.
+    let mending = false;
+    async function mend(file) {
+      if (mending) return;
+      mending = true;
+      for (let attempt = 0; attempt < 30; attempt++) {
+        try {
+          if (!file || (await fetch(file, { cache: "reload" })).ok) break;
+          // Another version by now: its page names another main script (the page never names the map's files).
+          const page = await fetch("./", { cache: "reload" }), main = document.querySelector("script[src*='/assets/']")?.src ?? file;
+          if (page.ok && !(await page.text()).includes(main.split("/").pop())) break;
+        } catch { /* offline: asked again */ }
+        await new Promise(done => setTimeout(done, 1500));
+      }
       try {
-        if (Date.now() - Number(sessionStorage.getItem("letec.reloaded") || 0) < 60000) return;
-        sessionStorage.setItem("letec.reloaded", String(Date.now()));
+        const recent = JSON.parse(sessionStorage.getItem("letec.mended") || "[]").filter(at => Date.now() - at < 60000);
+        if (recent.length >= 3) return;
+        sessionStorage.setItem("letec.mended", JSON.stringify([...recent, Date.now()]));
       } catch { return; }
       location.reload();
     }
     addEventListener("error", e => {
-      const t = e.target;
-      if (t && /^(SCRIPT|LINK)$/.test(t.tagName) && (t.src || t.href || "").includes("/assets/")) reloadOnce();
+      const t = e.target, file = t && /^(SCRIPT|LINK)$/.test(t.tagName) && (t.src || t.href || "");
+      if (file && file.includes("/assets/")) mend(file);
     }, true);
-    addEventListener("vite:preloadError", reloadOnce);
+    addEventListener("vite:preloadError", e => mend((/https?:\S+\/assets\/[\w.-]+/.exec(e.payload?.message ?? "") ?? [])[0]));
   </script>
 </head>
 <body>

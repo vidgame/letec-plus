@@ -21,6 +21,13 @@ self.addEventListener("activate", event => {
     .then(() => self.clients.claim()));
 });
 
+/** A file named after its content. A "404" may be the browser's copy of an answer given while a new version was being
+ * put online: asked again, past that copy. */
+async function fetchFile(request) {
+  const response = await fetch(request);
+  return response.status === 404 ? fetch(request, { cache: "reload" }) : response;
+}
+
 async function networkFirst(request, cacheName, fallback) {
   const cache = await caches.open(cacheName);
   try {
@@ -42,7 +49,7 @@ async function cacheFirst(request, cacheName) {
   // copy kept by the worker itself did not).
   const cached = await cache.match(request, { ignoreVary: true });
   if (cached) return cached;
-  const response = await fetch(request);
+  const response = await fetchFile(request);
   if (response.ok) cache.put(request, response.clone());
   return response;
 }
@@ -61,7 +68,7 @@ async function packed(event) {
     return new Response(cached.body.pipeThrough(new DecompressionStream("gzip")),
       { headers: { "Content-Type": cached.headers.get("Content-Type") || "application/json" } });
   }
-  const response = await fetch(request);
+  const response = await fetchFile(request);
   if (!response.ok) return response;
   const type = response.headers.get("Content-Type") || "application/json";
   const body = await response.arrayBuffer();
