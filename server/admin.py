@@ -4,6 +4,8 @@ import json
 import secrets
 from html import escape
 
+from . import APP_NAME
+
 
 MAX_SETTINGS_BYTES = 8192
 STAT_LABELS = {
@@ -26,7 +28,7 @@ def handle_admin(handler, state, path):
             handler,
             401,
             {"error": "Identifiants administrateur requis."},
-            (("WWW-Authenticate", 'Basic realm="Letec+", charset="UTF-8"'),),
+            (("WWW-Authenticate", f'Basic realm="{APP_NAME}", charset="UTF-8"'),),
         )
     elif path in ("/admin", "/admin/") and handler.command == "GET":
         nonce = secrets.token_urlsafe(24)
@@ -128,7 +130,7 @@ def dashboard(snapshot, nonce):
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Administration · Letec+</title>
+<title>Administration · {APP_NAME}</title>
 <style nonce="{nonce}">
 * {{ box-sizing: border-box; }}
 body {{ margin: 0; background: #f5f5ef; color: #1e2421; font: 16px/1.5 Inter, system-ui, sans-serif; }}
@@ -160,7 +162,7 @@ button:disabled {{ opacity: .6; cursor: wait; }}
 </head>
 <body>
 <main>
-<header><h1>Administration Letec+</h1><a href="/admin">Actualiser</a></header>
+<header><h1>Administration {APP_NAME}</h1><a href="/admin">Actualiser</a></header>
 <noscript><p>Active JavaScript pour enregistrer les réglages.</p></noscript>
 {providers}
 </main>

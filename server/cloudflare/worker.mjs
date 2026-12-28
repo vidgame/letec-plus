@@ -1,4 +1,4 @@
-import { dashboard } from "./dashboard.mjs";
+import { APP_NAME, dashboard } from "./dashboard.mjs";
 import { DelayCollector, MAX_HISTORY_DAYS } from "./delay-history.mjs";
 import { decodeTripUpdates } from "./gtfs-rt.mjs";
 import { verifyGitHubToken } from "./github-oidc.mjs";
@@ -19,7 +19,7 @@ const minute = 60_000;
 const day = 24 * 60 * minute;
 const historyDays = 30;
 const dateKey = time => new Date(time).toISOString().slice(0, 10);
-// The feeds are public and read-only: any site (the LETEC+ website included) may read them. /admin never gets these.
+// The feeds are public and read-only: any site (the app's website included) may read them. /admin never gets these.
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "ETag, Retry-After, X-Letec-Source" };
 // Web browsers always send Origin to the relay; the Android app never does. Everything added for the website (CORS,
 // gzip) is keyed on it, so the app gets byte for byte the responses it got before the website existed.
@@ -432,7 +432,7 @@ export class TecRelay {
     } catch {}
     if (actual.length !== expected.length || !crypto.subtle.timingSafeEqual(actual, expected)) {
       return new Response("Identifiants requis", { status: 401, headers: {
-        ...headers, "WWW-Authenticate": 'Basic realm="Letec+", charset="UTF-8"',
+        ...headers, "WWW-Authenticate": `Basic realm="${APP_NAME}", charset="UTF-8"`,
       } });
     }
     if (path === "/admin" && request.method === "GET") {
