@@ -1,6 +1,6 @@
-# Interligne
+# Halte
 
-*Horaires de bus en Wallonie, application non officielle.* Formerly LETEC+; « Interligne » is a provisional name.
+*Horaires de bus en Wallonie, application non officielle.* Formerly LETEC+, then Interligne; « Halte » is a provisional name.
 
 <!-- Status shown automatically (shields.io badges, refreshed by GitHub on every view) -->
 <div align="center">
@@ -23,7 +23,7 @@ Both are in French.
 
 **Website (1.0 release candidate): [vidgame.github.io/letec-plus](https://vidgame.github.io/letec-plus/)**. It works in any recent browser, on a phone or a computer, and can be installed as an app (PWA). See [Website](#website).
 
-Interligne is an independent, unofficial app. It is not published, endorsed or supported by LETEC (TEC), the OTW or Belgian Mobility.
+Halte is an independent, unofficial app. It is not published, endorsed or supported by LETEC (TEC), the OTW or Belgian Mobility.
 
 ## Features
 
@@ -310,7 +310,7 @@ Timetables and positions: [LETEC – Open Data via Belgian Mobility](https://dat
 
 ## License
 
-Interligne is licensed under the **GNU General Public License v3.0** ([GPL-3.0](LICENSE)).
+Halte is licensed under the **GNU General Public License v3.0** ([GPL-3.0](LICENSE)).
 
 The source code (Android app, website, relay servers and tools) is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License, version 3, as published by the Free Software Foundation. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
 

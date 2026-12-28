@@ -2,6 +2,6 @@
      provisional: texts elsewhere say "l’application", or take it as a %s argument; legal_notices.txt has {APP_NAME}.
      The application id never depends on it. -->
 <resources>
-    <string name="app_name">Interligne</string>
+    <string name="app_name">Halte</string>
     <string name="explorer_tagline">Horaires de bus en Wallonie, application non officielle</string>
 </resources>
