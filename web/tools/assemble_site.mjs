@@ -1,4 +1,4 @@
-// Puts the two builds together for interligne.norlide.com: the presentation page at the root (dist-site, already built
+// Puts the two builds together for halte.norlide.com: the presentation page at the root (dist-site, already built
 // by `vite build --mode site`) and the app (dist) in app/. GitHub Pages publishes dist alone, the app at its old address.
 import { cpSync, existsSync, rmSync } from "node:fs";
 

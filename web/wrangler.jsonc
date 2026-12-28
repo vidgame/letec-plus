@@ -1,7 +1,8 @@
 {
-  // The website on Cloudflare (interligne.norlide.com; the app in /app/): static files only, no Worker code, so visits do not count against the
+  // The website on Cloudflare (halte.norlide.com; the app in /app/): static files only, no Worker code, so visits do not count against the
   // daily request limit. The live relay is another Worker (server/cloudflare/wrangler.toml).
-  // The custom domain is attached once in the dashboard: the deploy token then only needs access to this Worker.
+  // The custom domains (this one, and the previous interligne.norlide.com, which hands favourites over: README.md) are
+  // attached once in the dashboard: the deploy token then only needs access to this Worker.
   "name": "letec",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
