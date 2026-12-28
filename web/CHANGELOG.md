@@ -1,5 +1,10 @@
 # Notes de version — Halte, site web
 
+## Version 1.1 RC 5 (version candidate)
+
+- Sur téléphone, une course laisse plus de place à la carte : la recherche disparaît et le panneau des horaires descend.
+- Logo : le « h » se rapproche du « a », pour que « halte » se lise d’un seul mot.
+
 ## Version 1.1 RC 4 (version candidate)
 
 **Corrections**

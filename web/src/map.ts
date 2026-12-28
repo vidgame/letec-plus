@@ -90,7 +90,7 @@ function visiblePadding() {
   }
   // The sheet slides: its height once in place, not the one it has while moving. A page over the whole map (search)
   // leaves it at half height when the map is asked for.
-  const share = home ? 0 : document.body.dataset.sheet === "peek" ? 0.3 : 0.5;
+  const share = home ? 0 : document.body.dataset.sheet === "peek" ? 0.3 : document.body.classList.contains("trip") ? 0.44 : 0.54;
   const sheetTop = window.innerHeight * (1 - share);
   const bottom = Math.max(0, box.bottom - sheetTop);
   return { top: margin + 50, bottom: bottom + 20, left: margin, right: margin + 50 };

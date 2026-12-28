@@ -491,7 +491,8 @@ async function tripView(routeIndex: number, patternIndex: number, tripId: string
   // Timetable first, so the stops show at once; live delays follow when the feed arrives.
   draw(undefined);
   // Bring the boarding stop into view, as the phone does, instead of always starting at the first stop.
-  list.children[position]?.scrollIntoView({ block: "center" });
+  // Near the top (scroll-margin in styles.css), one stop above it: the same place whatever height the sheet slides to.
+  list.children[position]?.scrollIntoView({ block: "start" });
   render();
   poll(render);
 }
@@ -1781,7 +1782,7 @@ const wide = () => window.innerWidth >= 800;
 type Sheet = "peek" | "half" | "full";
 const sheetHeights = (): Record<Sheet, number> => ({
   peek: Math.round(window.innerHeight * 0.3),
-  half: Math.round(window.innerHeight * 0.54),
+  half: Math.round(window.innerHeight * (document.body.classList.contains("trip") ? 0.44 : 0.54)),
   full: window.innerHeight,
 });
 function setSheet(state: Sheet) {
@@ -1806,6 +1807,8 @@ function layout(kind: string) {
   const isHome = kind === "", isPage = PAGES.has(kind), wasPage = document.body.classList.contains("page");
   document.body.classList.toggle("home", isHome);
   document.body.classList.toggle("page", isPage);
+  // A trip leaves the map more room on phones: no search box, a lower sheet.
+  document.body.classList.toggle("trip", kind === "t");
   if (!isHome) enlargeMap(false);
   document.body.classList.remove("panel-hidden");
   setSheet(isHome ? "peek" : isPage ? "full" : kind !== "n" && !wasPage && document.body.dataset.sheet === "full" ? "full" : "half");
