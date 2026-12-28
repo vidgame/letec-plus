@@ -351,21 +351,26 @@ test("a GPS position replaces the timetable estimate of the same vehicle only", 
 
 // ---------------------------------------------------------------- vehicles from afar
 test("vehicles from afar: enough room between them, and a choice that holds while zooming and moving", async () => {
-  const { ALL_ZOOM, drawnFrom } = await import("./crowd.ts");
+  const { ALL_ZOOM, drawnFrom, roomFor, ZOOMS } = await import("./crowd.ts");
   // A made-up crowd around Charleroi, one in five with a live position.
   let seed = 7;
   const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  const list = Array.from({ length: 600 }, (_, i) => ({ id: `v${i}`, lat: 50.4 + (random() - 0.5) * 0.6, lon: 4.44 + (random() - 0.5) * 0.9, live: i % 5 === 0 }));
+  const list = Array.from({ length: 600 }, (_, i) => ({ id: `v${i}`, lat: 50.4 + (random() - 0.5) * 0.6, lon: 4.44 + (random() - 0.5) * 0.9, live: i % 5 === 0, trips: i % 7 * 20, line: String(i % 7 * 20) }));
   const from = drawnFrom(list);
   assert.equal(from.size, list.length);
   const at = (zoom: number) => list.filter(v => from.get(v.id)! <= zoom);
-  const pixels = (a: typeof list[0], b: typeof list[0], zoom: number) => {
+  const apart = (a: typeof list[0], b: typeof list[0], zoom: number) => {
     const world = 512 * 2 ** zoom, y = (v: typeof a) => Math.asinh(Math.tan(v.lat * Math.PI / 180)) / (2 * Math.PI);
-    return Math.hypot((a.lon - b.lon) / 360, y(a) - y(b)) * world;
+    const [width, height] = roomFor(a, b, zoom);
+    return Math.abs(a.lon - b.lon) / 360 * world >= width - 0.01 || Math.abs(y(a) - y(b)) * world >= height - 0.01;
   };
-  for (let zoom = 8; zoom < ALL_ZOOM; zoom++) {
+  const alone = drawnFrom(list.filter(v => v.live));
+  assert.ok(list.every(v => !v.live || alone.get(v.id) === from.get(v.id)), "estimates never hold a live position back");
+  for (const zoom of ZOOMS) {
     const seen = at(zoom);
-    assert.ok(seen.every((a, i) => seen.every((b, j) => j <= i || pixels(a, b, zoom) >= 43.9)), `room at zoom ${zoom}`);
+    assert.ok(seen.every((a, i) => seen.every((b, j) => j <= i || apart(a, b, zoom))), `room at zoom ${zoom}`);
+    // And none left out that had room: a live one that waits touches one that is drawn.
+    assert.ok(list.every(v => !v.live || seen.includes(v) || seen.some(o => o.live && !apart(v, o, zoom))), `room used at zoom ${zoom}`);
   }
   assert.ok(at(8).length > 5 && at(8).length < at(10).length && at(10).length < at(12).length, "more and more");
   assert.equal(at(ALL_ZOOM).length, list.length);
@@ -375,8 +380,14 @@ test("vehicles from afar: enough room between them, and a choice that holds whil
   const moved = list.map(v => ({ ...v, lat: v.lat + (random() - 0.5) * 0.001, lon: v.lon + (random() - 0.5) * 0.001 }));
   const after = drawnFrom(moved, from);
   const lost = at(10).filter(v => after.get(v.id)! > 10).length;
-  assert.equal(lost, 0);
+  // Not none: two that really meet no longer have room for both.
+  assert.ok(lost <= at(10).length * 0.02, `${lost} of ${at(10).length} replaced`);
   // A live position takes the room of an estimate.
-  const pair = [{ id: "a", lat: 50.4, lon: 4.4, live: false }, { id: "b", lat: 50.4, lon: 4.4, live: true }];
+  const pair = [{ id: "a", lat: 50.4, lon: 4.4, live: false, trips: 200, line: "1" }, { id: "b", lat: 50.4, lon: 4.4, live: true, trips: 5, line: "2" }];
   assert.deepEqual([...drawnFrom(pair)].sort(), [["a", ALL_ZOOM], ["b", 8]]);
+  // A main line takes the room of a small one, even drawn already; between similar lines, who was there stays.
+  const two = (trips: number) => [{ id: "a", lat: 50.4, lon: 4.4, live: true, trips: 100, line: "1" }, { id: "b", lat: 50.4, lon: 4.4, live: true, trips, line: "2" }];
+  const seen = new Map([["a", ALL_ZOOM], ["b", 8]]);
+  assert.equal(drawnFrom(two(10), seen).get("a"), 8);
+  assert.equal(drawnFrom(two(95), seen).get("b"), 8);
 });

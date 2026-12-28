@@ -1,6 +1,12 @@
 # Notes de version — Halte, site web
 
-## Version 1.2 RC 2 (version candidate)
+## Version 1.2 RC 3 (version candidate)
+
+- De loin, tous les bus apparaissent maintenant à la même distance : ceux qui n’ont pas la place d’avoir leur icône sont un petit point, qui devient une icône avec son numéro quand on zoome.
+- Quand la place manque, les lignes qui ont le plus de courses dans la journée ont leur icône en premier, métro compris. Un bus sans GPS ne prend jamais la place d’un bus en direct ; son point est blanc.
+- La place libre est mieux utilisée : les icônes sortent plus tôt quand on zoome.
+
+## Version 1.2 RC 2
 
 - Les bus ne semblent plus changer de place quand on zoome. De loin, la carte n’en montre qu’une partie, et ce choix changeait à chaque cran de zoom. Maintenant, un bus affiché le reste en zoomant, et les autres s’ajoutent autour.
 

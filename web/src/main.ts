@@ -206,7 +206,7 @@ function drawVehicles(m: Meta, s: Stops, list: Vehicle[], day: DayTrips, wanted:
     const kind = kindOf(r), selected = selectedTrips ? selectedTrips.has(tripId) : !!selectedTrip && tripId === selectedTrip;
     return {
       type: "Feature", geometry: { type: "Point", coordinates: [lon, lat] },
-      properties: { id, trip: tripId, line: r?.short ?? "", kind, estimated, color: kind === "metro" ? METRO : NAVY,
+      properties: { id, trip: tripId, trips: r ? day.trips(r.index) : 0, line: r?.short ?? "", kind, estimated, color: kind === "metro" ? METRO : NAVY,
         icon: kind + (selected ? "-sel" : "") + (estimated ? "-est" : ""), selected, faded: !!selectedTrip && !selected },
     };
   };

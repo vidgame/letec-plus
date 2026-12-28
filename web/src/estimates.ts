@@ -32,6 +32,11 @@ export class DayTrips {
     }
   }
 
+  /** How many trips this line runs that day (0 until it is read): how much of a main line it is. */
+  trips(route: number): number {
+    return this.lines.get(route)?.reduce((n, t) => n + Number(t.date === this.date), 0) ?? 0;
+  }
+
   private read(route: number): DayTrip[] {
     const out: DayTrip[] = [], days = [[this.date, 0], [addDays(this.date, -1), 1440]] as const;
     const running = new Map<number, boolean[]>();
