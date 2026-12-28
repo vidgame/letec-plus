@@ -170,6 +170,10 @@ function liveCaption(features: Feature[], selection: boolean, problem: string | 
 /** How far around the middle of the map vehicles without GPS are placed, as in the Android app (TEC_LIVE_RADIUS_KM):
  * from afar, the whole network would mean every timetable. */
 const ESTIMATES_KM = 30;
+/** From this zoom (a town), the timetables they need are downloaded. From farther, that would be up to 700 KB: only the
+ * lines already here are placed, or all of them once the installed site keeps the whole timetable. */
+const ESTIMATES_DOWNLOAD_ZOOM = 12;
+const saveData = () => !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
 /** The part of the map whose vehicles without GPS are placed: the screen and a margin, ready for small moves.
  * Undefined when the map would not draw them: zoomed out, vehicles hidden, or no map. */
 function estimateArea(): Bounds | undefined {
@@ -187,15 +191,16 @@ function estimateArea(): Bounds | undefined {
 let vehiclesRun = 0;
 async function refreshVehicles() {
   const run = ++vehiclesRun;
-  const [m, s, list] = await Promise.all([meta(), stops(), vehicles()]);
+  const [m, s, list, { v }] = await Promise.all([meta(), stops(), vehicles(), version()]);
   // A newer call (map moved, view changed) draws instead.
   if (run !== vehiclesRun) return;
   // Vehicles without GPS: those of the journey or line looked at, else the metro (few lines, seen from far) and
   // every line around.
   const area = selectedTrips || selectedRoute ? undefined : estimateArea();
+  const free = !!area && (stored<string>(OFFLINE_KEY) === v || (appMap.map.getZoom() >= ESTIMATES_DOWNLOAD_ZOOM && !saveData()));
   const wanted = selectedTrips ? [...new Set(selectedTripRoutes)]
     : selectedRoute ? m.routes.filter(r => r.id === selectedRoute).map(r => r.index)
-    : [...new Set([...m.routes.filter(r => r.type === 1).map(r => r.index), ...(area ? routesInside(s, area) : [])])];
+    : [...new Set([...m.routes.filter(r => r.type === 1).map(r => r.index), ...(area ? routesInside(s, area).filter(r => free || loadedRoute(r)) : [])])];
   // What is here now, then again once the missing timetables (a few KB each, kept afterwards) have arrived.
   drawVehicles(m, s, list, wanted, area);
   const missing = wanted.filter(r => !loadedRoute(r));
@@ -1225,7 +1230,7 @@ async function syncOffline(manual = false) {
   drawOffline();
   try {
     if (!("serviceWorker" in navigator) || !import.meta.env.PROD) throw new Error("ce navigateur ne peut pas garder le site hors ligne");
-    if (!manual && (navigator as { connection?: { saveData?: boolean } }).connection?.saveData) { offline.running = false; return; }
+    if (!manual && saveData()) { offline.running = false; return; }
     const { v } = await version();
     // Already there (perhaps downloaded by another window of the site): nothing to fetch.
     if (stored<string>(OFFLINE_KEY) === v) return;
@@ -1940,6 +1945,8 @@ function setupSearch() {
   const journeyRow = (href: string, text: string) =>
     `<a class="row journey-row" href="${href}"><span class="pin">${icon("directions")}</span><span class="grow">Itinéraire<small>${esc(text)}</small></span>${icon("chevron")}</a>`;
 
+  /** What was typed when the results on screen were drawn. */
+  let drawnFor: string | undefined;
   const update = async () => {
     clear.hidden = !q.value && (document.body.classList.contains("home") || !wide());
     const [m, s] = await Promise.all([meta(), stops()]);
@@ -1968,6 +1975,7 @@ function setupSearch() {
       if (wantsPlaces) lookup();
     }
     results.hidden = false;
+    drawnFor = q.value;
   };
   const lookup = debounced(350, signal => searchAddresses(q.value, signal), list => {
     const box = document.getElementById("q-addr");
@@ -1981,7 +1989,12 @@ function setupSearch() {
   q.addEventListener("focus", () => { update().catch(console.error); });
   q.addEventListener("keydown", e => {
     if (e.key === "Escape") { close(); q.blur(); }
-    if (e.key === "Enter") results.querySelector<HTMLAnchorElement>("a.row, a.shortcut")?.click();
+    if (e.key === "Enter") {
+      const first = () => results.querySelector<HTMLAnchorElement>("a.row, a.shortcut")?.click();
+      // Typed faster than the results come (stops still loading): the first one opens as soon as it is there.
+      if (!results.hidden && drawnFor === q.value) first();
+      else update().then(first, console.error);
+    }
   });
   arrowKeys([q], results, () => q);
   // A result opens its view: the search is done. Stops and lines opened from here become "Récents".

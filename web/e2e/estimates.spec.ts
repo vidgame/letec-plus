@@ -31,14 +31,23 @@ test("relay down: the estimates stay, and the problem is still told", async ({ p
   await expect(chip(page)).toHaveAttribute("title", /^Relais indisponible \(500\) · 8 véhicules estimés/);
 });
 
-test("a whole region on screen: the buses are still there", async ({ page }) => {
+test("a whole region on screen, timetable kept offline: the buses are still there", async ({ page, request, baseURL }) => {
   await viewAt(page, 8.5);
+  const { v } = await (await request.get(new URL("data/version.json", baseURL).href)).json();
+  await page.addInitScript(version => localStorage.setItem("letec.offline", JSON.stringify(version)), v);
   await open(page);
   await expect(chip(page)).toHaveAttribute("title", /· 8 véhicules estimés/);
 });
 
-test("from farther than vehicles are drawn, only the metro is estimated and no other line is downloaded", async ({ page }) => {
-  await viewAt(page, 7.5);
+test("data saver on: no line is downloaded for its estimates", async ({ page }) => {
+  await viewAt(page, 12);
+  await page.addInitScript(() => Object.defineProperty(navigator, "connection", { value: { saveData: true } }));
+  await open(page);
+  await expect(chip(page)).toHaveAttribute("title", /· 2 véhicules estimés/);
+});
+
+test("a whole region in a browser: only the metro is estimated and no other line is downloaded", async ({ page }) => {
+  await viewAt(page, 8.5);
   const lines: string[] = [];
   page.on("request", r => { const file = /\/r\/(\d+)\.json/.exec(r.url()); if (file) lines.push(file[1]); });
   await open(page);

@@ -174,13 +174,16 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
   let showVehicles = stored<boolean>("letec.vehicles") !== false;
   const applyVehicles = () => {
     toggle.setAttribute("aria-pressed", String(showVehicles));
-    toggle.title = showVehicles ? "Masquer les véhicules" : "Afficher les véhicules";
     for (const id of VEHICLE_LAYERS) {
       if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", showVehicles ? "visible" : "none");
     }
   };
+  // Then main.ts says there how many are shown: not to be written over when the map finishes loading after them.
+  const nameToggle = () => { toggle.title = showVehicles ? "Masquer les véhicules" : "Afficher les véhicules"; };
+  nameToggle();
   toggle.addEventListener("click", () => {
     showVehicles = !showVehicles;
+    nameToggle();
     try { localStorage.setItem("letec.vehicles", JSON.stringify(showVehicles)); } catch { /* private mode */ }
     applyVehicles();
   });
