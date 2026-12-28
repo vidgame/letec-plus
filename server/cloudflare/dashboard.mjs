@@ -4,7 +4,7 @@ import { MAX_HISTORY_DAYS } from "./delay-history.mjs";
 // Same name in server/__init__.py for the Python relay.
 export const APP_NAME = "Halte";
 // Same drawing as web/public/icon.svg.
-const logo = `<svg class="logo" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="#3154C9"/><g transform="translate(256 256) scale(1.2) translate(-256 -256)" stroke="#fff" fill="#3154C9"><path d="M118 306 306 118M206 394 394 206" stroke-width="40" stroke-linecap="round"/><circle cx="256" cy="168" r="38" stroke-width="28"/><circle cx="256" cy="344" r="38" stroke-width="28"/></g></svg>`;
+const logo = `<svg class="logo" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="#3154C9"/><g transform="translate(-6 5)" fill="none" stroke="#fff"><path d="M158 104V404M158 292a88 88 0 0 1 176 0V302" stroke-width="58" stroke-linecap="round"/><circle cx="334" cy="366" r="45" stroke-width="34"/></g></svg>`;
 
 const metrics = [
   ["upstream_calls", "Appels Belgian Mobility", "#9c2679"],
