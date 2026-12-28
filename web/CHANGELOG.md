@@ -1,16 +1,11 @@
 # Notes de version — Halte, site web
 
-## Version 1.1 RC 1 (version candidate)
+## Version 1.1 RC 2 (version candidate)
 
-Nouvelle présentation, surtout sur téléphone, proche de celle de l’application Android.
+Retouches après les premiers essais de la 1.1.
 
 **Nouveautés**
 
-- Sur téléphone, le site reprend la présentation de l’application Android : en-tête avec le logo et les réglages, carte avec le bouton « Véhicules » et le nombre de véhicules visibles, raccourcis « Arrêts proches », « Horaires » et « Favoris » en bas de l’écran. La recherche unique (arrêt, ligne, adresse ou itinéraire) reste en haut.
-- « Lignes et horaires », « Favoris » et les réglages s’ouvrent en pleine page sur téléphone ; un arrêt ou une fiche horaire s’ouvre sous la carte. La carte s’agrandit d’une touche.
-- Le logo fait partie du nom : « halte » s’écrit en lettres dessinées du même trait que son « h » en forme de ligne de bus, dans l’app et sur la page de présentation.
-- Une ligne ouvre directement sa fiche horaire, sur le prochain départ : inversion du sens d’une touche, choix des autres sens, et bandeau des courses supprimées.
-- Étoile à côté de chaque ligne dans les listes, pour l’ajouter aux favoris ou l’en retirer sans l’ouvrir.
 - « Itinéraire » ne propose plus que l’itinéraire : les lignes sont un raccourci de la recherche.
 - Page de présentation : captures de la nouvelle version, bus qui roulent sur la carte d’accueil (avec un bouton pour les arrêter), et un tableau de départs à essayer avec ou sans réseau.
 
@@ -18,6 +13,21 @@ Nouvelle présentation, surtout sur téléphone, proche de celle de l’applicat
 
 - Sur téléphone, la carte ne s’emballe plus : elle s’arrête où les doigts la laissent après un zoom, glisse moins loin, ne pivote plus par accident et reste autour de la Belgique.
 - Plus de voile bleu sur les boutons quand on les touche.
+
+## Version 1.1 RC 1 (version candidate)
+
+Nouvelle présentation, surtout sur téléphone, proche de celle de l’application Android.
+
+**Nouveautés**
+
+- Sur téléphone, le site reprend la présentation de l’application Android : en-tête avec le logo et les réglages, carte avec le bouton « Véhicules » et le nombre de véhicules visibles, raccourcis « Arrêts proches », « Horaires » et « Favoris » en bas de l’écran. La recherche unique (arrêt, ligne, adresse ou itinéraire) reste en haut.
+- « Rechercher », « Favoris » et les réglages s’ouvrent en pleine page sur téléphone ; un arrêt ou une fiche horaire s’ouvre sous la carte. La carte s’agrandit d’une touche.
+- Le logo fait partie du nom : « halte » s’écrit en lettres dessinées du même trait que son « h » en forme de ligne de bus, dans l’app et sur la page de présentation.
+- Une ligne ouvre directement sa fiche horaire, sur le prochain départ : inversion du sens d’une touche, choix des autres sens, et bandeau des courses supprimées.
+- Étoile à côté de chaque ligne dans les listes, pour l’ajouter aux favoris ou l’en retirer sans l’ouvrir.
+
+**Corrections**
+
 - À l’ouverture d’une fiche horaire, la carte montre tout de suite les seuls véhicules de la ligne, au lieu de tous ceux du réseau pendant quelques secondes.
 
 ## Version 1.0 RC 1 (version candidate)
