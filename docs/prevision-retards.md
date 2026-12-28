@@ -159,7 +159,9 @@ quotas gratuits des Durable Objects SQLite (par jour : 100 000 lignes écrites, 
 - **Arrêts non atteints ignorés** (`not_passed`) : quand une course quitte le flux avant la fin, la dernière valeur
   n'est qu'une estimation, pas un passage.
 - **Cases** de 30 min, deux niveaux : par arrêt, et par ligne/sens en repli quand un arrêt a trop peu de données.
-- **Minimum 8 observations** par case, sinon rien n'est publié.
+- **Minimum 8 observations et 3 jours différents** par case, sinon rien n'est publié. Les observations seules ne suffisent
+  pas : un bus qui dessert 8 arrêts en donne 8 à sa ligne. Le 28 décembre 2026, plus de la moitié des passages couverts
+  étaient prévus d'après une seule journée.
 - **Valeurs** : médiane, 80ᵉ centile, % en retard (≥ 3 min, seuil arbitraire), arrêts supprimés, % de courses
   supprimées par ligne.
 - **Prévisions comparées**, toutes sur les mêmes passages (ceux qui ont une case par arrêt ou par ligne) :
@@ -180,8 +182,9 @@ quotas gratuits des Durable Objects SQLite (par jour : 100 000 lignes écrites, 
 - **Les retards GTFS-RT sont souvent des estimations** propagées, pas des passages mesurés. Les positions GPS
   (`vehicle-position`) mesureraient mieux : piste à garder pour une v2.
 - **GTFS qui change** : les courses que l'archive GTFS ne connaît plus sont résolues depuis le flux, avec une
-  heure prévue à la minute près (le retard du flux est arrondi). Garder les anciennes archives et les passer avec
-  `--gtfs` donne une résolution exacte.
+  heure prévue à la minute près (le retard du flux est arrondi). Le workflow
+  archive donc chaque semaine `trips.txt` et `stop_times.txt` (artefact `horaire-N`, 50 jours) et passe les anciennes
+  archives avec `--gtfs`. Un horaire publié et remplacé entre deux lundis reste inconnu.
 - **L'historique du relais est effacé après 14 jours.** Chaque lundi, le workflow reprend l'artefact de la semaine
   précédente, y ajoute les jours récents et garde 42 jours (`KEEP_DAYS`). Deux lundis manqués de suite font un trou.
 - **Le flux TEC s'interrompt parfois** : vidé de ses courses en circulation les 14 et 15 décembre 2026 vers 22 h 15 UTC,

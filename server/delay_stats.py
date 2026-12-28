@@ -37,6 +37,9 @@ except ZoneInfoNotFoundError as error:
 SLOT_SECONDS = 30 * 60
 # Below this many observations a bucket is not published: one bad day would decide the prediction.
 MIN_SAMPLES = 8
+# And below this many different days. One bus serving 8 stops gives its line 8 observations: on 28 December 2026 most
+# of the covered passages were predicted from a single day.
+MIN_DAYS = 3
 # Weight of the line/direction bucket when blending it with a stop bucket: a stop with SHRINK observations counts
 # as much as its line. Few observations at a stop lean on the line, many on the stop itself.
 SHRINK = 20
@@ -374,9 +377,11 @@ def summarize(delays: list) -> tuple:
             round(100 * sum(1 for d in delays if d >= LATE_SECONDS) / len(delays)))
 
 
-def aggregate(observations, cancelled, calendar: dict, min_samples: int = MIN_SAMPLES) -> dict:
-    """Two levels: per stop, and per route/direction as the fallback when a stop has too few observations."""
+def aggregate(observations, cancelled, calendar: dict, min_samples: int = MIN_SAMPLES, min_days: int = MIN_DAYS) -> dict:
+    """Two levels: per stop, and per route/direction as the fallback when a stop has too few observations or days."""
     stops, routes, skipped, trips, cancels = {}, {}, {}, {}, {}
+    # Days seen by each bucket, one bit per day: a set per bucket would take far more memory.
+    day_bits, stop_days, route_days = {}, {}, {}
     for o in observations:
         kind = day_type(o.service_date, calendar)
         stop_key = (o.route_id, o.direction_id, o.stop_id, kind, slot(o.planned))
@@ -386,15 +391,18 @@ def aggregate(observations, cancelled, calendar: dict, min_samples: int = MIN_SA
             continue
         stops.setdefault(stop_key, []).append(o.delay)
         routes.setdefault(route_key, []).append(o.delay)
+        bit = day_bits.setdefault(o.service_date, 1 << len(day_bits))
+        stop_days[stop_key] = stop_days.get(stop_key, 0) | bit
+        route_days[route_key] = route_days.get(route_key, 0) | bit
         trips.setdefault(route_key, set()).add((o.service_date, o.trip_id))
     for o in cancelled:
         key = (o.route_id, o.direction_id, day_type(o.service_date, calendar), slot(o.planned))
         cancels[key] = cancels.get(key, 0) + 1
     return {
         "stops": {key: summarize(values) + (skipped.get(key, 0),)
-                  for key, values in stops.items() if len(values) >= min_samples},
+                  for key, values in stops.items() if len(values) >= min_samples and stop_days[key].bit_count() >= min_days},
         "routes": {key: summarize(values) + (round(100 * cancels.get(key, 0) / (len(trips[key]) + cancels.get(key, 0))),)
-                   for key, values in routes.items() if len(values) >= min_samples},
+                   for key, values in routes.items() if len(values) >= min_samples and route_days[key].bit_count() >= min_days},
     }
 
 
@@ -432,7 +440,8 @@ def _day_types(days: list, calendar: dict) -> dict:
     return {kind: kinds.count(kind) for kind in DAY_TYPES if kind in kinds}
 
 
-def evaluate(observations, cancelled, calendar: dict, test_days: int, min_samples: int = MIN_SAMPLES) -> dict:
+def evaluate(observations, cancelled, calendar: dict, test_days: int, min_samples: int = MIN_SAMPLES,
+             min_days: int = MIN_DAYS) -> dict:
     """Learns on all days but the last `test_days`, then scores every predictor on those, on the same passages: the
     ones for which a stop or line bucket exists (`coverage` of the test passages). Publish only if the chosen
     predictor does clearly better than the timetable alone."""
@@ -442,7 +451,7 @@ def evaluate(observations, cancelled, calendar: dict, test_days: int, min_sample
     split = days[-test_days]
     train = [o for o in observations if o.service_date < split]
     test = [o for o in observations if o.service_date >= split and o.delay is not None]
-    stats = aggregate(train, [o for o in cancelled if o.service_date < split], calendar, min_samples)
+    stats = aggregate(train, [o for o in cancelled if o.service_date < split], calendar, min_samples, min_days)
     errors = {name: [] for name in PREDICTORS}
     for o in test:
         buckets = _buckets(stats, o, calendar)
@@ -468,7 +477,7 @@ def evaluate(observations, cancelled, calendar: dict, test_days: int, min_sample
     }
 
 
-def encode(stats: dict, days: list, min_samples: int) -> bytes:
+def encode(stats: dict, days: list, min_samples: int, min_days: int = MIN_DAYS) -> bytes:
     """Compact JSON for the app. Rows are sorted so that two publications of the same data are identical."""
     payload = {
         "version": 1,
@@ -476,6 +485,7 @@ def encode(stats: dict, days: list, min_samples: int) -> bytes:
         "last_day": days[-1].isoformat() if days else None,
         "slot_minutes": SLOT_SECONDS // 60,
         "min_samples": min_samples,
+        "min_days": min_days,
         "shrink": SHRINK,
         "day_types": DAY_TYPES,
         # [route, direction, stop, day type, slot, n, median s, p80 s, % late, skipped count]
@@ -524,6 +534,7 @@ def main():
                         help="Archive GTFS statique TEC ; répéter pour plusieurs versions, la plus récente d'abord")
     parser.add_argument("--calendar", type=Path, help="Jours fériés et vacances scolaires (JSON)")
     parser.add_argument("--min-samples", type=int, default=MIN_SAMPLES)
+    parser.add_argument("--min-days", type=int, default=MIN_DAYS, help="Jours différents exigés par case")
     parser.add_argument("--evaluate-days", type=int, default=0, help="Teste sur les N derniers jours")
     parser.add_argument("--output", type=Path, help="Fichier de statistiques pour l'app")
     parser.add_argument("--summary", type=Path, help="Rapport Markdown (par exemple $GITHUB_STEP_SUMMARY)")
@@ -559,13 +570,13 @@ def main():
     evaluation = None
     if args.evaluate_days:
         try:
-            evaluation = evaluate(observations, cancelled, calendar, args.evaluate_days, args.min_samples)
+            evaluation = evaluate(observations, cancelled, calendar, args.evaluate_days, args.min_samples, args.min_days)
             print(json.dumps({"evaluation": evaluation}, ensure_ascii=False))
         except ValueError as error:
             print(f"Évaluation impossible : {error}")
-    stats = aggregate(observations, cancelled, calendar, args.min_samples)
+    stats = aggregate(observations, cancelled, calendar, args.min_samples, args.min_days)
     if args.output:
-        args.output.write_bytes(encode(stats, days, args.min_samples))
+        args.output.write_bytes(encode(stats, days, args.min_samples, args.min_days))
         print(f"{len(stats['stops'])} cases par arrêt, {len(stats['routes'])} par ligne → {args.output}")
     if args.summary:
         with args.summary.open("a", encoding="utf-8") as stream:
