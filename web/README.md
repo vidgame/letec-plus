@@ -1,6 +1,6 @@
-# Interligne, site web (version candidate 1.0)
+# Halte, site web (version candidate 1.0)
 
-*Horaires de bus en Wallonie, application non officielle.* Anciennement LETEC+ ; « Interligne » est un nom provisoire.
+*Horaires de bus en Wallonie, application non officielle.* Anciennement LETEC+, puis Interligne ; « Halte », compris en français comme en néerlandais, est un nom provisoire.
 
 Version web et PWA de l’application : carte, recherche d’arrêts, de lignes et d’adresses, prochains départs avec retards en direct (et les jours suivants quand rien ne passe bientôt), détail d’une course, véhicules en direct, itinéraires jusqu’à 4 correspondances avec tris et retards en direct, suivi pas à pas, repère par appui long sur la carte, fiches horaires par date et tous sens, infos trafic, favoris (arrêts, lignes, trajets), et horaires disponibles hors ligne.
 
@@ -51,7 +51,8 @@ Sans accès au GTFS TEC, `npm run data:fixture` écrit dans `public/data` un pet
 
 1. `src/app.ts` : `APP_NAME`, `APP_TAGLINE` et `APP_TITLE` (titre de l’onglet et de Google), et `SITE_URL` si l’adresse change (balises `canonical`, `robots.txt`, `sitemap.xml`). Le titre, le manifest et tous les textes affichés suivent au build ; les tests lisent la même constante.
 2. `public/icon.svg` : le logo, aussi affiché dans la page. `icon-192.png` et `icon-512.png` sont le même dessin sans coins arrondis.
-3. Ce README et le titre de `CHANGELOG.md`.
+3. `site/public/img/partage.png` : l’image de partage, où le nom est dessiné.
+4. Ce README et le titre de `CHANGELOG.md`.
 
 `ANDROID_APP_NAME`, dans le même fichier, est le nom de l’app Android réellement publiée. S’il diffère de `APP_NAME`, la carte « Installez l’application Android » le signale.
 
