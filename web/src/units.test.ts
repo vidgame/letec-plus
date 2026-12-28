@@ -348,3 +348,35 @@ test("a GPS position replaces the timetable estimate of the same vehicle only", 
   assert.equal(left([bus("unknown", "1")]), "bc", "a trip missing from the timetable hides the estimate within 500 m");
   assert.equal(left([bus("unknown", "2", 50.42)]), "abc", "but not those of other lines, nor farther ones");
 });
+
+// ---------------------------------------------------------------- vehicles from afar
+test("vehicles from afar: enough room between them, and a choice that holds while zooming and moving", async () => {
+  const { ALL_ZOOM, drawnFrom } = await import("./crowd.ts");
+  // A made-up crowd around Charleroi, one in five with a live position.
+  let seed = 7;
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const list = Array.from({ length: 600 }, (_, i) => ({ id: `v${i}`, lat: 50.4 + (random() - 0.5) * 0.6, lon: 4.44 + (random() - 0.5) * 0.9, live: i % 5 === 0 }));
+  const from = drawnFrom(list);
+  assert.equal(from.size, list.length);
+  const at = (zoom: number) => list.filter(v => from.get(v.id)! <= zoom);
+  const pixels = (a: typeof list[0], b: typeof list[0], zoom: number) => {
+    const world = 512 * 2 ** zoom, y = (v: typeof a) => Math.asinh(Math.tan(v.lat * Math.PI / 180)) / (2 * Math.PI);
+    return Math.hypot((a.lon - b.lon) / 360, y(a) - y(b)) * world;
+  };
+  for (let zoom = 8; zoom < ALL_ZOOM; zoom++) {
+    const seen = at(zoom);
+    assert.ok(seen.every((a, i) => seen.every((b, j) => j <= i || pixels(a, b, zoom) >= 43.9)), `room at zoom ${zoom}`);
+  }
+  assert.ok(at(8).length > 5 && at(8).length < at(10).length && at(10).length < at(12).length, "more and more");
+  assert.equal(at(ALL_ZOOM).length, list.length);
+  // Whatever order they come in.
+  assert.deepEqual([...drawnFrom([...list].reverse())].sort(), [...from].sort());
+  // Ten seconds later, each some fifty metres on: nearly all the same ones.
+  const moved = list.map(v => ({ ...v, lat: v.lat + (random() - 0.5) * 0.001, lon: v.lon + (random() - 0.5) * 0.001 }));
+  const after = drawnFrom(moved, from);
+  const lost = at(10).filter(v => after.get(v.id)! > 10).length;
+  assert.equal(lost, 0);
+  // A live position takes the room of an estimate.
+  const pair = [{ id: "a", lat: 50.4, lon: 4.4, live: false }, { id: "b", lat: 50.4, lon: 4.4, live: true }];
+  assert.deepEqual([...drawnFrom(pair)].sort(), [["a", ALL_ZOOM], ["b", 8]]);
+});

@@ -1,6 +1,10 @@
 # Notes de version — Halte, site web
 
-## Version 1.2 RC 1 (version candidate)
+## Version 1.2 RC 2 (version candidate)
+
+- Les bus ne semblent plus changer de place quand on zoome. De loin, la carte n’en montre qu’une partie, et ce choix changeait à chaque cran de zoom. Maintenant, un bus affiché le reste en zoomant, et les autres s’ajoutent autour.
+
+## Version 1.2 RC 1
 
 **Horaires : bien moins de téléchargements**
 
