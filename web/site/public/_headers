@@ -8,10 +8,12 @@
   Permissions-Policy: camera=(), microphone=(), payment=(), usb=(), geolocation=(self)
   Strict-Transport-Security: max-age=31536000
 
-# Build files and timetable folders are named after their content: they never change.
+# Build files and timetable folders are named after their content and never change, but these rules also cover the "404" of
+# a file asked for while a new version is being put online: kept for a year, it left the app unstyled for good. Five
+# minutes, then; the service worker keeps the files themselves.
 /app/assets/*
-  Cache-Control: public, max-age=31536000, immutable
+  Cache-Control: public, max-age=300
 /app/data/:version/*
-  Cache-Control: public, max-age=31536000, immutable
+  Cache-Control: public, max-age=300
 /fonts/*
   Cache-Control: public, max-age=31536000, immutable
