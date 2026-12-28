@@ -9,9 +9,6 @@ export const APP_TAGLINE: string = "Horaires de bus en Wallonie, application non
 export const APP_TITLE: string = `${APP_NAME} : horaires de bus TEC en Wallonie`;
 /** The public address, with its final "/": the presentation page (site/), and the one search engines keep. */
 export const SITE_URL: string = "https://halte.norlide.com/";
-/** The previous address, still served by the same Worker: it hands favourites over to SITE_URL and leads there
- *  (src/move.ts for the app, site/index.html for the presentation page). */
-export const MOVED_FROM: string = "https://interligne.norlide.com";
 /** The app itself, below the presentation page. The same build is also published alone on GitHub Pages. */
 export const APP_URL: string = `${SITE_URL}app/`;
 /** Name of the Android app as published today; set it to APP_NAME once the renamed app is released. */

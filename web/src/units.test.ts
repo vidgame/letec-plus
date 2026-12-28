@@ -319,19 +319,3 @@ test("address search keeps places inside Belgium's box, deduplicates and caches"
     globalThis.fetch = realFetch;
   }
 });
-
-test("favourites brought from the previous address: added after those here, once, and only when well formed", () => {
-  store.clear();
-  const stop = (id: number) => ({ kind: "stop", stopId: `N${id}` });
-  const journey = (a: number, b: number) => ({ from: { label: "A", ref: stop(a) }, to: { label: "B", ref: stop(b) } });
-  fav.saveFavouriteStops([{ stopId: "N1", name: "Ici" }]);
-  const bring = () => fav.addFavourites([{ stopId: "N1", name: "Ancien" }, { stopId: "N2", name: "Deux" }, { name: "sans id" }, null],
-    [{ routeId: "L1", short: "1" }], [journey(1, 2), journey(1, 2), { from: {} }]);
-  assert.equal(bring(), 3);
-  assert.deepEqual(fav.favouriteStops(), [{ stopId: "N1", name: "Ici" }, { stopId: "N2", name: "Deux" }]);
-  assert.equal(fav.favouriteLines().length, 1);
-  assert.equal(fav.favouriteJourneys().length, 1);
-  assert.equal(bring(), 0, "nothing twice");
-  assert.equal(fav.addFavourites("x", null, { length: 3 }), 0);
-  store.clear();
-});
