@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <script>
+    // The app was at this address before /app/: its links (#p/…, #t/…) and its installed copies go on to the app.
+    // This page uses no "#" address of its own, except "#contenu".
+    if ((location.hash.length > 1 && location.hash !== "#contenu") || matchMedia("(display-mode: standalone)").matches || navigator.standalone === true)
+      location.replace("/app/" + location.hash);
+    // The previous address of the site leads to the new one, once that one answers. Favourites are kept per address:
+    // when there are some to hand over, the app does it (src/move.ts).
+    else if (location.origin === "%MOVED_FROM%")
+      fetch("%APP_URL%data/version.json?check", { cache: "no-store", credentials: "omit" }).then(response => {
+        if (!response.ok) return;
+        let waiting = false;
+        try { waiting = !localStorage.getItem("letec.moved") && Object.keys(localStorage).some(key => key.startsWith("letec.")); } catch { /* storage blocked */ }
+        location.replace(waiting ? "/app/" : "%SITE_URL%" + location.hash);
+      }).catch(() => {});
+  </script>
+  <title>Horaires des bus TEC en direct et hors ligne | %APP_NAME%</title>
+  <meta name="description" content="Prochains départs des bus TEC, retards en direct, véhicules sur la carte, itinéraires et horaires sans réseau. Gratuit, sans compte. Application non officielle.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#3154c9">
+  <meta name="referrer" content="same-origin">
+  <link rel="canonical" href="%SITE_URL%">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="%APP_NAME%">
+  <meta property="og:title" content="Où est votre bus TEC ?">
+  <meta property="og:description" content="Prochains départs, retards en direct, véhicules sur la carte et horaires sans réseau, partout en Wallonie.">
+  <meta property="og:url" content="%SITE_URL%">
+  <meta property="og:image" content="%SITE_URL%img/partage.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="preload" href="/fonts/overpass.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./style.css">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"%APP_NAME%","url":"%SITE_URL%","inLanguage":"fr"}</script>
+</head>
+<body>
+  <a class="skip" href="#contenu">Aller au contenu</a>
+  <div class="hero">
+    <header>
+      <a class="brand" href="/"><img src="/icon.svg" alt="" width="40" height="40">%APP_NAME%</a>
+      <a class="open-small" href="/app/">Ouvrir l’app</a>
+    </header>
+    <section aria-labelledby="titre">
+    <div class="pitch">
+      <h1 id="titre">Où est votre bus TEC&nbsp;?</h1>
+      <p>%APP_NAME% montre les prochains départs, les retards et les bus sur la carte, partout en Wallonie. C’est gratuit, sans compte, et les horaires restent lisibles sans réseau.</p>
+      <a class="button" href="/app/">Voir les bus en direct</a>
+      <p class="independent">Application indépendante, non affiliée au TEC.</p>
+    </div>
+    <div class="view"><img src="/img/bus-namur.webp" width="1060" height="800" alt="Carte de la gare des bus de Namur dans %APP_NAME% : chaque bus en circulation y figure avec son numéro de ligne." fetchpriority="high"></div>
+    <svg class="edge" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M100 0 0 100"/></svg>
+    </section>
+  </div>
+
+  <main id="contenu">
+    <section class="stop">
+      <div class="text">
+        <h2>Avant de partir</h2>
+        <p>Tapez un départ et une arrivée : une adresse, un commerce ou un arrêt. %APP_NAME% compare les trajets en bus, jusqu’à quatre correspondances, pour partir maintenant ou arriver à l’heure voulue.</p>
+        <p>Ici, Dinant – Namur avec la ligne 433, le long de la Meuse.</p>
+      </div>
+      <div class="pair">
+        <img class="tall" src="/img/meuse.webp" width="560" height="1015" loading="lazy" alt="Le trajet de Dinant à Namur tracé en bleu sur la carte.">
+        <img class="over" src="/img/trajets.webp" width="506" height="424" loading="lazy" alt="Cinq trajets proposés de Dinant à Namur, dont le 433 direct de 13 h 20, arrivée à 14 h 12.">
+      </div>
+    </section>
+
+    <section class="stop">
+      <div class="text">
+        <h2>À l’arrêt</h2>
+        <p>Cherchez un arrêt ou affichez ceux autour de vous. Les départs des trois prochaines heures s’affichent avec leur quai, et le retard en direct quand le TEC le publie.</p>
+        <p>Touchez un départ pour voir tous les arrêts de la course, ou une ligne pour sa fiche horaire complète.</p>
+      </div>
+      <img class="list" src="/img/departs.webp" width="489" height="677" loading="lazy" alt="Prochains départs à la gare des bus de Namur : lignes 23, E82, E5, E84, 72 et suivantes, avec le quai et l’attente en minutes.">
+    </section>
+
+    <section class="stop">
+      <div class="text">
+        <h2>Dans le bus</h2>
+        <p>Le suivi pas à pas vous prévient à l’approche de votre arrêt, tant que la page reste ouverte. Vous savez où descendre, même sur une ligne que vous ne connaissez pas.</p>
+      </div>
+    </section>
+
+    <section class="stop last">
+      <div class="text">
+        <h2>Là où il n’y a plus de réseau</h2>
+        <p>Un arrêt déjà consulté reste disponible hors ligne. Installez %APP_NAME% sur votre appareil et tous les horaires du TEC se téléchargent, environ 2&nbsp;Mo, puis se mettent à jour tout seuls.</p>
+        <dl>
+          <dt>Sur Android et sur ordinateur</dt><dd>Ouvrez l’app dans Chrome ou Edge, puis choisissez «&nbsp;Installer&nbsp;» dans le menu.</dd>
+          <dt>Sur iPhone</dt><dd>Ouvrez l’app dans Safari, puis Partager et «&nbsp;Sur l’écran d’accueil&nbsp;».</dd>
+        </dl>
+        <a class="button blue" href="/app/">Ouvrir l’app</a>
+      </div>
+    </section>
+
+    <section class="questions">
+      <h2>Bon à savoir</h2>
+      <div>
+        <details><summary>Est-ce l’application officielle du TEC&nbsp;?</summary><p>Non. %APP_NAME% est un projet indépendant, sans lien avec le TEC. Il utilise les horaires et le flux en temps réel que le TEC publie en données ouvertes.</p></details>
+        <details><summary>Quels transports sont couverts&nbsp;?</summary><p>Tout le réseau TEC en Wallonie : les bus, le métro de Charleroi et le tram de Liège. Les trains, la STIB et De Lijn n’y sont pas.</p></details>
+        <details><summary>Les retards sont-ils toujours exacts&nbsp;?</summary><p>Ils viennent du TEC et ne sont pas publiés pour tous les bus. Sans information en direct, %APP_NAME% affiche l’horaire prévu.</p></details>
+        <details><summary>Que faites-vous de ma position&nbsp;?</summary><p>Elle reste sur votre appareil. Vos favoris aussi. Quand vous cherchez une adresse, seul le texte tapé est envoyé au service de recherche Photon.</p></details>
+        <details><summary>Y a-t-il une version Android à télécharger&nbsp;?</summary><p>Oui, une application Android existe, encore sous l’ancien nom de %APP_NAME%, %ANDROID_APP_NAME%. Elle se télécharge <a href="https://github.com/vidgame/letec-plus/releases/latest">sur GitHub</a>.</p></details>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Une application <a href="https://norlide.com/">Norlide</a>, en version bêta. Le <a href="https://github.com/vidgame/letec-plus">code est public</a>, et vous pouvez y <a href="https://github.com/vidgame/letec-plus/issues">signaler un problème</a>.</p>
+    <p>Horaires : LETEC – Open Data, CC BY 4.0. Cartes : OpenFreeMap, © OpenMapTiles, données © OpenStreetMap. Captures du 28 décembre 2026.</p>
+  </footer>
+</body>
+</html>

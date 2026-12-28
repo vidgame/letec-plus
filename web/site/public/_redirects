@@ -1,0 +1,5 @@
+# The app was at the root before moving to /app/ (December 2026): its old addresses, still asked for by open pages.
+/a-propos / 301
+/a-propos.html / 301
+/assets/* /app/assets/:splat 302
+/data/* /app/data/:splat 302

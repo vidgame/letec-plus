@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { defineConfig, loadEnv, type Plugin } from "vite";
-import { APP_NAME, APP_TAGLINE } from "./src/app.ts";
+import { defineConfig, loadEnv, type Plugin, type UserConfig } from "vite";
+import { ANDROID_APP_NAME, APP_NAME, APP_TAGLINE, APP_TITLE, APP_URL, MOVED_FROM, SITE_URL } from "./src/app.ts";
 import { RELAY } from "./src/relay.ts";
 
 const TILES = "https://tiles.openfreemap.org";
@@ -12,7 +12,7 @@ const TILES = "https://tiles.openfreemap.org";
  * Scripts: only this site's files and the inline scripts of index.html, allowed by their hash. Network: this site,
  * the relay and the map tiles. No plugins, no forms, no <base> tricks.
  */
-function contentSecurityPolicy(relay: string): Plugin {
+function contentSecurityPolicy(relay?: string): Plugin {
   return {
     name: "letec-csp",
     apply: "build",
@@ -22,14 +22,17 @@ function contentSecurityPolicy(relay: string): Plugin {
         const hashes = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
           // Browsers hash the script as parsed, with line breaks turned into "\n" (a Windows checkout has "\r\n").
           .map(([, code]) => `'sha256-${createHash("sha256").update(code.replace(/\r\n?/g, "\n")).digest("base64")}'`);
-        const policy = [
+        // Without a relay: the presentation page, which loads nothing but its own files. "connect-src" of both: the old
+        // address asks whether the new one answers before leading there.
+        const policy = !relay ? ["default-src 'none'", `script-src ${hashes.join(" ")}`, "style-src 'self'", "img-src 'self'", "font-src 'self'",
+          `connect-src ${new URL(SITE_URL).origin}`, "worker-src 'self'", "base-uri 'none'", "form-action 'none'"].join("; ") : [
           "default-src 'self'",
           `script-src 'self' ${hashes.join(" ")}`,
           // MapLibre runs its tile work in a worker built from its own file.
           "worker-src 'self' blob:",
           "style-src 'self'",
           // Photon: address and place search (only the text typed is sent).
-          `connect-src 'self' ${new URL(relay).origin} ${TILES} https://photon.komoot.io`,
+          `connect-src 'self' ${new URL(SITE_URL).origin} ${new URL(relay).origin} ${TILES} https://photon.komoot.io`,
           `img-src 'self' data: blob: ${TILES}`,
           "font-src 'self'",
           "object-src 'none'",
@@ -46,31 +49,50 @@ function contentSecurityPolicy(relay: string): Plugin {
 
 const MANIFEST = "manifest.webmanifest";
 
-/** Writes the name and tagline of src/app.ts into index.html and the manifest (%APP_NAME%, %APP_TAGLINE%). */
-function appIdentity(): Plugin {
-  const fill = (text: string) => text.replaceAll("%APP_NAME%", APP_NAME).replaceAll("%APP_TAGLINE%", APP_TAGLINE);
+/** Files of public/ that name the app or its address: the app's, and the presentation page's. */
+const APP_FILES = { [MANIFEST]: "application/manifest+json" };
+const SITE_FILES = { "robots.txt": "text/plain", "sitemap.xml": "application/xml" };
+
+/** Writes the name, title, tagline and address of src/app.ts into the pages and the files above (%APP_NAME%…). */
+function appIdentity(files: Record<string, string>, publicDir: string): Plugin {
+  const fill = (text: string) => text.replaceAll("%APP_NAME%", APP_NAME).replaceAll("%APP_TAGLINE%", APP_TAGLINE)
+    .replaceAll("%APP_TITLE%", APP_TITLE).replaceAll("%SITE_URL%", SITE_URL).replaceAll("%APP_URL%", APP_URL)
+    .replaceAll("%MOVED_FROM%", MOVED_FROM)
+    .replaceAll("%ANDROID_APP_NAME%", ANDROID_APP_NAME);
   return {
     name: "app-identity",
     transformIndexHtml: { order: "pre", handler: fill },
     // Files of public/ are copied as they are: the copy is filled in once written.
     writeBundle({ dir }) {
-      const file = join(dir!, MANIFEST);
-      writeFileSync(file, fill(readFileSync(file, "utf8")));
+      for (const name of Object.keys(files)) {
+        const file = join(dir!, name);
+        writeFileSync(file, fill(readFileSync(file, "utf8")));
+      }
     },
     configureServer(server) {
-      server.middlewares.use(`/${MANIFEST}`, (_request, response) => {
-        response.setHeader("Content-Type", "application/manifest+json");
-        response.end(fill(readFileSync(join("public", MANIFEST), "utf8")));
-      });
+      for (const [name, type] of Object.entries(files)) {
+        server.middlewares.use(`/${name}`, (_request, response) => {
+          response.setHeader("Content-Type", type);
+          response.end(fill(readFileSync(join(publicDir, name), "utf8")));
+        });
+      }
     },
   };
 }
 
-// Relative base: the same build works at the root of a domain or under /letec-plus/ on GitHub Pages.
-export default defineConfig(({ mode }) => ({
+// `vite build --mode site`: the presentation page (site/), at the root of the address. tools/assemble_site.mjs adds the app.
+const site: UserConfig = {
+  root: "site",
+  plugins: [appIdentity(SITE_FILES, join("site", "public")), contentSecurityPolicy()],
+  // Not "assets": that name still leads old pages to the files of the app (site/public/_redirects).
+  build: { outDir: "../dist-site", emptyOutDir: true, target: "es2022", assetsDir: "page" },
+};
+
+// Relative base: the same build works under /app/ or under /letec-plus/ on GitHub Pages.
+export default defineConfig(({ mode }) => mode === "site" ? site : ({
   base: "./",
   define: { __APP_VERSION__: JSON.stringify(JSON.parse(readFileSync("package.json", "utf8")).version) },
-  plugins: [appIdentity(), contentSecurityPolicy(loadEnv(mode, process.cwd(), "VITE_").VITE_LETEC_API_BASE_URL || RELAY)],
+  plugins: [appIdentity(APP_FILES, "public"), contentSecurityPolicy(loadEnv(mode, process.cwd(), "VITE_").VITE_LETEC_API_BASE_URL || RELAY)],
   build: {
     target: "es2022",
     chunkSizeWarningLimit: 1200,

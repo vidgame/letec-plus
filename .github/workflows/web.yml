@@ -1,5 +1,5 @@
 name: Site web
-# Builds the website and publishes it on Cloudflare (letec.norlide.com) and GitHub Pages (old address). No server: the timetable is converted into
+# Builds the website and publishes it on Cloudflare (halte.norlide.com: presentation page, app in /app/) and GitHub Pages (the app, old address). No server: the timetable is converted into
 # static files here, and live data comes from the existing relay (server/cloudflare).
 on:
   push:
@@ -57,7 +57,7 @@ jobs:
       - run: npm run build
         env:
           VITE_LETEC_API_BASE_URL: ${{ vars.LETEC_API_BASE_URL }}
-      # letec.norlide.com (secrets: web/README.md). Only this step sees the token, and only on main of this repository.
+      # halte.norlide.com (secrets: web/README.md). Only this step sees the token, and only on main of this repository.
       - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'vidgame/letec-plus'
         run: npx --yes wrangler@4.177.0 deploy
         env:

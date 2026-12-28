@@ -1,4 +1,4 @@
-# Response headers for hosts that read this file (Cloudflare, Netlify). GitHub Pages ignores it and the page's own
+# Response headers for hosts that read this file (Cloudflare, Netlify). GitHub Pages only gets the app, and the pages' own
 # <meta> Content-Security-Policy still applies there.
 /*
   X-Content-Type-Options: nosniff
@@ -8,8 +8,14 @@
   Permissions-Policy: camera=(), microphone=(), payment=(), usb=(), geolocation=(self)
   Strict-Transport-Security: max-age=31536000
 
+# Read by the site's previous address to know that this one answers (src/move.ts).
+/app/data/version.json
+  Access-Control-Allow-Origin: *
+
 # Build files and timetable folders are named after their content: they never change.
-/assets/*
+/app/assets/*
   Cache-Control: public, max-age=31536000, immutable
-/data/:version/*
+/app/data/:version/*
+  Cache-Control: public, max-age=31536000, immutable
+/fonts/*
   Cache-Control: public, max-age=31536000, immutable
