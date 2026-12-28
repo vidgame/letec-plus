@@ -163,6 +163,20 @@ class StatsTest(unittest.TestCase):
         # Stop B has too few observations: the route bucket answers for it.
         self.assertEqual(delay_stats.predict(stats, Observation(mondays[0], "R1", "0", "B", 8 * 3600, 0), self.calendar), 60)
 
+    def test_a_bucket_needs_several_different_days(self):
+        # One bus, 10 stops: 10 observations of the line, but a single day decides them all.
+        def bus(day):
+            return [Observation(day, "R1", "0", f"S{i}", 8 * 3600 + 60 * i, 600, "t0") for i in range(10)]
+        mondays = [date(2026, 11, 2) + timedelta(weeks=w) for w in range(3)]
+        two_days = bus(mondays[0]) + bus(mondays[1])
+        self.assertEqual(delay_stats.aggregate(two_days, [], self.calendar)["routes"], {})
+        self.assertEqual(delay_stats.aggregate(two_days + bus(mondays[2]), [], self.calendar)["routes"],
+                         {("R1", "0", "semaine", 16): (30, 600, 600, 100, 0)})
+        # Same rule for a stop: 10 buses there on one day are not enough.
+        stop = [Observation(mondays[0], "R1", "0", "A", 8 * 3600, 600, f"t{i}") for i in range(10)]
+        self.assertEqual(delay_stats.aggregate(stop, [], self.calendar), {"stops": {}, "routes": {}})
+        self.assertEqual(len(delay_stats.aggregate(stop, [], self.calendar, min_days=1)["stops"]), 1)
+
     def test_evaluation_compares_with_the_timetable_on_the_last_days(self):
         days = [date(2026, 11, 2) + timedelta(days=d) for d in range(0, 21) if (date(2026, 11, 2) + timedelta(days=d)).weekday() < 5]
         observations = self.observations(days, lambda i, day: 240 + 10 * i)
