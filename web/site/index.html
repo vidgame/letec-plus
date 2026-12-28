@@ -66,7 +66,7 @@
 
   <main id="contenu">
     <div class="line">
-    <div class="track" aria-hidden="true"><svg class="rider" viewBox="-17 -17 34 34"><use href="#bus"/></svg></div>
+    <div class="track" aria-hidden="true"><svg class="rider" viewBox="-17 -17 34 34"><circle r="15"/><path transform="translate(-9.6 -9.6) scale(.8)" d="M4,16c0,0.88 0.39,1.67 1,2.22V20c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1h8v1c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1.78c0.61,-0.55 1,-1.34 1,-2.22V6c0,-3.5 -3.58,-4 -8,-4s-8,0.5 -8,4v10zM7.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5S6.67,14 7.5,14s1.5,0.67 1.5,1.5S8.33,17 7.5,17zM16.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5zM18,11H6V6h12v5z"/></svg></div>
     <section class="stop">
       <div class="text">
         <h2>Avant de partir</h2>
@@ -161,6 +161,23 @@
       pause.addEventListener("click", () => { wanted = !wanted; apply(); });
       new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; apply(); }).observe(map);
       apply();
+      // The bus of the line follows the scroll from afar: it sets off gently, never hurries, and slows down to stop.
+      const rider = document.querySelector(".rider"), track = rider.parentElement;
+      let at = 0, speed = 0, last = 0, moving = false;
+      const ride = now => {
+        const step = Math.min(.05, (now - last) / 1000), box = track.getBoundingClientRect();
+        last = now;
+        const goal = Math.max(0, Math.min(box.height - 34, innerHeight * .42 - box.top));
+        speed += (2.6 * (goal - at) - 3.2 * speed) * step;
+        speed = Math.max(-420, Math.min(420, speed));
+        at += speed * step;
+        moving = Math.abs(goal - at) > .5 || Math.abs(speed) > 2;
+        rider.style.transform = `translateY(${at.toFixed(1)}px)`;
+        if (moving) requestAnimationFrame(ride);
+      };
+      const follow = () => { if (!moving && !matchMedia("(prefers-reduced-motion: reduce)").matches) { moving = true; last = performance.now(); requestAnimationFrame(ride); } };
+      addEventListener("scroll", follow, { passive: true });
+      addEventListener("resize", follow);
       // The board: with the network the wait and the delay, without it the timetable.
       const board = document.getElementById("board"), status = document.getElementById("status");
       network.hidden = document.getElementById("try").hidden = false;

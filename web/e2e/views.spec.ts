@@ -28,7 +28,7 @@ test.beforeEach(async ({ page }) => {
   page.on("pageerror", error => { throw error; });
 });
 
-for (const slow of ["#l/2/a", "#l/2/0", "#l/2", `#t/2/1/52-1-1000-W/${DAY}/0`]) {
+for (const slow of ["#l/2/a", "#l/2/0", "#l/2", `#t/2/2/52-1-1000-W/${DAY}/0`]) {
   test(`${slow}, left before its timetable arrives, does not replace "À proximité"`, async ({ page }) => {
     const timetables = await hold(page, TIMETABLE);
     await open(page, "#ln");

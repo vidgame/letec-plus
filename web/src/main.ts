@@ -1,7 +1,7 @@
 import "./styles.css";
 import { ANDROID_APP_NAME, APP_NAME, APP_TAGLINE, SITE_URL } from "./app.ts";
 import {
-  calendarRange, departures, downloadAll, distanceMeters, fold, isOutdated, meta, nearby, route, runs, scheduledPositions, searchPlaces, stops, version,
+  calendarRange, departures, directions, downloadAll, distanceMeters, fold, isOutdated, meta, nearby, route, runs, scheduledPositions, searchPlaces, stops, version,
   type Departure, type Meta, type Pattern, type Route, type Stops, type Trip,
 } from "./data.ts";
 import {
@@ -66,7 +66,10 @@ const ICONS: Record<string, string> = {
 };
 const icon = (name: keyof typeof ICONS) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 const back = () => `<a href="#" class="square" aria-label="Retour">${icon("back")}</a>`;
-const head = (title: string, extra = "") => `<div class="head">${back()}<h2>${title}</h2>${extra}</div>`;
+/** Phones: the sheet under the map to the whole screen and back (hidden on pages and computers, see styles.css). */
+const sizeLabel = () => document.body.dataset.sheet === "full" ? "Réduire le panneau" : "Afficher en plein écran";
+const sizeButton = () => `<button class="square sheet-size" data-size aria-label="${sizeLabel()}" title="${sizeLabel()}">${icon(document.body.dataset.sheet === "full" ? "reduce" : "expand")}</button>`;
+const head = (title: string, extra = "") => `<div class="head">${back()}<h2>${title}</h2>${extra}${sizeButton()}</div>`;
 const placeRow = (s: Stops, place: number, end: string) => `
   <a class="row" href="#p/${place}"><span class="pin">${icon("pin")}</span>
     <span class="grow">${esc(s.placeName[place])}<small>${s.placeStops[place].length} point${s.placeStops[place].length > 1 ? "s" : ""} d’arrêt</small></span>
@@ -460,7 +463,7 @@ async function tripView(routeIndex: number, patternIndex: number, tripId: string
   const ids = [...pattern.stops].map(i => fullStopId(m, s, i));
   view.innerHTML = `
     <div class="head"><a href="#" class="square" aria-label="Retour" data-back>${icon("back")}</a>
-      ${badge(r, "blue")}<h2>Course</h2></div>
+      ${badge(r, "blue")}<h2>Course</h2>${sizeButton()}</div>
     <div class="pad">
       <div class="towards"><span class="grow">Vers ${esc(pattern.headsign)}</span>
         <a class="square" href="#l/${r.index}/${pattern.index}/${date}/${encodeURIComponent(trip.id)}" aria-label="Fiche horaire de la ligne" title="Fiche horaire de la ligne">${icon("timetable")}</a></div>
@@ -1360,16 +1363,7 @@ function bindLineStar(r: Route) {
   });
 }
 
-/** Main pattern of each direction of a line: the one with the most trips for each (direction, headsign). */
-function directions(patterns: Pattern[]): Pattern[] {
-  const best = new Map<string, Pattern>();
-  for (const p of patterns) {
-    const key = `${p.direction}|${p.headsign}`;
-    const other = best.get(key);
-    if (!other || p.trips.length > other.trips.length || (p.trips.length === other.trips.length && p.stops.length > other.stops.length)) best.set(key, p);
-  }
-  return [...best.values()].sort((a, b) => a.direction - b.direction || b.trips.length - a.trips.length);
-}
+const headsignOf = (s: Stops, p: Pattern) => p.headsign || s.name[p.stops[p.stops.length - 1]];
 
 /** The directions of a line, to choose one, and its disruptions. */
 async function lineView(routeIndex: number, date?: string) {
@@ -1388,17 +1382,19 @@ async function lineView(routeIndex: number, date?: string) {
       ${(note => note ? `<p class="coverage">${esc(note)}</p>` : "")(coverageEnd(m, today, 1))}
       <div id="line-alerts"></div>
       <h3>Directions</h3>
-      <div class="card">${list.map(p => {
-        const count = p.trips.filter(t => runs(m, t.service, day)).length;
-        return `<a class="row" href="#l/${r.index}/${p.index}${end}"><span class="grow">Vers ${esc(p.headsign || s.name[p.stops[p.stops.length - 1]])}
-          <small>${p.stops.length} arrêts · ${count ? `${count} départ${count > 1 ? "s" : ""} ${when}` : `pas de service ${when}`}</small></span>${icon("chevron")}</a>`;
+      <div class="card">${list.map(({ main: p, patterns }) => {
+        const count = patterns.reduce((n, x) => n + x.trips.filter(t => runs(m, t.service, day)).length, 0);
+        const also = [...new Set(patterns.map(x => headsignOf(s, x)))].filter(name => name !== headsignOf(s, p));
+        return `<a class="row" href="#l/${r.index}/${p.index}${end}"><span class="grow">Vers ${esc(headsignOf(s, p))}
+          ${also.length ? `<small>Aussi vers ${esc(also.slice(0, 3).join(", "))}${also.length > 3 ? "…" : ""}</small>` : ""}<small>${p.stops.length} arrêts · ${count ? `${count} départ${count > 1 ? "s" : ""} ${when}` : `pas de service ${when}`}</small></span>${icon("chevron")}</a>`;
       }).join("") || `<p class="empty">Aucune course dans les horaires actuels.</p>`}</div>
       ${list.length > 1 ? `<a class="outline" href="#l/${r.index}/a${end}">${icon("timetable")} Fiche horaire, tous les sens</a>` : ""}
     </div>`;
   bindLineStar(r);
   lineAlerts($("#line-alerts"), m, r, "few");
-  const all = list.flatMap(p => [...p.stops].map(i => [s.lon[i], s.lat[i]] as [number, number]));
-  appMap.route(list.map(p => ({ type: "Feature", geometry: { type: "LineString", coordinates: [...p.stops].map(i => [s.lon[i], s.lat[i]]) }, properties: lineColour(r) }) as Feature));
+  const every = list.flatMap(way => way.patterns);
+  const all = every.flatMap(p => [...p.stops].map(i => [s.lon[i], s.lat[i]] as [number, number]));
+  appMap.route(every.map(p => ({ type: "Feature", geometry: { type: "LineString", coordinates: [...p.stops].map(i => [s.lon[i], s.lat[i]]) }, properties: lineColour(r) }) as Feature));
   appMap.fit(all);
 }
 
@@ -1411,35 +1407,43 @@ async function linePatternView(routeIndex: number, chosenPattern: number | "a" |
   const r = m.routes[routeIndex];
   const mains = directions(timetable.patterns);
   // A line opened from a list: its first direction, as in the app; the others are one tap away.
-  const patternIndex = chosenPattern ?? mains[0]?.index ?? "a";
+  const patternIndex = chosenPattern ?? mains[0]?.main.index ?? "a";
   const all = patternIndex === "a";
-  const pattern = all ? undefined : timetable.patterns[patternIndex];
-  if (!r || (!all && !pattern)) return home();
+  // The whole direction, whichever variant led here: a short trip opened from the map must not hide the others.
+  const way = all ? undefined : mains.find(x => x.patterns.some(p => p.index === patternIndex));
+  if (!r || (!all && !way)) return home();
   selectedRoute = r.id;
   // Its vehicles at once: the end of this view waits for the live feed of cancelled trips.
   refreshVehicles().catch(() => {});
   const now = brusselsNow();
   const day = date || now.date;
-  const pool = all ? timetable.patterns : [pattern!];
+  const pool = way?.patterns ?? timetable.patterns;
   const trips = pool.flatMap(p => p.trips.filter(t => runs(m, t.service, day)).map(t => ({ t, p })))
     .sort((a, b) => a.t.times[0] - b.t.times[0]);
   // The next one to leave, as in the app; after the last departure, the one still on its way.
   const upcoming = day === now.date ? trips.find(x => x.t.times[0] >= now.minutes) ?? trips.find(x => x.t.times[x.t.times.length - 1] >= now.minutes) : trips[0];
   const chosen = trips.find(x => x.t.id === tripId) ?? upcoming ?? trips[trips.length - 1];
-  const shownPattern = chosen?.p ?? pattern ?? mains[0];
+  const shownPattern = chosen?.p ?? way?.main ?? mains[0]?.main;
   const trip = chosen?.t;
   selectedTrip = trip ? fullTripId(m, trip) : undefined;
   const key = all ? "a" : String(patternIndex);
   const base = `#l/${r.index}/${key}`;
   const label = new Intl.DateTimeFormat("fr-BE", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`));
-  const headsign = (p: Pattern) => p.headsign || s.name[p.stops[p.stops.length - 1]];
+  const headsign = (p: Pattern) => headsignOf(s, p);
+  /** What sets a trip apart from the usual ones of its direction: where it ends or, failing that, where it starts. */
+  const apart = (p: Pattern) => {
+    if (all) return pool.some(x => headsign(x) !== headsign(pool[0])) ? headsign(p) : "";
+    if (headsign(p) !== headsign(way!.main)) return `→ ${headsign(p)}`;
+    const start = s.name[p.stops[0]];
+    return s.place[p.stops[0]] !== s.place[way!.main.stops[0]] ? `dès ${start}` : "";
+  };
   // The other direction, for the swap button.
-  const other = all ? undefined : mains.find(p => p.index !== patternIndex && p.direction !== pattern!.direction) ?? mains.find(p => p.index !== patternIndex && headsign(p) !== headsign(pattern!));
+  const other = way && mains.find(x => x !== way)?.main;
   const coverage = coverageEnd(m, now.date, 1);
   view.innerHTML = `
-    <div class="head sheet-head"><h2>${badge(r, "blue")} Fiche horaire</h2>${lineStar(r)}<a class="close" href="#">Fermer</a></div>
+    <div class="head sheet-head"><h2>${badge(r, "blue")} Fiche horaire</h2>${lineStar(r)}${sizeButton()}<a class="close" href="#">Fermer</a></div>
     <div class="pad direction-box">
-      <div class="towards"><a class="grow" href="#l/${r.index}/d/${day}" title="Choisir le sens">${all ? "Tous les sens" : `Vers ${esc(headsign(shownPattern))}`}${icon("chevron")}</a>
+      <div class="towards"><a class="grow" href="#l/${r.index}/d/${day}" title="Choisir le sens">${all ? "Tous les sens" : `Vers ${esc(headsign(way!.main))}`}${icon("chevron")}</a>
         ${other ? `<a class="square" href="#l/${r.index}/${other.index}/${day}" aria-label="Inverser le sens : vers ${esc(headsign(other))}" title="Inverser le sens">${icon("swap")}</a>` : ""}</div>
     </div>
     <div class="pad">
@@ -1448,11 +1452,11 @@ async function linePatternView(routeIndex: number, chosenPattern: number | "a" |
         <a class="arrow" href="${base}/${addDays(day, -1)}" aria-label="Jour précédent">${icon("back")}</a>
         <label class="day" title="Choisir une date"><span>${esc(label)}</span><input id="pick-day" type="date" value="${day}" aria-label="Choisir une date, ${esc(label)}"></label>
         <a class="arrow" href="${base}/${addDays(day, 1)}" aria-label="Jour suivant">${icon("next")}</a></div>
-      <div id="trip-chips" class="chips">${trips.map(({ t, p }) => `<a href="${base}/${day}/${encodeURIComponent(t.id)}" data-trip="${esc(t.id)}" class="chip${t === trip ? " on" : ""}${day === now.date && t.times[0] < now.minutes ? " past" : ""}">${clock(t.times[0])}${all && mains.length > 1 ? `<small>${esc(headsign(p))}</small>` : ""}</a>`).join("")
+      <div id="trip-chips" class="chips">${trips.map(({ t, p }) => `<a href="${base}/${day}/${encodeURIComponent(t.id)}" data-trip="${esc(t.id)}" class="chip${t === trip ? " on" : ""}${day === now.date && t.times[0] < now.minutes ? " past" : ""}">${clock(t.times[0])}${apart(p) ? `<small>${esc(apart(p))}</small>` : ""}</a>`).join("")
         || `<p class="muted">Aucune course ${all ? "" : "dans ce sens "}ce jour-là.</p>`}</div>
       <details id="cancelled-note" class="banner" hidden></details>
       <div id="line-alerts"></div>
-      ${trip ? `<p class="origin">Départ de ${esc(s.name[shownPattern.stops[0]])}${all ? ` vers ${esc(headsign(shownPattern))}` : ""}</p>` : ""}
+      ${trip ? `<p class="origin">Départ de ${esc(s.name[shownPattern.stops[0]])}${all || headsign(shownPattern) !== headsign(way!.main) ? ` vers ${esc(headsign(shownPattern))}` : ""}</p>` : ""}
     </div>
     ${trip ? TIMELINE_HEAD : ""}
     <ol class="timeline">${trip ? [...shownPattern.stops].map((stop, i) => `
@@ -1788,6 +1792,7 @@ const sheetHeights = (): Record<Sheet, number> => ({
 function setSheet(state: Sheet) {
   document.body.dataset.sheet = state;
   $("#panel").style.removeProperty("height");
+  document.querySelectorAll("[data-size]").forEach(button => { button.outerHTML = sizeButton(); });
 }
 
 /** On phones, views that cover the page, map included, as in the app; the others come up under the map. */
@@ -1975,6 +1980,12 @@ function setupPanel() {
   toggle.addEventListener("click", () => {
     const hidden = document.body.classList.toggle("panel-hidden");
     toggle.title = toggle.ariaLabel = hidden ? "Afficher le panneau" : "Masquer le panneau";
+  });
+  panel.addEventListener("click", e => {
+    if (!(e.target as Element).closest("[data-size]")) return;
+    setSheet(document.body.dataset.sheet === "full" ? "half" : "full");
+    // Drawn again with its new label: the keyboard stays on it.
+    panel.querySelector<HTMLElement>("[data-size]")?.focus({ preventScroll: true });
   });
   // Phone sheet: drag the handle (it snaps to low, half or full height) or tap it to go one step up.
   let startY = 0, startHeight = 0, dragging = false, moved = false;

@@ -243,7 +243,7 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     });
     // Vehicles, as in the Android app: a disc with a bus, tram or metro pictogram (navy, the metro purple); a white
     // disc ringed in colour when the position is estimated from the timetable; the line number under the pictogram
-    // once there is room. Always pictograms, never bare dots that read as stops. The selected vehicle is drawn blue,
+    // where there is room. Always pictograms, never bare dots that read as stops. The selected vehicle is drawn blue,
     // large and on top.
     addIcons();
     map.addLayer({
@@ -251,7 +251,8 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
       layout: {
         "icon-image": ["concat", "letec-", ["get", "icon"]], "icon-size": ["interpolate", ["linear"], ["zoom"], 8, 0.5, 12.5, 0.72, 16, 0.95],
         "icon-allow-overlap": true, "icon-ignore-placement": true,
-        "text-field": ["step", ["zoom"], "", 13.5, ["get", "line"]], "text-font": ["Noto Sans Bold"], "text-size": 12,
+        // The number as soon as the vehicle shows; where they crowd, the map leaves out those that would overlap.
+        "text-field": ["get", "line"], "text-font": ["Noto Sans Bold"], "text-size": ["interpolate", ["linear"], ["zoom"], 9, 11, 13.5, 12.5],
         "text-anchor": "top", "text-offset": [0, 1.15], "text-optional": true, "text-padding": 1,
         "symbol-sort-key": ["case", ["get", "faded"], 0, 1],
       },

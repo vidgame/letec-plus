@@ -7,6 +7,16 @@ export interface Route {
 
 export interface Trip { id: string; service: number; times: Int32Array }
 export interface Pattern { index: number; route: number; stops: Int32Array; headsign: string; direction: number; trips: Trip[] }
+/** One way of a line: every variant run that way (short trips, other ends), and the usual one, which names it. */
+export interface Direction { main: Pattern; patterns: Pattern[] }
+export function directions(patterns: Pattern[]): Direction[] {
+  const ways = new Map<number, Pattern[]>();
+  for (const p of patterns) ways.set(p.direction, [...ways.get(p.direction) ?? [], p]);
+  return [...ways].sort(([a], [b]) => a - b).map(([, list]) => ({
+    main: list.reduce((best, p) => p.trips.length > best.trips.length || (p.trips.length === best.trips.length && p.stops.length > best.stops.length) ? p : best),
+    patterns: list,
+  }));
+}
 export interface RouteTimetable { route: number; patterns: Pattern[] }
 
 export interface Stops {
