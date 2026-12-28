@@ -24,12 +24,18 @@ export default defineConfig({
     { name: "phone", use: { ...devices["Pixel 7"] } },
     { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } },
   ],
-  webServer: {
+  webServer: [{
     // A build of its own, the fixture network copied beside it: real timetables in public/data never reach it.
     command: `npx vite build --outDir dist-e2e --emptyOutDir && rm -rf dist-e2e/data && python3 tools/fixture_gtfs.py --output dist-e2e/data && npx vite preview --outDir dist-e2e --port ${port} --strictPort`,
     port,
     env: { VITE_LETEC_API_BASE_URL: "https://relay.e2e.invalid" },
     reuseExistingServer: false,
     timeout: 120_000,
-  },
+  }, {
+    // The presentation page (site.spec.ts), as published on its own address.
+    command: `npx vite build --mode site --outDir ../dist-e2e-site && npx vite preview --mode site --outDir ../dist-e2e-site --port ${port + 1} --strictPort`,
+    port: port + 1,
+    reuseExistingServer: false,
+    timeout: 120_000,
+  }],
 });

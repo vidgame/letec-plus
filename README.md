@@ -19,7 +19,7 @@ Android app and website for the TEC public transport network in Wallonia, Belgiu
 
 Both are in French.
 
-**Website, now called Interligne (1.0 release candidate): [interligne.norlide.com](https://interligne.norlide.com/)**. It works in any recent browser, on a phone or a computer, and can be installed as an app (PWA). See [LETEC+ web](#letec-web).
+**Website, now called Interligne (1.0 release candidate): [interligne.norlide.com](https://interligne.norlide.com/)** ([open the app](https://interligne.norlide.com/app/)). It works in any recent browser, on a phone or a computer, and can be installed as an app (PWA). See [LETEC+ web](#letec-web).
 
 Made by [Norlide](https://norlide.com/). LETEC+ is an independent, unofficial app. It is not published, endorsed or supported by LETEC (TEC), the OTW or Belgian Mobility.
 

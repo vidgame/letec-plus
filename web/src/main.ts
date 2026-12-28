@@ -1,5 +1,5 @@
 import "./styles.css";
-import { ANDROID_APP_NAME, APP_NAME, APP_TAGLINE } from "./app.ts";
+import { ANDROID_APP_NAME, APP_NAME, APP_TAGLINE, SITE_URL } from "./app.ts";
 import {
   calendarRange, departures, downloadAll, distanceMeters, fold, isOutdated, meta, nearby, route, runs, scheduledPositions, searchPlaces, stops, version,
   type Departure, type Meta, type Pattern, type Route, type Stops, type Trip,
@@ -1205,7 +1205,7 @@ async function optionsView() {
       <p class="small"><b>${esc(APP_NAME)}</b> · ${esc(APP_TAGLINE)}.<br>
       Version ${esc(VERSION)}. Horaires du ${esc(m.published)} (jeu ${esc(v.v)}), ${m.routes.length} lignes.<br>
       Source : LETEC – Open Data, CC BY 4.0. Carte © OpenStreetMap, OpenFreeMap.<br>
-      Projet indépendant, non affilié au TEC. <a class="link" href="a-propos">Présentation du site</a></p>
+      Projet indépendant, non affilié au TEC. <a class="link" href="${esc(SITE_URL)}">Présentation du site</a></p>
       <a class="github" href="${GITHUB_URL}" target="_blank" rel="noopener noreferrer">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${GITHUB_MARK}"/></svg>
         <span class="grow"><b>Voir sur GitHub</b><small>github.com/vidgame</small></span>
@@ -2104,7 +2104,14 @@ async function start() {
   // Map buttons on phones ride just above the sheet, whatever its height (none on the bare map).
   const panel = $("#panel");
   new ResizeObserver(() => document.documentElement.style.setProperty("--sheet-height", `${panel.getBoundingClientRect().height}px`)).observe(panel);
-  if ("serviceWorker" in navigator && import.meta.env.PROD) navigator.serviceWorker.register("sw.js").then(keepLoadedFiles, () => {});
+  if ("serviceWorker" in navigator && import.meta.env.PROD) {
+    navigator.serviceWorker.register("sw.js").then(keepLoadedFiles, () => {});
+    // Installed before the app moved to /app/: have the old worker of the root replaced now (site/public/sw.js), it
+    // hands over the timetables kept offline.
+    if (location.pathname.startsWith("/app/")) navigator.serviceWorker.getRegistrations().then(all => {
+      for (const old of all) if (new URL(old.scope).pathname === "/") old.update().catch(() => {});
+    }, () => {});
+  }
   watchForUpdates();
   // The installed site keeps the whole timetable offline, downloaded by itself in the background.
   if (installed()) syncOffline();

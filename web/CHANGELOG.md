@@ -7,7 +7,7 @@ Le site sort de la phase alpha : toutes les fonctions sont là, il reste la dern
 **Nouveautés**
 
 - LETEC+ devient **Interligne** : nouveau nom (provisoire) et nouveau logo, pour ne pas être confondu avec le TEC. Favoris, réglages et horaires hors ligne sont conservés. L’application Android garde son ancien nom pour l’instant.
-- Une page de présentation explique ce que fait le site (Réglages → À propos). Le site indique aussi son adresse et ses pages aux moteurs de recherche.
+- Une page de présentation accueille les visiteurs sur interligne.norlide.com, et l’app s’ouvre sur interligne.norlide.com/app/. Les anciens liens et l’app déjà installée y mènent tout seuls ; favoris, réglages et horaires hors ligne sont conservés.
 - Appui long sur l’icône de l’app installée : raccourcis vers l’itinéraire, les favoris et les infos trafic.
 - Quand de nouveaux horaires ou une nouvelle version du site sont publiés pendant que la page reste ouverte, un bandeau propose de recharger.
 - Si les horaires chargés arrivent à leur fin (mise à jour du TEC pas encore publiée), l’arrêt et la ligne le disent au lieu de sembler sans service.

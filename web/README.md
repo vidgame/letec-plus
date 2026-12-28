@@ -19,6 +19,18 @@ C’est la **version candidate 1.0** (`1.0.0-rc.1`) : tout ce qui est décrit ic
 
 Le navigateur ne télécharge que les lignes qui passent par les arrêts consultés (fichier `r/<ligne>.json`, quelques Ko chacun). Le service worker les garde : un arrêt déjà consulté marche sans réseau, dès la première visite (la page lui passe les fichiers lus avant qu’il ne prenne la main). **Réglages → Télécharger tous les horaires** rend tout le réseau disponible hors ligne.
 
+## Présentation et app
+
+| Adresse | Contenu | Source |
+| --- | --- | --- |
+| `interligne.norlide.com/` | Page de présentation, sans dépendance ni suivi | `site/` |
+| `interligne.norlide.com/app/` | L’app (PWA) | `index.html`, `src/`, `public/` |
+| `vidgame.github.io/letec-plus/` | L’app seule, ancienne adresse | la même |
+
+`npm run build` construit les deux et les assemble dans `dist-site/` (Cloudflare) ; `dist/` ne contient que l’app (GitHub Pages).
+
+L’app était à la racine jusqu’en décembre 2026. À garder tant que des appareils l’ont encore installée à cette adresse : la redirection des liens `#…` et de l’app installée en tête de `site/index.html`, `site/public/_redirects`, et `site/public/sw.js`, qui transmet les horaires hors ligne à `/app/` puis se retire.
+
 ## Développer
 
 Node 22 et Python 3.11 ou plus récent.
@@ -29,7 +41,7 @@ npm install
 npm run data        # télécharge le GTFS TEC (≈ 90 Mo) et écrit public/data (≈ 20 s)
 npm run dev         # http://localhost:5173
 npm test            # tests TypeScript (node:test) et Python (unittest)
-npm run build       # site statique dans dist/
+npm run build       # app dans dist/, présentation et app dans dist-site/
 npm run test:e2e    # parcours complets dans Chromium, sur un réseau fictif (voir ci-dessous)
 ```
 
@@ -56,7 +68,8 @@ Ne pas renommer : les clés `letec.*` du stockage local et les caches `letec-*` 
 | `favourites.spec.ts` | arrêt, ligne et trajet favoris après rechargement, suivi pas à pas qui survit au rechargement |
 | `offline.spec.ts` | un arrêt ouvert une seule fois marche hors ligne (service worker) |
 | `nomap*.spec.ts` | le site marche sans WebGL2 et sans la bibliothèque de carte |
-| `identity.spec.ts` | nom, sous-titre et logo de l’app dans la page et le manifest, carte de l’app Android, adresse et page de présentation pour les moteurs de recherche |
+| `identity.spec.ts` | nom, sous-titre et logo de l’app dans la page et le manifest, carte de l’app Android, adresse pour les moteurs de recherche |
+| `site.spec.ts` | page de présentation : textes, accessibilité, anciens liens menés à l’app, relève de l’ancien service worker |
 | `update.spec.ts` | nouveaux horaires ou nouvelle version publiés pendant que la page reste ouverte |
 | `edge.spec.ts` | nuit sans bus, horaires arrivés à leur fin, adresses d’arrêt et de ligne gardées d’un ancien horaire, course supprimée, lien de trajet partagé, fiche horaire par jour, adresses inconnues |
 | `a11y.spec.ts` | axe-core sur toutes les vues, en clair et en sombre |
@@ -92,7 +105,7 @@ Le workflow `.github/workflows/web.yml` teste, génère les horaires, construit 
 1. **Settings → Pages → Source : GitHub Actions**.
 2. Fusionne la branche dans `main` : le premier push sur `main` qui touche `web/` publie le site (ou lance **Actions → Site web → Run workflow** sur `main`).
 
-Le site sera à `https://vidgame.github.io/letec-plus/`. Le build fonctionne aussi à la racine d’un domaine (Cloudflare Pages : dossier `web`, commande `npm ci && python3 tools/build_data.py --output public/data && npm run build`, sortie `dist`).
+Le site sera à `https://vidgame.github.io/letec-plus/`. Le build fonctionne aussi à la racine d’un domaine (Cloudflare Pages : dossier `web`, commande `npm ci && python3 tools/build_data.py --output public/data && npm run build`, sortie `dist-site` avec la présentation, ou `dist` pour l’app seule).
 
 La mise à jour quotidienne des horaires (`schedule`) ne démarre qu’une fois le workflow sur la branche par défaut : c’est une limite de GitHub. D’ici là, relance le workflow à la main.
 

@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { defineConfig, loadEnv, type Plugin } from "vite";
-import { APP_NAME, APP_TAGLINE, APP_TITLE, SITE_URL } from "./src/app.ts";
+import { defineConfig, loadEnv, type Plugin, type UserConfig } from "vite";
+import { ANDROID_APP_NAME, APP_NAME, APP_TAGLINE, APP_TITLE, APP_URL, SITE_URL } from "./src/app.ts";
 import { RELAY } from "./src/relay.ts";
 
 const TILES = "https://tiles.openfreemap.org";
@@ -12,7 +12,7 @@ const TILES = "https://tiles.openfreemap.org";
  * Scripts: only this site's files and the inline scripts of index.html, allowed by their hash. Network: this site,
  * the relay and the map tiles. No plugins, no forms, no <base> tricks.
  */
-function contentSecurityPolicy(relay: string): Plugin {
+function contentSecurityPolicy(relay?: string): Plugin {
   return {
     name: "letec-csp",
     apply: "build",
@@ -22,7 +22,9 @@ function contentSecurityPolicy(relay: string): Plugin {
         const hashes = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
           // Browsers hash the script as parsed, with line breaks turned into "\n" (a Windows checkout has "\r\n").
           .map(([, code]) => `'sha256-${createHash("sha256").update(code.replace(/\r\n?/g, "\n")).digest("base64")}'`);
-        const policy = [
+        // Without a relay: the presentation page, which loads nothing but its own files.
+        const policy = !relay ? ["default-src 'none'", `script-src ${hashes.join(" ")}`, "style-src 'self'", "img-src 'self'", "font-src 'self'",
+          "worker-src 'self'", "base-uri 'none'", "form-action 'none'"].join("; ") : [
           "default-src 'self'",
           `script-src 'self' ${hashes.join(" ")}`,
           // MapLibre runs its tile work in a worker built from its own file.
@@ -46,45 +48,53 @@ function contentSecurityPolicy(relay: string): Plugin {
 
 const MANIFEST = "manifest.webmanifest";
 
-/** Files of public/ that name the app or its address. */
-const FILLED = { [MANIFEST]: "application/manifest+json", "robots.txt": "text/plain", "sitemap.xml": "application/xml" };
+/** Files of public/ that name the app or its address: the app's, and the presentation page's. */
+const APP_FILES = { [MANIFEST]: "application/manifest+json" };
+const SITE_FILES = { "robots.txt": "text/plain", "sitemap.xml": "application/xml" };
 
 /** Writes the name, title, tagline and address of src/app.ts into the pages and the files above (%APP_NAME%…). */
-function appIdentity(): Plugin {
+function appIdentity(files: Record<string, string>, publicDir: string): Plugin {
   const fill = (text: string) => text.replaceAll("%APP_NAME%", APP_NAME).replaceAll("%APP_TAGLINE%", APP_TAGLINE)
-    .replaceAll("%APP_TITLE%", APP_TITLE).replaceAll("%SITE_URL%", SITE_URL);
+    .replaceAll("%APP_TITLE%", APP_TITLE).replaceAll("%SITE_URL%", SITE_URL).replaceAll("%APP_URL%", APP_URL)
+    .replaceAll("%ANDROID_APP_NAME%", ANDROID_APP_NAME);
   return {
     name: "app-identity",
     transformIndexHtml: { order: "pre", handler: fill },
     // Files of public/ are copied as they are: the copy is filled in once written.
     writeBundle({ dir }) {
-      for (const name of Object.keys(FILLED)) {
+      for (const name of Object.keys(files)) {
         const file = join(dir!, name);
         writeFileSync(file, fill(readFileSync(file, "utf8")));
       }
     },
     configureServer(server) {
-      for (const [name, type] of Object.entries(FILLED)) {
+      for (const [name, type] of Object.entries(files)) {
         server.middlewares.use(`/${name}`, (_request, response) => {
           response.setHeader("Content-Type", type);
-          response.end(fill(readFileSync(join("public", name), "utf8")));
+          response.end(fill(readFileSync(join(publicDir, name), "utf8")));
         });
       }
     },
   };
 }
 
-// Relative base: the same build works at the root of a domain or under /letec-plus/ on GitHub Pages.
-export default defineConfig(({ mode }) => ({
+// `vite build --mode site`: the presentation page (site/), at the root of the address. tools/assemble_site.mjs adds the app.
+const site: UserConfig = {
+  root: "site",
+  plugins: [appIdentity(SITE_FILES, join("site", "public")), contentSecurityPolicy()],
+  // Not "assets": that name still leads old pages to the files of the app (site/public/_redirects).
+  build: { outDir: "../dist-site", emptyOutDir: true, target: "es2022", assetsDir: "page" },
+};
+
+// Relative base: the same build works under /app/ or under /letec-plus/ on GitHub Pages.
+export default defineConfig(({ mode }) => mode === "site" ? site : ({
   base: "./",
   define: { __APP_VERSION__: JSON.stringify(JSON.parse(readFileSync("package.json", "utf8")).version) },
-  plugins: [appIdentity(), contentSecurityPolicy(loadEnv(mode, process.cwd(), "VITE_").VITE_LETEC_API_BASE_URL || RELAY)],
+  plugins: [appIdentity(APP_FILES, "public"), contentSecurityPolicy(loadEnv(mode, process.cwd(), "VITE_").VITE_LETEC_API_BASE_URL || RELAY)],
   build: {
     target: "es2022",
     chunkSizeWarningLimit: 1200,
     rolldownOptions: {
-      // The map, and the presentation page: text that search engines can read.
-      input: ["index.html", "a-propos.html"],
       // MapLibre in a file of its own: it changes far less often than the app, so a site update only re-downloads
       // the small app file and returning visitors keep the map library from their cache.
       output: { codeSplitting: { groups: [{ name: "maplibre", test: /node_modules[\\/]maplibre-gl/ }] } },
