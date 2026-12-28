@@ -23,8 +23,9 @@ Le navigateur ne télécharge que les lignes qui passent par les arrêts consult
 
 | Adresse | Contenu | Source |
 | --- | --- | --- |
-| `interligne.norlide.com/` | Page de présentation, sans dépendance ni suivi | `site/` |
-| `interligne.norlide.com/app/` | L’app (PWA) | `index.html`, `src/`, `public/` |
+| `halte.norlide.com/` | Page de présentation, sans dépendance ni suivi | `site/` |
+| `halte.norlide.com/app/` | L’app (PWA) | `index.html`, `src/`, `public/` |
+| `interligne.norlide.com` | Ancienne adresse : mène à la nouvelle avec les favoris | `src/move.ts`, `site/index.html` |
 | `vidgame.github.io/letec-plus/` | L’app seule, ancienne adresse | la même |
 
 `npm run build` construit les deux et les assemble dans `dist-site/` (Cloudflare) ; `dist/` ne contient que l’app (GitHub Pages).
@@ -49,7 +50,7 @@ Sans accès au GTFS TEC, `npm run data:fixture` écrit dans `public/data` un pet
 
 ## Changer le nom de l’app
 
-1. `src/app.ts` : `APP_NAME`, `APP_TAGLINE` et `APP_TITLE` (titre de l’onglet et de Google), et `SITE_URL` si l’adresse change (balises `canonical`, `robots.txt`, `sitemap.xml`). Le titre, le manifest et tous les textes affichés suivent au build ; les tests lisent la même constante.
+1. `src/app.ts` : `APP_NAME`, `APP_TAGLINE` et `APP_TITLE` (titre de l’onglet et de Google), et `SITE_URL` si l’adresse change, avec l’ancienne dans `MOVED_FROM` (balises `canonical`, `robots.txt`, `sitemap.xml`). Le titre, le manifest et tous les textes affichés suivent au build ; les tests lisent la même constante.
 2. `public/icon.svg` : le logo, aussi affiché dans la page. `icon-192.png` et `icon-512.png` sont le même dessin sans coins arrondis.
 3. `site/public/img/partage.png` : l’image de partage, où le nom est dessiné.
 4. Ce README et le titre de `CHANGELOG.md`.
@@ -71,6 +72,7 @@ Ne pas renommer : les clés `letec.*` du stockage local et les caches `letec-*` 
 | `nomap*.spec.ts` | le site marche sans WebGL2 et sans la bibliothèque de carte |
 | `identity.spec.ts` | nom, sous-titre et logo de l’app dans la page et le manifest, carte de l’app Android, adresse pour les moteurs de recherche |
 | `site.spec.ts` | page de présentation : textes, accessibilité, anciens liens menés à l’app, relève de l’ancien service worker |
+| `move.spec.ts` | changement d’adresse : favoris et réglages transmis, app installée, suivi en cours, nouvelle adresse injoignable |
 | `update.spec.ts` | nouveaux horaires ou nouvelle version publiés pendant que la page reste ouverte |
 | `edge.spec.ts` | nuit sans bus, horaires arrivés à leur fin, adresses d’arrêt et de ligne gardées d’un ancien horaire, course supprimée, lien de trajet partagé, fiche horaire par jour, adresses inconnues |
 | `a11y.spec.ts` | axe-core sur toutes les vues, en clair et en sombre |
@@ -89,15 +91,25 @@ Le site appelle le relais depuis le navigateur, ce qui demande des en-têtes COR
 npx wrangler deploy --config server/cloudflare/wrangler.toml
 ```
 
-### Site : Cloudflare (`https://letec.norlide.com/`)
+### Site : Cloudflare (`https://halte.norlide.com/`)
 
 Le même workflow publie le site sur le Worker `letec` (`web/wrangler.jsonc`, fichiers statiques seulement), à chaque push sur `main` qui touche `web/` et chaque nuit avec les nouveaux horaires. À régler une fois :
 
 1. **Cloudflare → Workers et Pages** : créer le Worker `letec`, puis dans **Paramètres → Compilations → Jeton API pour CI/CD externe**, créer un jeton limité à ce Worker.
 2. **GitHub → Settings → Secrets and variables → Actions** : deux secrets, `CLOUDFLARE_API_TOKEN` (ce jeton) et `CLOUDFLARE_ACCOUNT_ID` (l’identifiant du compte).
-3. Lancer **Actions → Site web → Run workflow**, vérifier l’adresse `workers.dev`, puis ajouter le domaine personnalisé `letec.norlide.com` au Worker.
+3. Lancer **Actions → Site web → Run workflow**, vérifier l’adresse `workers.dev`, puis ajouter le domaine personnalisé `halte.norlide.com` au Worker (**Paramètres → Domaines et routes → Ajouter → Domaine personnalisé**).
 
 Les favoris sont enregistrés par adresse : ceux de `vidgame.github.io` ne suivent pas.
+
+#### Ancienne adresse : `interligne.norlide.com`
+
+Elle reste attachée au même Worker, **sans redirection Cloudflare** : le navigateur garde les favoris par adresse, et seule une page de l’ancienne adresse peut les lire pour les remettre à la nouvelle.
+
+- L’ancienne adresse demande d’abord `data/version.json` à la nouvelle. Sans réponse (domaine pas encore créé, hors ligne), elle marche comme avant.
+- Favoris, recherches récentes et réglages passent dans la partie `#…` du lien, jamais envoyée à un serveur, et s’ajoutent à ce que la nouvelle adresse a déjà. Ils restent aussi à l’ancienne adresse. Les horaires hors ligne, eux, se téléchargent de nouveau.
+- Un trajet en cours de suivi n’est pas interrompu : le passage se fait à la visite suivante.
+
+Quand presque plus personne n’ouvre l’ancienne adresse, une règle de redirection Cloudflare peut remplacer tout cela : retirer alors `src/move.ts`, `MOVED_FROM` et le script de `site/index.html`.
 
 ### Site : GitHub Pages
 
