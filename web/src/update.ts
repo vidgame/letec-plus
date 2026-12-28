@@ -7,14 +7,8 @@ import { newerVersion } from "./data.ts";
 const CHECK_EVERY = 30 * 60_000;
 let lastCheck = Date.now();
 let bar: HTMLElement | undefined;
-let act: () => void;
 
-export const showUpdate = (kind: "site" | "data") =>
-  showBar(kind === "data" ? "Nouveaux horaires TEC disponibles." : `${APP_NAME} : nouvelle version disponible.`, "Recharger", () => location.reload());
-
-/** A message at the top with one button, and a cross to put it away. `text` and `label` are the site's own words. */
-export function showBar(text: string, label: string, action: () => void) {
-  act = action;
+export function showUpdate(kind: "site" | "data") {
   if (!bar) {
     bar = document.createElement("div");
     bar.id = "update";
@@ -23,12 +17,12 @@ export function showBar(text: string, label: string, action: () => void) {
     bar.addEventListener("click", e => {
       const button = (e.target as HTMLElement).closest("button");
       if (!button) return;
-      bar!.hidden = true;
-      if (button.dataset.act === "go") act();
+      if (button.dataset.act === "reload") location.reload();
+      else bar!.hidden = true;
     });
   }
-  bar.innerHTML = `<span>${text}</span>
-    <button data-act="go" class="go-here">${label}</button><button data-act="later" class="icon-btn" aria-label="Plus tard" title="Plus tard">✕</button>`;
+  bar.innerHTML = `<span>${kind === "data" ? "Nouveaux horaires TEC disponibles." : `${APP_NAME} : nouvelle version disponible.`}</span>
+    <button data-act="reload" class="go-here">Recharger</button><button data-act="later" class="icon-btn" aria-label="Plus tard" title="Plus tard">✕</button>`;
   bar.hidden = false;
 }
 

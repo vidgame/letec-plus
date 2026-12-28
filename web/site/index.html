@@ -8,15 +8,6 @@
     // This page uses no "#" address of its own, except "#contenu".
     if ((location.hash.length > 1 && location.hash !== "#contenu") || matchMedia("(display-mode: standalone)").matches || navigator.standalone === true)
       location.replace("/app/" + location.hash);
-    // The previous address of the site leads to the new one, once that one answers. Favourites are kept per address:
-    // when there are some to hand over, the app does it (src/move.ts).
-    else if (location.origin === "%MOVED_FROM%")
-      fetch("%APP_URL%data/version.json?check", { cache: "no-store", credentials: "omit" }).then(response => {
-        if (!response.ok) return;
-        let waiting = false;
-        try { waiting = !localStorage.getItem("letec.moved") && Object.keys(localStorage).some(key => key.startsWith("letec.")); } catch { /* storage blocked */ }
-        location.replace(waiting ? "/app/" : "%SITE_URL%" + location.hash);
-      }).catch(() => {});
   </script>
   <title>Horaires des bus TEC en direct et hors ligne | %APP_NAME%</title>
   <meta name="description" content="Prochains départs des bus TEC, retards en direct, véhicules sur la carte, itinéraires et horaires sans réseau. Gratuit, sans compte. Application non officielle.">

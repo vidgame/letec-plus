@@ -12,8 +12,7 @@ import { Follower, readFollow, type Step } from "./follow.ts";
 import type { Alert, TripUpdate, Vehicle } from "./gtfsrt.ts";
 import type { AppMap, Feature, VehicleKind } from "./map.ts";
 import { noMap, type MapProblem } from "./nomap.ts";
-import { leaveOldAddress, takeOver } from "./move.ts";
-import { keepLoadedFiles, showBar, watchForUpdates } from "./update.ts";
+import { keepLoadedFiles, watchForUpdates } from "./update.ts";
 import { toast } from "./toast.ts";
 import { legClass, legColor, METRO, NAVY } from "./palette.ts";
 import { debounced, searchAddresses, type FoundPlace } from "./places.ts";
@@ -2118,16 +2117,7 @@ async function start() {
   if (installed()) syncOffline();
 }
 
-async function boot() {
-  if (await leaveOldAddress(installed())) return;
-  const moved = takeOver();
-  // The installed app belongs to the old address: only the user can install the new one.
-  if (moved?.installed) showBar(`${APP_NAME} a une nouvelle adresse : installez l’app d’ici, puis retirez l’ancienne.`, "Installer", () => { location.hash = "#o"; });
-  else if (moved?.favourites) toast("Nouvelle adresse : vos favoris ont suivi.");
-  await start();
-}
-
-boot().catch(error => {
+start().catch(error => {
   console.error(error);
   view.innerHTML = `<p class="empty">${esc(APP_NAME)} n’a pas pu démarrer. Vérifiez la connexion puis rechargez la page.</p>`;
 });
