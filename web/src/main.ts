@@ -176,6 +176,7 @@ async function home() {
   // The bare map: its panel is hidden, nothing to list (nearby stops are one tap away on "À proximité").
   if (document.body.classList.contains("home")) { view.innerHTML = ""; return; }
   const [m, s] = await Promise.all([meta(), stops()]);
+  if (left.aborted) return;
   const favs = favourites().map(f => placeOfStopId(s, f.stopId)).filter(place => place >= 0);
   view.innerHTML = `
     <div class="pad">
@@ -230,8 +231,10 @@ function locate(done: (lat: number, lon: number) => void) {
 }
 
 async function placeView(place: number) {
+  const left = viewLeft();
   selectedTrip = undefined;
   const [m, s] = await Promise.all([meta(), stops()]);
+  if (left.aborted) return;
   if (!s.placeName[place]) return home();
   const own = s.placeStops[place];
   const fav = favourites().some(f => own.includes(s.id.indexOf(f.stopId)));
@@ -331,7 +334,8 @@ async function placeView(place: number) {
   };
   $("#reload").addEventListener("click", () => load());
   await load();
-  poll(load);
+  // Left meanwhile, or drawn again (its star): the timer belongs to the view shown now.
+  if (!left.aborted && box.isConnected) poll(load);
 }
 
 /** Departures after `from` today, then on the next days, until a dozen are found or a week has been looked at. */
@@ -354,8 +358,10 @@ function dayLabel(epoch: number): string {
 
 /** A long press on the map, or a place found by address: where it is, the stops around, and a journey to or from it. */
 async function pinView(lat: number, lon: number, label?: string) {
+  const left = viewLeft();
   selectedTrip = undefined;
   const s = await stops();
+  if (left.aborted) return;
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return home();
   appMap.route([]);
   appMap.pin([lat, lon]);
@@ -383,7 +389,9 @@ async function pinView(lat: number, lon: number, label?: string) {
 }
 
 async function tripView(routeIndex: number, patternIndex: number, tripId: string, date: string, position: number) {
+  const left = viewLeft();
   const [m, s, timetable] = await Promise.all([meta(), stops(), route(routeIndex)]);
+  if (left.aborted) return;
   const pattern: Pattern | undefined = timetable.patterns[patternIndex];
   const trip = pattern?.trips.find(t => t.id === tripId);
   if (!pattern || !trip) return home();
@@ -432,11 +440,14 @@ async function tripView(routeIndex: number, patternIndex: number, tripId: string
 }
 
 async function vehicleView(id: string) {
+  const left = viewLeft();
   const [m, list] = await Promise.all([meta(), vehicles()]);
   const v = list.find(x => x.id === id);
   const r = v && m.routes.find(x => x.id === v.trip.routeId);
   if (!v || !r) return;
   const t = await route(r.index);
+  // Another page opened while this one was looked up: it stays.
+  if (left.aborted) return;
   const tripId = v.trip.tripId.startsWith(m.tripPrefix) ? v.trip.tripId.slice(m.tripPrefix.length) : v.trip.tripId;
   for (const p of t.patterns) {
     if (p.trips.some(x => x.id === tripId)) {
@@ -554,15 +565,18 @@ async function shareJourney() {
 
 /** Opens a shared journey link, then shows it as the itinerary page. */
 async function openSharedJourney(text: string) {
+  const left = viewLeft();
   try {
     const data = JSON.parse(decodeURIComponent(text)) as { f: { l: string; r: PlaceRef }; t: { l: string; r: PlaceRef }; w?: string; a?: number };
     const valid = (r: PlaceRef) => r && (r.kind === "stop" ? typeof r.stopId === "string" : Number.isFinite(r.lat) && Number.isFinite(r.lon));
     if (!valid(data.f?.r) || !valid(data.t?.r)) throw new Error("bad link");
     const [from, to] = await Promise.all([placeFromRef(String(data.f.l).slice(0, 120), data.f.r), placeFromRef(String(data.t.l).slice(0, 120), data.t.r)]);
+    if (left.aborted) return;
     if (!from || !to) throw new Error("stop gone");
     const when = typeof data.w === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(data.w) && epochOf(...whenParts(data.w)) > Date.now() - 60_000 ? data.w : "";
     Object.assign(journeyState, { from, to, results: undefined, when, arrive: !!when && data.a === 1 });
   } catch {
+    if (left.aborted) return;
     appMap.toast("Ce lien de trajet n’est plus valable : un arrêt a peut-être changé.");
   }
   history.replaceState(null, "", "#j");
@@ -646,11 +660,13 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
   selectedTrip = undefined;
   appMap.route([]);
   const [m, s] = await Promise.all([meta(), stops()]);
+  if (left.aborted) return;
   const given = (n?: number) => n !== undefined && !Number.isNaN(n);
   // Ends given in the address (search box, "Itinéraire vers ici"): results of an earlier search no longer apply.
   if (given(fromPlace) || given(toPlace)) journeyState.results = undefined;
   if (given(fromPlace)) journeyState.from = await placeFromPlace(fromPlace!);
   if (given(toPlace)) journeyState.to = await placeFromPlace(toPlace!);
+  if (left.aborted) return;
   view.innerHTML = `
     ${head("Itinéraire", `<button id="share-journey" class="square" hidden aria-label="Partager ce trajet" title="Partager ce trajet">${icon("share")}</button><button id="fav-journey" class="square" hidden></button>`)}
     <div class="pad">
@@ -851,7 +867,7 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
       if (mine === generation && box.isConnected) box.innerHTML = `<p class="empty">Le calcul a échoué${navigator.onLine ? "" : " : certaines lignes ne sont pas disponibles hors ligne"}. Réessayez.</p>`;
       return;
     }
-    if (mine !== generation || !box.isConnected) return;
+    if (mine !== generation || left.aborted) return;
     const buses = results.filter(j => j.legs.length);
     journeyState.results = results;
     journeyState.date = date;
@@ -872,6 +888,7 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
   const refreshLive = async () => {
     if (!journeyState.results?.length) return;
     const [u, list] = await Promise.all([tripUpdates(), vehicles().catch(() => [] as Vehicle[])]);
+    if (left.aborted) return;
     updates = u;
     buses = busesByTrip(list);
     const note = document.getElementById("live-note");
@@ -880,7 +897,7 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
       note.hidden = !problem;
       note.textContent = problem ? `${problem} : horaires théoriques.` : "";
     }
-    if ($("#journeys").isConnected) renderJourneys(m, s, updates, buses);
+    renderJourneys(m, s, updates, buses);
     refreshVehicles().catch(() => {});
   };
   poll(refreshLive);
@@ -894,7 +911,7 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
   // As Google Maps does, start from the current position when the browser already shares it.
   if (!journeyState.from && !from.value) {
     const here = await quietPosition();
-    if (here && !journeyState.from && !from.value && from.isConnected) {
+    if (here && !journeyState.from && !from.value && !left.aborted) {
       journeyState.from = await placeFromPoint("Votre position", here.lat, here.lon);
       from.value = journeyState.from.label;
       drawFav();
@@ -1018,15 +1035,15 @@ function renderJourneys(m: Meta, s: Stops, updates?: Map<string, TripUpdate>, bu
 }
 
 async function infoView() {
+  const left = viewLeft();
   selectedTrip = undefined;
   appMap.route([]);
   view.innerHTML = `${head("Infos trafic")}
     <div class="pad"><input id="filter" type="search" placeholder="Filtrer (ligne, commune…)" aria-label="Filtrer les infos trafic">
       <div id="alerts" class="card"><p class="empty">Chargement…</p></div></div>`;
-  const alertsBox = $("#alerts");
   const [m, list] = await Promise.all([meta(), alerts()]);
   // The feed takes a while: if another tab was opened meanwhile, this view is gone and must not be drawn.
-  if (!alertsBox.isConnected) return;
+  if (left.aborted) return;
   const byId = new Map(m.routes.map(r => [r.id, r]));
   const render = () => {
     const q = $<HTMLInputElement>("#filter").value.toLowerCase();
@@ -1169,8 +1186,10 @@ const GITHUB_MARK = "M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3
 const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0).replace(".", ",")} Mo`;
 
 async function optionsView() {
+  const left = viewLeft();
   selectedTrip = undefined;
   const [m, v] = await Promise.all([meta(), version()]);
+  if (left.aborted) return;
   view.innerHTML = `${head("Réglages")}
     <div class="pad">
       <div class="app-card">
@@ -1231,7 +1250,7 @@ async function optionsView() {
     await installPrompt.prompt();
     const { outcome } = await installPrompt.userChoice;
     if (outcome === "accepted") installPrompt = undefined;
-    optionsView();
+    if (!left.aborted) optionsView();
   });
 }
 
@@ -1278,8 +1297,10 @@ function directions(patterns: Pattern[]): Pattern[] {
 }
 
 async function lineView(routeIndex: number) {
+  const left = viewLeft();
   selectedTrip = undefined;
   const [m, s, timetable] = await Promise.all([meta(), stops(), route(routeIndex)]);
+  if (left.aborted) return;
   const r = m.routes[routeIndex];
   if (!r) return home();
   selectedRoute = r.id;
@@ -1307,7 +1328,9 @@ async function lineView(routeIndex: number) {
 /** Timetable of a line ("Fiche horaire"): a day's departures as chips, one direction or all of them ("a"), and the
  * stops of the chosen trip. Cancelled trips are struck through when the live feed says so. */
 async function linePatternView(routeIndex: number, patternIndex: number | "a", date?: string, tripId?: string) {
+  const left = viewLeft();
   const [m, s, timetable] = await Promise.all([meta(), stops(), route(routeIndex)]);
+  if (left.aborted) return;
   const r = m.routes[routeIndex];
   const mains = directions(timetable.patterns);
   const all = patternIndex === "a";
@@ -1365,7 +1388,7 @@ async function linePatternView(routeIndex: number, patternIndex: number | "a", d
   if (Math.abs(daysApart(now.date, day)) <= 1) {
     const updates = await tripUpdates();
     const chips = document.getElementById("trip-chips");
-    if (!updates || !chips?.isConnected) return;
+    if (left.aborted || !updates || !chips) return;
     const gone: string[] = [];
     for (const { t } of trips) {
       if (!updates.get(updateKey(fullTripId(m, t), day))?.trip.canceled) continue;
@@ -1383,9 +1406,11 @@ const daysApart = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:0
 
 /** Every line, as the Android app's "Lignes": a filter by number or destination, and Bus / Métro / Tram. */
 async function linesView(type = "all") {
+  const left = viewLeft();
   selectedTrip = undefined;
   appMap.route([]);
   const m = await meta();
+  if (left.aborted) return;
   const kinds: [string, string, (r: Route) => boolean][] = [
     ["all", "Toutes", () => true], ["bus", "Bus", r => r.type !== 0 && r.type !== 1],
     ["metro", "Métro", r => r.type === 1], ["tram", "Tram", r => r.type === 0],
@@ -1434,9 +1459,11 @@ async function favouriteAlerts(m: Meta, s: Stops): Promise<Alert[]> {
 }
 
 async function favouritesView() {
+  const left = viewLeft();
   selectedTrip = undefined;
   appMap.route([]);
   const [m, s] = await Promise.all([meta(), stops()]);
+  if (left.aborted) return;
   const favs = favourites().map(f => placeOfStopId(s, f.stopId)).filter(place => place >= 0);
   const lines = favouriteLines().map(f => m.routes.find(r => r.id === f.routeId)).filter((r): r is Route => !!r);
   const trips = favouriteJourneys();
@@ -1545,6 +1572,7 @@ function drawFollowChip() {
 }
 
 async function followView() {
+  const left = viewLeft();
   selectedTrip = undefined;
   const [s, { v }] = await Promise.all([stops(), version()]);
   if (!follower) {
@@ -1552,13 +1580,17 @@ async function followView() {
     follower = await Follower.resume(s, v, settings.automatic, settings.alerts, followChanged);
     follower?.start();
   }
+  // The follow-up itself goes on when its page is left: its chip leads back to it.
+  if (left.aborted) return drawFollowChip();
   if (!follower) {
     view.innerHTML = `${head("Suivi d’itinéraire")}<div class="pad"><p class="muted">Aucun suivi en cours. Calculez un itinéraire, ouvrez-le, puis touchez « Lancer le suivi ».</p>
       <a class="go-here" href="#j">${icon("directions")} Itinéraire</a></div>`;
     return;
   }
   const f = follower;
-  drawJourney(s, f.journey, undefined, await placeFromPoint(f.state.to.label, f.state.to.lat, f.state.to.lon));
+  const to = await placeFromPoint(f.state.to.label, f.state.to.lat, f.state.to.lon);
+  if (left.aborted) return;
+  drawJourney(s, f.journey, undefined, to);
   drawFollow(f);
   const tick = async () => {
     const [u, list] = await Promise.all([tripUpdates(), vehicles().catch(() => [] as Vehicle[])]);
@@ -1924,12 +1956,13 @@ function showKey(kind: string, index: number, key: string, rest = "") {
 
 /** The place of a "#p/…" address, or -1 when its stop is no longer in the timetable. */
 async function placeOf(arg: string | undefined): Promise<number> {
+  const left = viewLeft();
   const { index, key } = keyed(arg);
   const s = await stops();
   const stop = key === undefined ? s.placeStops[index]?.[0] : s.id.indexOf(key);
   if (stop === undefined || stop < 0) return -1;
   const place = s.place[stop];
-  showKey("p", place, s.id[stop]);
+  if (!left.aborted) showKey("p", place, s.id[stop]);
   return place;
 }
 
@@ -1944,7 +1977,9 @@ async function endOf(arg: string | undefined): Promise<number | undefined> {
 
 /** Writes the stop ids beside the ends of an itinerary address, as for "#p/…": a bookmark keeps its stops. */
 async function showEnds(from?: number, to?: number) {
+  const left = viewLeft();
   const s = await stops();
+  if (left.aborted) return;
   const end = (place?: number) => place === undefined ? "" : `${place}~${encodeURIComponent(s.id[s.placeStops[place][0]])}`;
   const hash = from === undefined && to === undefined ? "#j" : `#j/${end(from)}/${end(to)}`;
   if (location.hash !== hash) history.replaceState(history.state, "", hash);
@@ -1952,10 +1987,11 @@ async function showEnds(from?: number, to?: number) {
 
 /** The line of a "#l/…" address, or -1 when it is no longer in the timetable. */
 async function lineOf(arg: string | undefined, rest = ""): Promise<number> {
+  const left = viewLeft();
   const { index, key } = keyed(arg);
   const m = await meta();
   const line = key === undefined ? (m.routes[index] ? index : -1) : m.routes.findIndex(r => r.id === key);
-  if (line >= 0) showKey("l", line, m.routes[line].id, rest);
+  if (line >= 0 && !left.aborted) showKey("l", line, m.routes[line].id, rest);
   return line;
 }
 
@@ -1978,7 +2014,8 @@ const kindShown = () => !document.body.classList.contains("home");
 // Listeners a view puts on the document or the map end with it: left by the keyboard or the browser's history, without
 // a tap that would have noticed it, the view would otherwise stay in memory with them.
 let viewScope = new AbortController();
-/** The signal that the view being drawn is left; read at the start of a view, before it waits for anything. */
+/** The signal that the view being drawn is left; read at the start of a view, before it waits for anything. After each
+ * wait the view checks it (`if (left.aborted) return;`): left meanwhile, it must not draw over the one shown now. */
 const viewLeft = () => viewScope.signal;
 
 let routeGeneration = 0;
@@ -2010,6 +2047,7 @@ async function route_() {
       if (from === -1 || to === -1) toast("Cet arrêt ne figure plus dans les horaires actuels du TEC.");
       const kept = (end?: number) => end === -1 ? undefined : end;
       if (args[0] || args[1]) await showEnds(kept(from), kept(to));
+      if (generation !== routeGeneration) return;
       await journeyView(kept(from), kept(to));
     }
     else if (kind === "i") await infoView();
@@ -2036,9 +2074,11 @@ async function route_() {
     }
     else if (kind === "n") await home();
     else await home();
+    // Left meanwhile: the vehicles, the focus and the scroll are those of the view shown now.
+    if (generation !== routeGeneration) return;
     // Selection may have changed (trip opened or left): restyle the vehicles now rather than at the next poll.
     if (appMap) refreshVehicles().catch(() => {});
-    if (focusInView && generation === routeGeneration) focusView();
+    if (focusInView) focusView();
   } catch (error) {
     console.error(error);
     // A view left before it finished loading must not replace the one shown now with its error.
