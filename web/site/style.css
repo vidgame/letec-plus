@@ -2,14 +2,17 @@
 @font-face { font-family: Overpass; src: url("/fonts/overpass.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 :root {
   --blue: #3154c9; --ink: #191e2b; --muted: #4a5366; --line: #dde1e9; --bg: #ffffff; --link: #3154c9; --rail: #3154c9;
+  --haze: linear-gradient(160deg, #dce6ff, #f3f6ff 75%); --deep: linear-gradient(200deg, #4a70e8, #2542a8 60%, #191e2b 130%); --card: #ffffff;
   --gutter: clamp(20px, 5vw, 72px);
   font: 400 19px/1.55 Overpass, "Segoe UI", system-ui, sans-serif; color: var(--ink); background: var(--bg);
   -webkit-text-size-adjust: 100%;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --ink: #eef0f5; --muted: #a3abbb; --line: #2e3546; --bg: #121620; --link: #9db1ff; --rail: #6f8cf5; }
+  :root { --ink: #eef0f5; --muted: #a3abbb; --line: #2e3546; --bg: #121620; --link: #9db1ff; --rail: #6f8cf5; --haze: linear-gradient(160deg, #26345f, #1a2133 75%); --card: #1c2230; }
 }
 * { box-sizing: border-box; }
+/* No blue flash under the finger on phones. */
+html { -webkit-tap-highlight-color: transparent; }
 body { margin: 0; }
 img { display: block; max-width: 100%; height: auto; }
 a { color: var(--link); text-underline-offset: 3px; }
@@ -38,24 +41,64 @@ p { margin: 0; text-wrap: pretty; }
 /* The map starts along a slope, like the two lines of the logo. */
 .view, .edge { position: absolute; top: 0; right: 0; bottom: 0; width: 56%; }
 .view { clip-path: polygon(38% 0, 100% 0, 100% 100%, 0 100%); }
-.view img { width: 100%; height: 100%; max-width: none; object-fit: cover; object-position: 12% 60%; }
+#carte { display: block; width: 100%; height: 100%; }
+#bus circle { fill: #292f40; stroke: #fff; stroke-width: 2.5; }
+#bus path { fill: #fff; }
+.bus text { fill: #191e2b; stroke: #fff; stroke-width: 4; paint-order: stroke; font-size: 16px; font-weight: 800; text-anchor: middle; }
+#carte defs > path { fill: none; }
+.pause { position: absolute; right: var(--gutter); bottom: 22px; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 3px 18px 0 14px; border: 0; border-radius: 22px; background: #fff; color: #191e2b; font: 700 16px/1 Overpass, "Segoe UI", system-ui, sans-serif; box-shadow: 0 2px 10px rgb(25 30 43 / .22); cursor: pointer; }
+.pause[hidden] { display: none; }
+.pause svg { width: 20px; height: 20px; margin-top: -3px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.pause .if-off, .pause.off .if-on { display: none; }
+.pause.off .if-off { display: inline; fill: currentColor; }
+button:focus-visible { outline: 3px solid var(--link); outline-offset: 4px; }
 .edge { left: 44%; right: auto; width: calc(56% * .38); height: 100%; overflow: visible; }
 .edge path { stroke: #191e2b; stroke-width: 14px; vector-effect: non-scaling-stroke; fill: none; }
 
 main { padding: 0 var(--gutter); }
+.line { position: relative; }
+/* A bus rides down the line as the page scrolls, as far as its last stop. */
+.track { position: absolute; z-index: 1; left: 14px; top: 26px; bottom: calc(-1 * (clamp(56px, 8vw, 110px) + clamp(30px, 3.4vw, 44px) * .54 + 23px)); width: 0; pointer-events: none; }
+.rider { position: sticky; top: 42vh; display: block; width: 46px; height: 46px; margin-left: -23px; overflow: visible; }
 .stop { position: relative; display: grid; grid-template-columns: minmax(0, 27em) minmax(0, 1fr); gap: clamp(32px, 6vw, 110px); align-items: center; max-width: 1240px; padding: clamp(56px, 8vw, 110px) 0 0 clamp(50px, 6vw, 88px); }
 .stop::before { content: ""; position: absolute; left: 10px; top: 0; bottom: 0; width: 8px; background: var(--rail); }
 .text { position: relative; align-self: start; }
-.text::before { content: ""; position: absolute; left: calc(-1 * clamp(50px, 6vw, 88px)); top: calc(clamp(30px, 3.4vw, 44px) * .54 - 14px); width: 28px; height: 28px; border: 7px solid var(--rail); border-radius: 50%; background: var(--bg); }
+.text::before { content: ""; position: absolute; box-sizing: border-box; left: calc(-4px - clamp(50px, 6vw, 88px)); top: calc(clamp(30px, 3.4vw, 44px) * .54 - 18px); width: 36px; height: 36px; border: 7px solid var(--rail); border-radius: 50%; background: var(--bg); }
 .text p { margin-top: 18px; }
 .stop.last { padding-bottom: 0; }
 /* The line ends at its last stop. */
 .stop.last::before { bottom: auto; height: calc(clamp(56px, 8vw, 110px) + 20px); }
-.stop img { border: 1px solid var(--line); border-radius: 14px; background: #fff; }
-.pair { position: relative; padding-left: 34%; }
-.pair .tall { width: 100%; max-width: 400px; height: auto; }
-.pair .over { position: absolute; left: 0; bottom: 90px; width: min(62%, 380px); border-radius: 20px; box-shadow: 0 14px 34px rgb(25 40 100 / .22); }
-.list { width: 420px; }
+/* What the app shows, on a coloured ground. */
+.scene { position: relative; overflow: hidden; border-radius: 28px; padding: clamp(24px, 3.4vw, 48px); background: var(--haze); }
+.scene.deep { background: var(--deep); }
+.pair { padding-left: 34%; padding-bottom: 0; }
+.pair .tall { width: 100%; max-width: 330px; margin-left: auto; border-radius: 20px 20px 0 0; }
+.pair .over { position: absolute; left: clamp(16px, 2.6vw, 36px); bottom: clamp(24px, 4vw, 56px); width: min(58%, 320px); border-radius: 18px; box-shadow: 0 18px 40px rgb(25 40 100 / .28); }
+.phones { display: flex; justify-content: center; gap: clamp(14px, 2vw, 28px); height: clamp(460px, 44vw, 600px); padding-bottom: 0; }
+.phone { flex: 0 1 290px; align-self: flex-start; padding: 8px; border-radius: 40px; background: #191e2b; box-shadow: 0 24px 50px rgb(12 20 60 / .35); }
+.phone img { border-radius: 32px; }
+.phones .back { margin-top: 56px; }
+
+/* A departure board to try without the network. */
+.board { overflow: hidden; border-radius: 18px; background: var(--card); box-shadow: 0 24px 50px -20px rgb(25 40 120 / .35); }
+.board-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 64px; padding: 4px 12px 0 20px; font-weight: 800; }
+.board-head button { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 8px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+.board-head button[hidden] { display: none; }
+.board-head i { position: relative; width: 48px; height: 28px; margin-top: -4px; border-radius: 14px; background: #76819a; transition: background .2s; }
+.board-head i::after { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .25s; }
+[aria-checked="true"] i { background: var(--blue); }
+[aria-checked="true"] i::after { transform: translateX(20px); }
+.board ul { margin: 0; padding: 0; list-style: none; }
+.board li { display: grid; grid-template-columns: 52px 1fr auto; align-items: center; gap: 14px; padding: 12px 20px 9px; border-top: 1px solid var(--line); font-weight: 700; line-height: 1.25; }
+.board b { display: grid; place-items: center; height: 36px; padding-top: 4px; border-radius: 10px; background: #e7edff; color: #233f9f; font-weight: 800; }
+.board small { display: block; white-space: nowrap; color: var(--muted); font-size: 15px; font-weight: 400; }
+.board em { display: grid; justify-items: end; font-style: normal; font-variant-numeric: tabular-nums; text-align: right; }
+.board em > span { grid-area: 1 / 1; transition: opacity .25s, transform .25s, visibility .25s; }
+.board .live { color: var(--link); }
+.board .plan, .offline .live { visibility: hidden; opacity: 0; transform: translateY(8px); }
+.offline .plan { visibility: visible; opacity: 1; transform: none; }
+.board > p { padding: 13px 20px 9px; border-top: 1px solid var(--line); color: var(--muted); font-size: 16px; }
+.try { margin-top: 16px; font-size: 16px; text-align: center; color: var(--muted); }
 dl { margin: 26px 0 0; }
 dt { font-weight: 800; }
 dd { margin: 2px 0 16px; color: var(--muted); }
@@ -67,19 +110,41 @@ summary { padding: 18px 0 14px; font-size: 21px; font-weight: 700; cursor: point
 summary::marker { color: var(--link); }
 details p { max-width: 36em; padding: 0 0 22px 22px; color: var(--muted); }
 
-footer { display: grid; gap: 10px; margin-top: clamp(80px, 10vw, 140px); padding: 34px var(--gutter) 44px; border-top: 1px solid var(--line); color: var(--muted); font-size: 16px; }
+/* The page ends as it opened: the blue, cut by the slope. */
+.end { position: relative; overflow: hidden; margin-top: clamp(80px, 10vw, 140px); padding: calc(min(14vw, 150px) + clamp(44px, 5vw, 72px)) var(--gutter) clamp(56px, 7vw, 96px); background: var(--blue); color: #fff; clip-path: polygon(0 min(14vw, 150px), 100% 0, 100% 100%, 0 100%); }
+.end h2 { max-width: 12em; font-size: clamp(38px, 5vw, 72px); font-weight: 900; line-height: 1; }
+.end svg { position: absolute; left: 0; top: 0; width: 100%; height: min(14vw, 150px); overflow: visible; }
+.end path { fill: none; stroke: #191e2b; stroke-width: 28px; vector-effect: non-scaling-stroke; }
+.end a:focus-visible { outline-color: #fff; }
+
+footer { display: grid; gap: 10px; padding: 34px var(--gutter) 44px; color: var(--muted); font-size: 16px; }
 
 @media (max-width: 860px) {
   :root { font-size: 18px; }
   .pitch { width: auto; margin-right: var(--gutter); padding: 26px 0 36px; }
   .pitch h1 { font-size: clamp(46px, 14vw, 84px); }
-  .view { position: static; width: 100%; height: 340px; clip-path: polygon(0 26%, 100% 0, 100% 100%, 0 100%); }
-  .view img { object-position: 8% 78%; }
+  .view { position: relative; overflow: hidden; width: 100%; height: 340px; clip-path: polygon(0 26%, 100% 0, 100% 100%, 0 100%); }
+  /* Closer to the river, for names and buses to stay readable. */
+  #carte { position: absolute; right: -12%; bottom: -24%; width: 170%; height: 190%; }
+  .bus > g { transform: scale(1.25); }
+  .pause { right: 16px; bottom: 16px; }
   .edge { display: none; }
   .stop, .questions { grid-template-columns: minmax(0, 1fr); }
   .stop { gap: 34px; }
-  .pair { padding-left: 26%; }
-  .pair .over { width: 72%; bottom: 24px; }
-  .list { width: 100%; max-width: 420px; max-height: 520px; object-fit: cover; object-position: top; }
+  .pair { padding-left: 30%; }
+  .pair .over { width: 66%; }
+  .phones { height: 480px; }
 }
+@media (max-width: 600px) {
+  .scene { padding: 20px 16px; border-radius: 24px; }
+  .pair, .phones { padding-bottom: 0; }
+  .pair { padding-left: 28%; }
+  .phones .back { display: none; }
+  .board-head { padding: 4px 6px 0 14px; font-size: 17px; }
+  .board li { grid-template-columns: 44px 1fr auto; gap: 11px; padding: 12px 14px 9px; }
+  .board > p { padding-inline: 14px; }
+}
+@media (prefers-reduced-motion: reduce) { .rider { position: static; } .board * { transition: none !important; } }
 @media (forced-colors: active) { .stop::before { background: CanvasText; } .button, .open-small { border: 2px solid; } }
+/* Clear of the slope. */
+@media (min-width: 861px) { .pitch p { max-width: min(32em, 40vw); } }

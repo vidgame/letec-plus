@@ -37,6 +37,46 @@ for (const colorScheme of ["light", "dark"] as const) test(`accessibility, ${col
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
 
+const paused = () => (document.getElementById("carte") as unknown as SVGSVGElement).animationsPaused();
+test("the buses of the opening map stop on demand", async ({ page }) => {
+  await page.goto("/");
+  expect(await page.evaluate(paused)).toBe(false);
+  await page.getByRole("button", { name: "Arrêter les bus" }).click();
+  expect(await page.evaluate(paused)).toBe(true);
+  await page.getByRole("button", { name: "Faire rouler les bus" }).click();
+  expect(await page.evaluate(paused)).toBe(false);
+  // Out of sight, they rest.
+  await page.locator("footer").scrollIntoViewIfNeeded();
+  await expect.poll(() => page.evaluate(paused)).toBe(true);
+});
+
+test("the buses stand still when the system asks for less motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Faire rouler les bus" })).toBeVisible();
+  expect(await page.evaluate(paused)).toBe(true);
+});
+
+test("the board without the network: the timetable stays", async ({ page }) => {
+  await page.goto("/");
+  const board = page.locator("#board");
+  await expect(board.getByText("6 min")).toBeVisible();
+  await page.getByRole("switch", { name: "Réseau" }).click();
+  await expect(page.getByRole("switch", { name: "Réseau" })).not.toBeChecked();
+  await expect(board.getByText("6 min")).toBeHidden();
+  await expect(board.getByText("19:58")).toBeVisible();
+  await expect(page.locator("#status")).toContainText("Hors ligne");
+});
+
+test("every picture of the page loads", async ({ page }) => {
+  await page.goto("/");
+  for (const picture of await page.locator("main img").all()) {
+    await picture.evaluate((img: HTMLImageElement) => { img.loading = "eager"; });
+    await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  }
+  expect((await page.request.get((await page.locator("#carte image").getAttribute("href"))!)).headers()["content-type"]).toBe("image/webp");
+});
+
 test.describe("the worker left by the app", () => {
   test.use({ serviceWorkers: "allow" });
   test("hands its timetables over to /app/ and removes itself", async ({ page }) => {

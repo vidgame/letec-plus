@@ -14,10 +14,8 @@ test("phone: shortcuts under the map, a search page, and a sheet under the map f
   await expect(nav.getByRole("link")).toHaveText(["Arrêts proches", "Horaires", "Favoris"]);
   // "Horaires" covers the page, header included.
   await nav.getByRole("link", { name: "Horaires" }).click();
-  await expect(page.locator("#view h2")).toHaveText("Rechercher");
+  await expect(page.locator("#view h2")).toHaveText("Lignes et horaires");
   await expect.poll(async () => (await page.locator("#panel").boundingBox())!.height).toBe(height);
-  await page.getByRole("link", { name: "Itinéraire", exact: true }).last().click();
-  await expect(page.locator(".route-form")).toBeVisible();
   // A stop comes up under the map: the search box stays usable.
   await page.goto("./#p/0");
   await expect.poll(async () => (await page.locator("#panel").boundingBox())!.y).toBeGreaterThan(height * 0.45);
@@ -52,8 +50,18 @@ test("computer: shortcuts beside the search, spread over the map, and the settin
   await expect.poll(async () => { const p = await box("#panel"); return p.x + p.width; }).toBe(page.viewportSize()!.width);
   await page.getByRole("link", { name: "Fermer les réglages" }).click();
   // Back to what was open before.
-  await expect(page.locator("#view h2")).toHaveText("Rechercher");
+  await expect(page.locator("#view h2")).toHaveText("Lignes et horaires");
   await expect.poll(async () => (await box("#panel")).x).toBe(0);
+});
+
+test("the lines are a shortcut of the search, not a part of the journey page", async ({ page }) => {
+  await open(page, "#j");
+  await expect(page.locator(".route-form")).toBeVisible();
+  await expect(page.locator("#view a[href='#ln']")).toHaveCount(0);
+  await open(page);
+  await page.locator("#q").click();
+  await page.locator("#results").getByRole("link", { name: "Lignes", exact: true }).click();
+  await expect(page.locator("#view h2")).toHaveText("Lignes et horaires");
 });
 
 test("the timetable opens on the next departure, turns round, and closes on the map", async ({ page }) => {

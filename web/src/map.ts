@@ -71,6 +71,11 @@ export interface MapHandlers {
 /** The TEC network: Wallonia and the lines that reach Brussels, Lille and Luxembourg. */
 const WALLONIA: LngLatBoundsLike = [[2.85, 49.5], [6.4, 50.8]];
 
+/** As far as the map can be moved: the network with its surroundings, for a lost gesture never to end in the ocean. */
+const LIMITS: LngLatBoundsLike = [[-1, 46], [10.5, 54]];
+/** A finger rather than a mouse. */
+const TOUCH = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+
 export const isWide = () => window.innerWidth >= 800;
 
 /** Room the header, the vehicle button and the panel take over the map, so fitted things land in the free part. */
@@ -119,9 +124,25 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     // First visit: the whole network in the part of the window the panel leaves free; later, where the user left it.
     ...(saved ? { center: saved.c, zoom: saved.z } : { bounds: WALLONIA, fitBoundsOptions: { padding: visiblePadding() } }),
     attributionControl: false,
+    maxBounds: LIMITS,
+    // Under a finger the map stops soon after it: at most some 170 px further, against 1300 by default.
+    dragPan: TOUCH ? { linearity: 0.3, deceleration: 3500, maxSpeed: 600 } : true,
+    // Two fingers only zoom: a map turned or tilted by accident had no button to put it straight again.
+    touchPitch: false,
     // The site is in French: MapLibre's buttons, map and markers were announced in English ("Zoom in", "Map marker").
     locale: FRENCH,
   });
+  map.touchZoomRotate.disableRotation();
+  // After a pinch MapLibre goes on zooming at the speed of the fingers, a speed measured over a few milliseconds that
+  // could send the map anywhere. The map now stays where the fingers leave it, and the finger lifted last does not pull
+  // it either. Before MapLibre's own listener (capture), and not for a two-finger tap, which zooms out.
+  let pinched = false;
+  container.addEventListener("touchstart", e => { if (e.touches.length > 1) pinched = true; }, { capture: true, passive: true });
+  for (const type of ["touchend", "touchcancel"] as const) container.addEventListener(type, e => {
+    // stop() alone does not announce the end of the movement ("moveend"), which stops nearby, caption and saved view wait for.
+    if (pinched && map.isMoving()) map.stop().jumpTo({ center: map.getCenter() });
+    if (!e.touches.length) pinched = false;
+  }, { capture: true, passive: true });
   // As in the Android app: zoom above "my position" bottom right (on phones they ride above the sheet), the credits
   // bottom left.
   const corner = "bottom-right";

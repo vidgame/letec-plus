@@ -1,5 +1,19 @@
 # Notes de version — Halte, site web
 
+## Version 1.1 RC 2 (version candidate)
+
+Retouches après les premiers essais de la 1.1.
+
+**Nouveautés**
+
+- « Itinéraire » ne propose plus que l’itinéraire : les lignes sont un raccourci de la recherche.
+- Page de présentation : captures de la nouvelle version, bus qui roulent sur la carte d’accueil (avec un bouton pour les arrêter), et un tableau de départs à essayer avec ou sans réseau.
+
+**Corrections**
+
+- Sur téléphone, la carte ne s’emballe plus : elle s’arrête où les doigts la laissent après un zoom, glisse moins loin, ne pivote plus par accident et reste autour de la Belgique.
+- Plus de voile bleu sur les boutons quand on les touche.
+
 ## Version 1.1 RC 1 (version candidate)
 
 Nouvelle présentation, surtout sur téléphone, proche de celle de l’application Android.

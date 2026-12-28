@@ -66,9 +66,6 @@ const ICONS: Record<string, string> = {
 };
 const icon = (name: keyof typeof ICONS) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 const back = () => `<a href="#" class="square" aria-label="Retour">${icon("back")}</a>`;
-/** The two halves of "Rechercher", as in the app: the itinerary and the lines. */
-const searchTabs = (on: "j" | "ln") => `<nav class="tabs" aria-label="Rechercher">
-  <a href="#j"${on === "j" ? ' class="on" aria-current="page"' : ""}>Itinéraire</a><a href="#ln"${on === "ln" ? ' class="on" aria-current="page"' : ""}>Lignes</a></nav>`;
 const head = (title: string, extra = "") => `<div class="head">${back()}<h2>${title}</h2>${extra}</div>`;
 const placeRow = (s: Stops, place: number, end: string) => `
   <a class="row" href="#p/${place}"><span class="pin">${icon("pin")}</span>
@@ -733,9 +730,8 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
   if (given(toPlace)) journeyState.to = await placeFromPlace(toPlace!);
   if (left.aborted) return;
   view.innerHTML = `
-    ${head("Rechercher", `<button id="share-journey" class="square" hidden aria-label="Partager ce trajet" title="Partager ce trajet">${icon("share")}</button><button id="fav-journey" class="square" hidden></button>`)}
+    ${head("Itinéraire", `<button id="share-journey" class="square" hidden aria-label="Partager ce trajet" title="Partager ce trajet">${icon("share")}</button><button id="fav-journey" class="square" hidden></button>`)}
     <div class="pad">
-      ${searchTabs("j")}
       <div class="route-form">
         <div class="rf-main">
           <div class="rf-icons" aria-hidden="true"><span class="rf-start"></span><span class="rf-dots"></span><span class="rf-end"></span></div>
@@ -1507,9 +1503,8 @@ async function linesView(type = "all") {
     ["metro", "Métro", r => r.type === 1], ["tram", "Tram", r => r.type === 0],
   ];
   const present = kinds.filter(([, , test]) => m.routes.some(test));
-  view.innerHTML = `${head("Rechercher")}
+  view.innerHTML = `${head("Lignes et horaires")}
     <div class="pad">
-      ${searchTabs("ln")}
       <div class="search-field">${icon("search")}<input id="lq" type="search" placeholder="Ligne ou destination, p. ex. A1 ou Namur" aria-label="Chercher une ligne" autocomplete="off"></div>
       <p class="muted hint">Choisissez une ligne pour consulter ses courses par jour.</p>
       <div class="chips types" role="group" aria-label="Type de ligne">${present.map(([key, label]) => `<button class="chip${key === type ? " on" : ""}" data-type="${key}" aria-pressed="${key === type}">${label}</button>`).join("")}</div>
@@ -1871,7 +1866,7 @@ function setupSearch() {
       <div class="shortcuts">
         <a class="shortcut" href="#j">${icon("directions")}<span>Itinéraire</span></a>
         <a class="shortcut" href="#n">${icon("pin")}<span>Arrêts proches</span></a>
-        <a class="shortcut" href="#ln">${icon("timetable")}<span>Horaires</span></a>
+        <a class="shortcut" href="#ln">${icon("timetable")}<span>Lignes</span></a>
         <a class="shortcut" href="#f">${icon("star")}<span>Favoris</span></a>
         <a class="shortcut" href="#i">${icon("alert")}<span>Infos trafic</span></a>
       </div>

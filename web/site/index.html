@@ -42,21 +42,40 @@
       <a class="button" href="/app/">Voir les bus en direct</a>
       <p class="independent">Application indépendante, non affiliée au TEC.</p>
     </div>
-    <div class="view"><img src="/img/bus-namur.webp" width="1060" height="800" alt="Carte de la gare des bus de Namur dans %APP_NAME% : chaque bus en circulation y figure avec son numéro de ligne." fetchpriority="high"></div>
+    <div class="view">
+      <svg id="carte" viewBox="0 0 1200 900" preserveAspectRatio="xMaxYMid slice" role="img" aria-label="Carte de Namur dans %APP_NAME%, animée : des bus roulent dans les rues avec leur numéro de ligne.">
+        <defs>
+          <g id="bus"><circle r="15"/><path transform="translate(-9.6 -9.6) scale(.8)" d="M4,16c0,0.88 0.39,1.67 1,2.22V20c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1h8v1c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1.78c0.61,-0.55 1,-1.34 1,-2.22V6c0,-3.5 -3.58,-4 -8,-4s-8,0.5 -8,4v10zM7.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5S6.67,14 7.5,14s1.5,0.67 1.5,1.5S8.33,17 7.5,17zM16.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5zM18,11H6V6h12v5z"/></g>
+          <path id="rue-A" d="M1210 397L1184 406L1168 416L1138 436L1122 449L1019 526L1008 530L998 530L994 532L989 540L990 536L985 518L906 400L902 391L902 384L888 373L881 361L877 358L859 332L846 305L781 213L777 216L781 213L777 209L746 191L606 151L536 125L527 124L367 141L345 142L345 144L351 148L352 153L348 161L342 162L332 159L313 147L290 159L250 186L243 191L242 193L184 230L176 233L174 231L170 231L167 234L168 239L164 245L158 249L40 327L25 334L17 334L14 335L12 338L12 345"/>
+          <path id="rue-B" d="M463 901L484 839L503 804L494 801L490 798L488 796L485 787L487 775L496 763L508 737L521 719L598 623L671 547L677 532L678 522L682 524L687 524L700 528L706 532L713 540L714 542L712 548L648 607L608 636L584 657L572 675L536 739L572 675L584 657L608 636L648 607L712 548L714 542L713 540L709 535L700 528L692 519L692 514L700 506L707 501L715 499L732 499L740 497L743 495L745 489L746 464L754 459L759 457L773 458L773 452L778 449L790 453L806 454L818 452L831 446L856 424L886 392L890 385L879 364L877 358L859 332L846 305L781 213L777 216L781 213L768 203L746 191L606 151L536 125L527 124L500 127"/>
+          <path id="rue-C" d="M1057 886L1036 880L872 823L851 813L844 809L776 749L729 711L717 708L699 712L664 708L650 704L584 657L608 636L648 607L712 548L714 542L713 540L709 535L700 528L692 519L692 514L700 506L707 501L715 499L732 499L740 497L743 495L745 489L746 464L756 458L773 458L773 452L778 449L790 453L806 454L818 452L831 446L856 424L886 392L890 385L879 364L877 358L859 332L846 305L781 213L777 216L781 213L768 203L746 191L606 151L536 125L527 124L500 127"/>
+          <path id="rue-E" d="M735 1L721 28L864 90L905 107L930 116L991 125L1035 130L1194 113"/>
+        </defs>
+        <image href="/img/namur.webp" width="1200" height="900"/>
+        <g class="bus"><g><use href="#bus"/><text y="31">50</text></g><animateMotion dur="70s" begin="-22s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1;0" keyTimes="0;.03;.5;.53;1"><mpath href="#rue-E"/></animateMotion></g>
+        <g class="bus"><g><use href="#bus"/><text y="31">34</text></g><animateMotion dur="190s" begin="-24s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1;0" keyTimes="0;.03;.5;.53;1"><mpath href="#rue-B"/></animateMotion></g>
+        <g class="bus"><g><use href="#bus"/><text y="31">89</text></g><animateMotion dur="170s" begin="-21s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1;0" keyTimes="0;.03;.5;.53;1"><mpath href="#rue-C"/></animateMotion></g>
+        <g class="bus"><g><use href="#bus"/><text y="31">5</text></g><animateMotion dur="160s" begin="-14s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1;0" keyTimes="0;.03;.5;.53;1"><mpath href="#rue-A"/></animateMotion></g>
+        <g class="bus"><g><use href="#bus"/><text y="31">5</text></g><animateMotion dur="160s" begin="-122s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1;0" keyTimes="0;.03;.5;.53;1"><mpath href="#rue-A"/></animateMotion></g>
+      </svg>
+      <button id="pause" class="pause" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="if-on" d="M8 5v14M16 5v14"/><path class="if-off" d="M8 5l11 7-11 7z"/></svg><span></span></button>
+    </div>
     <svg class="edge" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M100 0 0 100"/></svg>
     </section>
   </div>
 
   <main id="contenu">
+    <div class="line">
+    <div class="track" aria-hidden="true"><svg class="rider" viewBox="-17 -17 34 34"><use href="#bus"/></svg></div>
     <section class="stop">
       <div class="text">
         <h2>Avant de partir</h2>
         <p>Tapez un départ et une arrivée : une adresse, un commerce ou un arrêt. %APP_NAME% compare les trajets en bus, jusqu’à quatre correspondances, pour partir maintenant ou arriver à l’heure voulue.</p>
         <p>Ici, Dinant – Namur avec la ligne 433, le long de la Meuse.</p>
       </div>
-      <div class="pair">
-        <img class="tall" src="/img/meuse.webp" width="560" height="1015" loading="lazy" alt="Le trajet de Dinant à Namur tracé en bleu sur la carte.">
-        <img class="over" src="/img/trajets.webp" width="506" height="424" loading="lazy" alt="Cinq trajets proposés de Dinant à Namur, dont le 433 direct de 13 h 20, arrivée à 14 h 12.">
+      <div class="scene pair">
+        <img class="tall" src="/img/meuse.webp" width="780" height="1414" loading="lazy" alt="Le trajet de Dinant à Namur tracé en bleu sur la carte, le long de la Meuse.">
+        <img class="over" src="/img/trajets.webp" width="716" height="790" loading="lazy" alt="Cinq trajets proposés de Dinant à Namur, dont le 433 direct de 13 h 20, arrivée à 14 h 12.">
       </div>
     </section>
 
@@ -66,7 +85,10 @@
         <p>Cherchez un arrêt ou affichez ceux autour de vous. Les départs des trois prochaines heures s’affichent avec leur quai, et le retard en direct quand le TEC le publie.</p>
         <p>Touchez un départ pour voir tous les arrêts de la course, ou une ligne pour sa fiche horaire complète.</p>
       </div>
-      <img class="list" src="/img/departs.webp" width="489" height="677" loading="lazy" alt="Prochains départs à la gare des bus de Namur : lignes 23, E82, E5, E84, 72 et suivantes, avec le quai et l’attente en minutes.">
+      <div class="scene phones deep">
+        <div class="phone back"><img src="/img/arret.webp" width="780" height="1688" loading="lazy" alt="Prochains départs à la gare des bus de Namur, avec le quai et l’attente en minutes."></div>
+        <div class="phone"><img src="/img/course.webp" width="780" height="1688" loading="lazy" alt="La course de la ligne 23 vers Spy : son tracé sur la carte et l’heure de passage à chaque arrêt."></div>
+      </div>
     </section>
 
     <section class="stop">
@@ -74,7 +96,11 @@
         <h2>Dans le bus</h2>
         <p>Le suivi pas à pas vous prévient à l’approche de votre arrêt, tant que la page reste ouverte. Vous savez où descendre, même sur une ligne que vous ne connaissez pas.</p>
       </div>
+      <div class="scene phones">
+        <div class="phone"><img src="/img/suivi.webp" width="780" height="1688" loading="lazy" alt="Le suivi d’un trajet de Namur à Spy : l’arrêt où descendre, l’heure prévue et le nombre d’arrêts restants."></div>
+      </div>
     </section>
+    </div>
 
     <section class="stop last">
       <div class="text">
@@ -84,7 +110,18 @@
           <dt>Sur Android et sur ordinateur</dt><dd>Ouvrez l’app dans Chrome ou Edge, puis choisissez «&nbsp;Installer&nbsp;» dans le menu.</dd>
           <dt>Sur iPhone</dt><dd>Ouvrez l’app dans Safari, puis Partager et «&nbsp;Sur l’écran d’accueil&nbsp;».</dd>
         </dl>
-        <a class="button blue" href="/app/">Ouvrir l’app</a>
+      </div>
+      <div class="scene">
+        <div class="board" id="board">
+          <div class="board-head"><span>Namur, gare des bus</span><button type="button" role="switch" aria-checked="true" id="network" hidden><span>Réseau</span><i aria-hidden="true"></i></button></div>
+          <ul>
+            <li><b>4</b><span>Mont<small>Quai 7</small></span><em><span class="live">6 min<small>2 min de retard</small></span><span class="plan">19:58<small>horaire prévu</small></span></em></li>
+            <li><b>23</b><span>Spy<small>Quai 3</small></span><em><span class="live">7 min<small>à l’heure</small></span><span class="plan">20:01<small>horaire prévu</small></span></em></li>
+            <li><b>E5</b><span>Nivelles<small>Quai 4</small></span><em><span class="live">20 min<small>1 min de retard</small></span><span class="plan">20:13<small>horaire prévu</small></span></em></li>
+          </ul>
+          <p id="status" aria-live="polite" data-on="Retards en direct" data-off="Hors ligne : les horaires restent là">Retards en direct</p>
+        </div>
+        <p class="try" id="try" hidden>Un exemple : coupez le réseau pour voir.</p>
       </div>
     </section>
 
@@ -100,9 +137,40 @@
     </section>
   </main>
 
+  <section class="end" aria-labelledby="fin">
+    <h2 id="fin">Le prochain bus est déjà en route.</h2>
+    <a class="button" href="/app/">Ouvrir l’app</a>
+    <svg viewBox="0 0 400 60" preserveAspectRatio="none" aria-hidden="true"><path d="M0 60 400 0"/></svg>
+  </section>
+
   <footer>
     <p>Une application <a href="https://norlide.com/">Norlide</a>, en version bêta. Le <a href="https://github.com/vidgame/letec-plus">code est public</a>, et vous pouvez y <a href="https://github.com/vidgame/letec-plus/issues">signaler un problème</a>.</p>
-    <p>Horaires : LETEC – Open Data, CC BY 4.0. Cartes : OpenFreeMap, © OpenMapTiles, données © OpenStreetMap. Captures du 28 décembre 2026.</p>
+    <p>Horaires : LETEC – Open Data, CC BY 4.0. Cartes : OpenFreeMap, © OpenMapTiles, données © OpenStreetMap. Captures du 28 décembre 2026. Les bus de la carte d’accueil sont une animation, pas leur position réelle.</p>
   </footer>
+  <script>
+    (() => {
+      const map = document.getElementById("carte"), pause = document.getElementById("pause"), network = document.getElementById("network");
+      // The buses of the opening map: stopped by the button, by the system's reduced motion, and once out of sight.
+      let wanted = !matchMedia("(prefers-reduced-motion: reduce)").matches, seen = true;
+      const apply = () => {
+        if (wanted && seen) map.unpauseAnimations(); else map.pauseAnimations();
+        pause.classList.toggle("off", !wanted);
+        pause.lastElementChild.textContent = wanted ? "Arrêter les bus" : "Faire rouler les bus";
+      };
+      pause.hidden = false;
+      pause.addEventListener("click", () => { wanted = !wanted; apply(); });
+      new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; apply(); }).observe(map);
+      apply();
+      // The board: with the network the wait and the delay, without it the timetable.
+      const board = document.getElementById("board"), status = document.getElementById("status");
+      network.hidden = document.getElementById("try").hidden = false;
+      network.addEventListener("click", () => {
+        const on = network.getAttribute("aria-checked") !== "true";
+        network.setAttribute("aria-checked", String(on));
+        board.classList.toggle("offline", !on);
+        status.textContent = on ? status.dataset.on : status.dataset.off;
+      });
+    })();
+  </script>
 </body>
 </html>
