@@ -1,6 +1,6 @@
 // MapLibre map: OpenFreeMap tiles (free, no key), served stops, live vehicles and the selected trip or journey.
-import { AttributionControl, GeolocateControl, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl, type GeoJSONSource, type LngLatBoundsLike, type MapLayerMouseEvent, type StyleSpecification, type ExpressionSpecification } from "maplibre-gl";
-import { drawnFrom } from "./crowd.ts";
+import { AttributionControl, GeolocateControl, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl, type GeoJSONSource, type LngLatBoundsLike, type MapLayerMouseEvent, type StyleSpecification, type SymbolLayerSpecification, type ExpressionSpecification } from "maplibre-gl";
+import { ALL_ZOOM, drawnFrom, ZOOMS } from "./crowd.ts";
 import "maplibre-gl/dist/maplibre-gl.css";
 // MapLibre looks for its worker next to its own file; once bundled it has to be told where Vite put it.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
@@ -28,7 +28,7 @@ function stored<T>(key: string): T | null {
 export type Feature = GeoJSON.Feature<GeoJSON.Geometry, Record<string, unknown>>;
 const empty = (): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", features: [] });
 
-const VEHICLE_LAYERS = ["vehicles-icon", "vehicles-selected"];
+const VEHICLE_LAYERS = ["vehicles-dot", "vehicles-icon", ...ZOOMS.map(zoom => `vehicles-from-${zoom}`), "vehicles-selected"];
 /** The whole network's vehicles show from this zoom, as in the Android app; those of a selected line at any zoom. */
 const VEHICLES_MIN_ZOOM = 8;
 // Material Design pictograms, as in the Android app's ic_tec_bus / ic_tec_metro (24-unit paths).
@@ -258,13 +258,23 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     });
     // Vehicles, as in the Android app: a disc with a bus, tram or metro pictogram (navy, the metro purple); a white
     // disc ringed in colour when the position is estimated from the timetable; the line number under the pictogram
-    // where there is room. Always pictograms, never bare dots that read as stops. The selected vehicle is drawn blue,
+    // where there is room. From afar, those without room for
+    // that are a dot (stops do not show yet there). The selected vehicle is drawn blue,
     // large and on top.
     addIcons();
+    // The icon covers the dot when it comes out.
     map.addLayer({
-      id: "vehicles-icon", type: "symbol", source: "vehicles", minzoom: VEHICLES_MIN_ZOOM,
-      // "from": from afar, only those that fit side by side (crowd.ts).
-      filter: ["all", ["!", ["get", "selected"]], [">=", ["zoom"], ["get", "from"]]],
+      id: "vehicles-dot", type: "circle", source: "vehicles", minzoom: VEHICLES_MIN_ZOOM,
+      filter: ["all", ["!", ["get", "selected"]], ["<", ["zoom"], ["get", "from"]]],
+      layout: { "circle-sort-key": ["case", ["get", "estimated"], 0, 1] },
+      paint: {
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 2.2, 12, 4],
+        // Estimated: white, ringed in colour, as its icon.
+        "circle-color": ["case", ["get", "estimated"], "#ffffff", ["get", "color"]],
+        "circle-stroke-color": ["case", ["get", "estimated"], ["get", "color"], "#ffffff"], "circle-stroke-width": 1,
+      },
+    });
+    const look = {
       layout: {
         "icon-image": ["concat", "letec-", ["get", "icon"]], "icon-size": ["interpolate", ["linear"], ["zoom"], 8, 0.7, 11, 0.95, 14, 1.15, 17, 1.3],
         "icon-allow-overlap": true, "icon-ignore-placement": true,
@@ -278,7 +288,17 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
         "text-color": DARK ? "#eef0f5" : NAVY, "text-halo-color": DARK ? "#121620" : "#ffffff", "text-halo-width": 1.6,
         "icon-opacity": ["case", ["get", "faded"], 0.4, 1], "text-opacity": ["case", ["get", "faded"], 0.4, 1],
       },
-    });
+    } satisfies Pick<SymbolLayerSpecification, "layout" | "paint">;
+    // All of them: from a town's zoom, or at any zoom for those of a selected line.
+    map.addLayer({ id: "vehicles-icon", type: "symbol", source: "vehicles", minzoom: ALL_ZOOM, filter: ["!", ["get", "selected"]], ...look });
+    // From farther, those that fit side by side (crowd.ts), a layer for each zoom where more come out: a filter on the
+    // zoom only follows whole ones. The first to come out are on top, so that their numbers are placed first.
+    for (const zoom of [...ZOOMS].reverse()) {
+      map.addLayer({
+        id: `vehicles-from-${zoom}`, type: "symbol", source: "vehicles", minzoom: zoom, maxzoom: ALL_ZOOM,
+        filter: ["all", ["!", ["get", "selected"]], ["==", ["get", "from"], zoom]], ...look,
+      });
+    }
     map.addLayer({
       id: "vehicles-selected", type: "symbol", source: "vehicles", filter: ["get", "selected"],
       layout: {
@@ -294,11 +314,10 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
       map.on("mouseleave", layer, () => { map.getCanvas().style.cursor = ""; });
     }
     applyVehicles();
-    for (const layer of VEHICLE_LAYERS) {
-      map.on("click", layer, (e: MapLayerMouseEvent) => { const f = e.features?.[0]; if (f) handlers.vehicle(String(f.properties.id)); });
-      map.on("mouseenter", layer, () => { map.getCanvas().style.cursor = "pointer"; });
-      map.on("mouseleave", layer, () => { map.getCanvas().style.cursor = ""; });
-    }
+    // Together: an icon and the dot under it are one tap.
+    map.on("click", VEHICLE_LAYERS, (e: MapLayerMouseEvent) => { const f = e.features?.[0]; if (f) handlers.vehicle(String(f.properties.id)); });
+    map.on("mouseenter", VEHICLE_LAYERS, () => { map.getCanvas().style.cursor = "pointer"; });
+    map.on("mouseleave", VEHICLE_LAYERS, () => { map.getCanvas().style.cursor = ""; });
     resolve();
   }));
 
@@ -383,12 +402,14 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
       if (!lineOnly) {
         drawn = drawnFrom(features.map(f => {
           const [lon, lat] = (f.geometry as GeoJSON.Point).coordinates;
-          return { id: String(f.properties.trip || f.properties.id), lat, lon, live: !f.properties.estimated };
+          return { id: String(f.properties.trip || f.properties.id), lat, lon, line: String(f.properties.line), trips: Number(f.properties.trips),
+            // The metro has no GPS at all: its timetable is all there is, and it counts as much as a live bus.
+            live: !f.properties.estimated || f.properties.kind === "metro" };
         }), drawn);
       }
       for (const f of features) f.properties.from = lineOnly ? 0 : drawn.get(String(f.properties.trip || f.properties.id)) ?? 0;
       await set("vehicles", features);
-      map.setLayerZoomRange("vehicles-icon", lineOnly ? 0 : VEHICLES_MIN_ZOOM, 24);
+      map.setLayerZoomRange("vehicles-icon", lineOnly ? 0 : ALL_ZOOM, 24);
     },
     fit(points: [number, number][], maxZoom = 15) {
       if (!points.length) return;
