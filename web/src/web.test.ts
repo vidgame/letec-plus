@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decodeFeed } from "./gtfsrt.ts";
-import { decodeRoute, departures, scheduledPositions, setDataBase } from "./data.ts";
+import { decodeRoute, departures, meta, routesOf, scheduledPositions, setDataBase, stops } from "./data.ts";
 import { gpsLive } from "./gps.ts";
 import { plan, planArriving } from "./planner.ts";
 import { liveTimes } from "./realtime.ts";
@@ -100,14 +100,16 @@ test("departures include trips after midnight from the previous service day", as
 });
 
 test("timetable positions place a running trip between its two stops", async () => {
+  const [m, s, timetables] = await Promise.all([meta(), stops(), routesOf([0])]);
+  const positions = (date: string, seconds: number) => scheduledPositions(m, s, timetables, date, seconds);
   // t1 leaves A at 08:00 and reaches C at 08:10: at 08:05 it is halfway; t2 (23:55) is not running yet.
-  const [half] = await scheduledPositions([0], "2026-12-07", (8 * 60 + 5) * 60);
+  const [half] = positions("2026-12-07", (8 * 60 + 5) * 60);
   assert.equal(half.trip.id, "t1");
   assert.equal(half.position, 0);
   assert.ok(Math.abs(half.lat - 50.005) < 1e-9 && Math.abs(half.lon - 4.005) < 1e-9);
-  assert.equal((await scheduledPositions([0], "2026-12-07", 9 * 3600)).length, 0);
+  assert.equal(positions("2026-12-07", 9 * 3600).length, 0);
   // After midnight, the previous service day's 23:55 trip is still on its way (24:00 = 00:00).
-  assert.equal((await scheduledPositions([0], "2026-12-08", 60)).map(p => p.trip.id).join(), "t2");
+  assert.equal(positions("2026-12-08", 60).map(p => p.trip.id).join(), "t2");
 });
 
 test("planner finds a journey with one change and a short walk", async () => {

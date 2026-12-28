@@ -1,5 +1,11 @@
 # Notes de version — Halte, site web
 
+## Version 1.1 RC 7 (version candidate)
+
+- Carte : les bus sans GPS s’affichent à leur position estimée d’après les horaires, avec la même icône à horloge que l’app Android (jusqu’ici, seulement le métro). Un bus qui envoie sa position remplace son estimation ; une course supprimée connue n’est pas dessinée.
+- Les icônes des véhicules sont plus grandes et se voient de plus loin, comme dans l’app Android.
+- Les arrêts n’apparaissent que de plus près, et ceux du métro de Charleroi sont plus discrets.
+
 ## Version 1.1 RC 6 (version candidate)
 
 **Corrections**

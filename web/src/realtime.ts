@@ -79,6 +79,9 @@ export async function tripUpdates(): Promise<Map<string, TripUpdate> | undefined
   return indexed.byTrip;
 }
 
+/** The trip updates already downloaded, if any and still current: never asks the relay for them. */
+export const knownTripUpdates = () => indexed && !isStale(indexed.feed) ? indexed.byTrip : undefined;
+
 export interface Live {
   minutes: number; delay: number; cancelled: boolean; skipped: boolean;
   /** Estimated from the bus's GPS position against its timetable, when the TEC publishes no forecast ("Estim. GPS"). */
