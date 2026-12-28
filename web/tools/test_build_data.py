@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
 
-from build_data import build
+from build_data import Network, Previous, TEC, build, decode_line, decode_stops, encode_line, encode_stops, Stop
 
 TABLES = {
     "routes.txt": "route_id,route_short_name,route_long_name,route_color,route_text_color,route_type\n"
@@ -41,49 +41,153 @@ TABLES = {
 }
 
 
+MONDAY = date(2026, 12, 7)
+
+
 class BuildDataTest(unittest.TestCase):
-    def build(self):
-        work = Path(self.enterContext(TemporaryDirectory()))
-        archive = work / "gtfs.zip"
-        with ZipFile(archive, "w") as z:
+    def setUp(self):
+        self.work = Path(self.enterContext(TemporaryDirectory()))
+        self.count = 0
+
+    def archive(self, **changes) -> Path:
+        """The archive above; changes: table name without ".txt" -> [(old text, new text), …]"""
+        self.count += 1
+        path = self.work / f"{self.count}.zip"
+        with ZipFile(path, "w") as z:
             for name, text in TABLES.items():
-                z.writestr(name, ("﻿" if name == "stops.txt" else "") + text)
-        out = work / "data"
-        version = build(archive, out, date(2026, 12, 7))
-        return out, version
+                for old, new in changes.get(name.removesuffix(".txt"), []):
+                    self.assertIn(old, text)
+                    text = text.replace(old, new)
+                z.writestr(name, ("\ufeff" if name == "stops.txt" else "") + text)
+        return path
+
+    def build(self, published=MONDAY, previous=None, **changes) -> Path:
+        archive = self.archive(**changes)
+        out = self.work / f"data{self.count}"
+        build({TEC: (archive, published)}, out, previous and Previous(str(previous)))
+        return out
+
+    def read(self, out: Path, network="tec"):
+        """(index, {line: patterns}, stops)"""
+        text, parts = Previous(str(out)).network(network)
+        index = json.loads(text)
+        for key, part in parts.items():  # each part is there on its own too
+            self.assertEqual((out / network / f"{key}.json").read_text(encoding="utf-8"), part)
+        return index, {r[5]: decode_line(parts[r[6]]) for r in index["routes"]}, decode_stops([parts[k] for k in index["stops"]])
+
+    def new_files(self, before: Path, after: Path) -> list[str]:
+        names = lambda out: {f.name for f in (out / "tec").iterdir()}
+        return sorted(names(after) - names(before))
 
     def test_output_layout_and_content(self):
-        out, version = self.build()
-        self.assertEqual(json.loads((out / "version.json").read_text()), {"v": version, "published": "2026-12-07"})
-        root = out / version
-        meta = json.loads((root / "meta.json").read_text())
-        stops = json.loads((root / "stops.json").read_text())
+        out = self.build()
+        index, lines, stops = self.read(out)
+        version = json.loads((out / "version.json").read_text())
+        self.assertEqual((version["format"], version["published"]), (2, "2026-12-07"))
+        self.assertEqual([n["id"] for n in version["networks"]], ["tec"])
 
         # Routes sorted by number: "2" before "10"; empty colours get defaults; the never-running trip is dropped.
-        self.assertEqual([r[0] for r in meta["routes"]], ["2", "10"])
-        self.assertEqual(meta["routes"][0][2:4], ["777777", "FFFFFF"])
-        self.assertEqual(meta["day0"], "2026-12-07")
-        week, sunday = (meta["services"][i] for i in (1, 0))
-        self.assertEqual(week, "10111")  # Monday, Tuesday removed, Wednesday to Friday
-        self.assertEqual(sunday, "0000011")  # extra Saturday 12, then Sunday 13
+        self.assertEqual([r[0] for r in index["routes"]], ["2", "10"])
+        self.assertEqual(index["routes"][0][2:4], ["777777", "FFFFFF"])
+        self.assertEqual(index["day0"], "2026-12-07")
+        self.assertEqual(index["services"], {"WEEK": "10111",  # Monday, Tuesday removed, Wednesday to Friday
+                                             "SUN": "0000011"})  # extra Saturday 12, then Sunday 13
 
-        self.assertEqual(stops["id"], ["A1", "A2", "B", "G"])  # unused stop dropped, prefix removed
-        places = [stops["names"][stops["places"][g]] for g in stops["g"]]
-        self.assertEqual(places, ["ALPHA", "ALPHA", "BETA", "GAMMA"])
-        self.assertEqual(stops["r"], [[1], [1], [0, 1], [0]])
-        self.assertEqual(stops["y"], [5000010, 10, 980, 1000])  # first value, then differences
-        self.assertEqual(stops["names"][-1], "ALPHA")  # the station name, added after the stop names
+        self.assertEqual({s.id for s in stops}, {"A1", "A2", "B", "G"})  # unused stop dropped, prefix removed
+        by_id = {s.id: s for s in stops}
+        self.assertEqual([by_id[i].place_name for i in ("A1", "A2", "B", "G")], ["ALPHA", "ALPHA", "BETA", "GAMMA"])
+        self.assertEqual([by_id[i].routes for i in ("A1", "A2", "B", "G")], [("R10",), ("R10",), ("R10", "R2"), ("R2",)])
+        self.assertEqual((by_id["B"].y, by_id["B"].x), (5001000, 401000))
 
-        route10 = json.loads((root / "r" / "1.json").read_text())
-        self.assertEqual(len(route10["p"]), 2)  # A1→B and A2→B are two patterns
-        trips = {t[0]: t for p in route10["p"] for t in p["t"]}
-        self.assertEqual(trips["t1"][2:], [480, 10])
-        self.assertEqual(trips["t2"][2:], [1435, 11])  # 23:55 then 24:05:30 rounded to 24:06
+        self.assertEqual(len(lines["R10"]), 2)  # A1→B and A2→B are two patterns
+        trips = {t[2]: t for patterns in lines.values() for p in patterns.values() for t in p}
+        self.assertEqual(trips["t1"], ("WEEK", 480, "t1", (10,)))
+        self.assertEqual(trips["t2"], ("WEEK", 1435, "t2", (11,)))  # 23:55 then 24:05:30 rounded to 24:06
+        self.assertEqual(set(trips), {"t1", "t2", "t3"})
 
-    def test_same_input_gives_same_version(self):
-        _, first = self.build()
-        _, second = self.build()
-        self.assertEqual(first, second)
+    def test_encodings_give_back_what_they_were_given(self):
+        line = {((3, 900, 2), "Émile", 0): [("A", 470, "12-A", (3, 4)), ("A", 480, "9-A", (3, 4)), ("B", 400, "77_x", (5, 4))],
+                ((2, 3), "", 1): [("B", 1500, "sans numéro", (0,)), ("B", 1501, "007-B", (0,))]}
+        self.assertEqual(decode_line(encode_line(line)), {key: sorted(trips) for key, trips in line.items()})
+        names = ["LIÈGE Gare", "LIÈGE Gare", "LIÈGE Opéra", "12|x", "", "A"] * 50  # three parts
+        stops = [Stop(f"S{i}", name, 5000000 - i, 400000 + 7 * i, i - i % 3, names[i - i % 3] if i % 6 > 2 else "Pôle", ("1",) * (i % 2))
+                 for i, name in enumerate(names)]
+        parts = encode_stops(stops)
+        self.assertEqual(len(parts), 3)
+        self.assertEqual(decode_stops(parts), stops)
+
+    def test_same_input_gives_same_files(self):
+        self.assertEqual(self.new_files(self.build(), self.build()), [])
+
+    def test_a_quiet_day_changes_nothing_but_the_date(self):
+        first = self.build()
+        # Wednesday: Monday has left the archive, nothing else is new.
+        second = self.build(date(2026, 12, 9), first, calendar=[("20261207", "20261209")], calendar_dates=[("WEEK,20261208,2\n", "")])
+        self.assertEqual(self.new_files(first, second), [])
+        before, after = (json.loads((out / "version.json").read_text()) for out in (first, second))
+        self.assertEqual(before["v"], after["v"])
+        self.assertEqual((before["published"], after["published"]), ("2026-12-07", "2026-12-09"))
+
+    def test_trips_that_no_longer_run_do_not_change_a_line(self):
+        first = self.build()
+        # Saturday: the weekday service is over and gone from the archive, with its line.
+        gone = [("gr:tec:R10,WEEK,gt:tec:t1,BETA,0\ngr:tec:R10,WEEK,gt:tec:t2,BETA,0\n", "")]
+        second = self.build(date(2026, 12, 12), first, trips=gone)
+        self.assertFalse([f for f in self.new_files(first, second) if f == f"{self.read(second)[0]['routes'][0][6]}.json"])
+        index, lines, stops = self.read(second)
+        self.assertEqual(list(lines), ["R2"])
+        # Its stops keep their numbers, but are no longer served.
+        self.assertEqual([s.id for s in stops], [s.id for s in self.read(first)[2]])
+        self.assertEqual({s.id: s.routes for s in stops}, {"A1": (), "A2": (), "B": ("R2",), "G": ("R2",)})
+
+    def test_one_trip_moved_changes_one_line(self):
+        first = self.build()
+        second = self.build(date(2026, 12, 8), first, stop_times=[("t3,09:20:00,09:20:00", "t3,09:25:00,09:25:00")])
+        new = self.new_files(first, second)
+        index, lines, _ = self.read(second)
+        self.assertEqual(new, sorted([f"{index['routes'][0][6]}.json", f"routes-{index['bundles']['routes']}.txt",
+                                      *(f.name for f in (second / "tec").glob("index-*"))]))
+        self.assertEqual([t[3] for p in lines["R2"].values() for t in p], [(25,)])
+
+    def test_new_stops_come_after_the_others(self):
+        first = self.build()
+        second = self.build(MONDAY, first, stops=[("gs:tec:Z,UNUSED", "gs:tec:0,NEW")],
+                            stop_times=[("gt:tec:t3,09:00:00,09:00:00,gs:tec:G,1", "gt:tec:t3,09:00:00,09:00:00,gs:tec:0,1")])
+        before, after = self.read(first), self.read(second)
+        self.assertEqual([s.id for s in after[2]], [s.id for s in before[2]] + ["0"])
+        self.assertEqual(before[0]["routes"][1], after[0]["routes"][1])  # the line that does not call there
+
+    def test_a_new_edition_of_a_line_leaves_the_stops_alone(self):
+        name = lambda edition: {t: [("gr:tec:R2,", f"gr:tec:R2-{edition},")] for t in ("routes", "trips")}
+        first = self.build(**name(100))
+        second = self.build(MONDAY, first, **name(101))
+        index, lines, stops = self.read(second)
+        self.assertEqual(list(lines), ["R2-101", "R10"])
+        self.assertEqual({s.id: s.routes for s in stops}["G"], ("R2",))
+        self.assertEqual(self.new_files(first, second), [f.name for f in (second / "tec").glob("index-*")])
+
+    def test_a_change_of_calendar_changes_the_index(self):
+        first = self.build()
+        second = self.build(date(2026, 12, 8), first, calendar_dates=[("SUN,20261212,1", "SUN,20261211,1")])
+        self.assertEqual(self.new_files(first, second), [f.name for f in (second / "tec").glob("index-*")])
+
+    def test_a_previous_publication_in_the_old_format_is_ignored(self):
+        old = self.work / "old"
+        old.mkdir()
+        (old / "version.json").write_text('{"v": "0123456789ab", "published": "2026-12-06"}')
+        self.assertEqual(self.new_files(self.build(), self.build(previous=old)), [])
+
+    def test_a_second_network_lives_beside_the_first(self):
+        other = Network("autre", "Autre", "", trip="gt:tec:", stop="gs:tec:", route="gr:tec:")
+        archive, out = self.archive(), self.work / "both"
+        build({TEC: (archive, MONDAY)}, out)
+        alone = json.loads((out / "version.json").read_text())
+        build({TEC: (archive, MONDAY), other: (archive, date(2026, 12, 8))}, out)
+        both = json.loads((out / "version.json").read_text())
+        self.assertEqual([n["id"] for n in both["networks"]], ["tec", "autre"])
+        self.assertEqual(both["networks"][0], alone["networks"][0])
+        self.assertNotEqual(both["v"], alone["v"])
+        self.assertEqual(self.read(out)[2], self.read(out, "autre")[2])
 
 
 if __name__ == "__main__":

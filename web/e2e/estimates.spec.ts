@@ -1,7 +1,7 @@
 // Vehicles without GPS, placed from the timetable (icon with a clock), at 10:00 on Monday 14 December 2026.
 // The map is a canvas: what it draws is read from the "Véhicules" chip, which counts live and estimated vehicles.
-import { test, expect, type Page } from "@playwright/test";
-import { open, TODAY } from "./helpers.ts";
+import { test, expect as base, type Page } from "@playwright/test";
+import { open, RELAY, TODAY } from "./helpers.ts";
 
 test.beforeEach(async ({ page }) => {
   page.on("pageerror", error => { throw error; });
@@ -10,6 +10,8 @@ test.beforeEach(async ({ page }) => {
 /** The map as the user left it: the whole fixture network on screen at zoom 12, or farther out. */
 const viewAt = (page: Page, z: number) =>
   page.addInitScript(zoom => localStorage.setItem("letec.view", JSON.stringify({ c: [4.45, 50.43], z: zoom })), z);
+// The estimates come last on the page, once the map is drawn: on a busy machine, that takes a while.
+const expect = base.configure({ timeout: 15_000 });
 const chip = (page: Page) => page.locator("#vehicles-chip");
 
 test("without any GPS, every running trip is estimated", async ({ page }) => {
@@ -31,28 +33,41 @@ test("relay down: the estimates stay, and the problem is still told", async ({ p
   await expect(chip(page)).toHaveAttribute("title", /^Relais indisponible \(500\) · 8 véhicules estimés/);
 });
 
-test("a whole region on screen, timetable kept offline: the buses are still there", async ({ page, request, baseURL }) => {
+test("a slow relay does not hold the estimates back", async ({ page }) => {
+  await viewAt(page, 12);
+  await open(page, "", { vehicles: [{ id: "b1", label: "1", tripId: "gt:tec:1-0-1000-W", startDate: TODAY, routeId: "gr:tec:1", lat: 50.46, lon: 4.433 }] });
+  let answer!: () => void;
+  const held = new Promise<void>(resolve => { answer = resolve; });
+  await page.route(`${RELAY}/**/vehicle-position`, async route => { await held; await route.fallback(); });
+  await page.reload();
+  await expect(chip(page)).toHaveAttribute("title", /^0 véhicule en direct · 8 véhicules estimés/);
+  answer();
+  await expect(chip(page)).toHaveAttribute("title", /^1 véhicule en direct · 7 véhicules estimés/);
+});
+
+test("a whole region on screen, in a browser: the same buses, from a single download", async ({ page }) => {
   await viewAt(page, 8.5);
-  const { v } = await (await request.get(new URL("data/version.json", baseURL).href)).json();
-  await page.addInitScript(version => localStorage.setItem("letec.offline", JSON.stringify(version)), v);
+  const files: string[] = [];
+  page.on("request", r => { const name = /\/data\/tec\/(.*)$/.exec(r.url()); if (name) files.push(name[1].replace(/[0-9a-f]{12}/, "…")); });
   await open(page);
   await expect(chip(page)).toHaveAttribute("title", /· 8 véhicules estimés/);
+  // The few stops of this network are a single part; the metro, which has no GPS at all, does not wait for the rest.
+  expect(files.sort()).toEqual(["index-….json", "routes-….txt", "….json", "….json"].sort());
 });
 
 test("data saver on: no line is downloaded for its estimates", async ({ page }) => {
   await viewAt(page, 12);
   await page.addInitScript(() => Object.defineProperty(navigator, "connection", { value: { saveData: true } }));
+  const files: string[] = [];
+  page.on("request", r => { if (/\/data\/tec\//.test(r.url())) files.push(r.url()); });
   await open(page);
   await expect(chip(page)).toHaveAttribute("title", /· 2 véhicules estimés/);
-});
-
-test("a whole region in a browser: only the metro is estimated and no other line is downloaded", async ({ page }) => {
-  await viewAt(page, 8.5);
-  const lines: string[] = [];
-  page.on("request", r => { const file = /\/r\/(\d+)\.json/.exec(r.url()); if (file) lines.push(file[1]); });
-  await open(page);
-  await expect(chip(page)).toHaveAttribute("title", /· 2 véhicules estimés/);
-  expect(new Set(lines).size).toBe(1);
+  await page.goto("./#o");
+  await expect(page.locator("#offline")).toContainText("économiseur de données est actif");
+  expect(files.some(f => f.includes("routes-"))).toBe(false);
+  // Still one tap away.
+  await page.locator("#offline").getByRole("button", { name: "Télécharger maintenant" }).click();
+  await expect(chip(page)).toHaveAttribute("title", /· 8 véhicules estimés/);
 });
 
 test("a trip without GPS says so; a cancelled one is not drawn", async ({ page }) => {

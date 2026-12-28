@@ -19,6 +19,7 @@ export function noMap(container: HTMLElement, problem: MapProblem): AppMap {
   const moved = new Set<Listener>();
   const map = {
     on: (_event: "moveend", listener: Listener) => { moved.add(listener); },
+    once: () => {},
     off: (_event: "moveend", listener: Listener) => { moved.delete(listener); },
     getZoom: () => 15,
     getCenter: () => center,

@@ -1,8 +1,13 @@
-// Static timetable files produced by tools/build_data.py. Everything below data/<version>/ is immutable.
+// The timetable as the app uses it: every network published (TEC today) put together in single lists of stops and
+// lines, read from the files of files.ts. An index in these lists is only good until the next timetable; ids last.
+import { ensure, keepVersion, networks, part, partHere, setBase, version, type NetworkFiles, type RawLine, type RawStops } from "./files.ts";
 import { addDays, daysBetween } from "./time.ts";
+export { DATA_CACHE, isOutdated, newerVersion, tidy, version } from "./files.ts";
 
 export interface Route {
   index: number; short: string; long: string; color: string; text: string; type: number; id: string;
+  /** index in Meta.networks */
+  network: number;
 }
 
 export interface Trip { id: string; service: number; times: Int32Array }
@@ -20,7 +25,8 @@ export function directions(patterns: Pattern[]): Direction[] {
 export interface RouteTimetable { route: number; patterns: Pattern[] }
 
 export interface Stops {
-  id: string[]; name: string[]; lat: Float64Array; lon: Float64Array; routes: number[][];
+  /** The TEC's own ids; those of another network start with its name ("stib:1234"): favourites and addresses keep them. */
+  id: string[]; network: Uint8Array; name: string[]; lat: Float64Array; lon: Float64Array; routes: number[][];
   /** place (parent station) of each stop */
   place: Int32Array;
   placeName: string[];
@@ -31,148 +37,209 @@ export interface Stops {
 }
 
 export interface Meta {
-  published: string; day0: string; tripPrefix: string; stopPrefix: string; services: string[]; routes: Route[];
+  published: string; day0: string; services: string[]; routes: Route[];
+  networks: { id: string; name: string; trip: string; stop: string; route: string; edition: RegExp }[];
 }
 
-let DATA = typeof document === "undefined" ? "data/" : new URL("data/", document.baseURI).href;
-/** For tests and other hosts: where version.json lives (ends with "/"). Files already loaded are forgotten. */
-export const setDataBase = (base: string) => {
-  DATA = base;
-  versionPromise = metaPromise = stopsPromise = undefined;
-  routeFiles.clear();
-  loadedRoutes.clear();
-};
-let versionPromise: Promise<{ v: string; published: string }> | undefined;
 let metaPromise: Promise<Meta> | undefined;
 let stopsPromise: Promise<Stops> | undefined;
 const routeFiles = new Map<number, Promise<RouteTimetable>>();
-const loadedRoutes = new Map<number, RouteTimetable>();
-
-async function json<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, init);
-  if (!response.ok) throw new Error(`${response.status} ${url}`);
-  return response.json() as Promise<T>;
+/** For tests and workers: where version.json lives (ends with "/"). Files already loaded are forgotten. */
+export function setDataBase(base: string) {
+  setBase(base);
+  metaPromise = stopsPromise = contexts = undefined;
+  routeFiles.clear();
 }
 
-export function version() {
-  if (!versionPromise) {
-    versionPromise = json<{ v: string; published: string }>(DATA + "version.json", { cache: "no-cache" });
-    // A failed load is not kept: the next view tries again instead of failing until the page is reloaded.
-    versionPromise.catch(() => { versionPromise = undefined; });
-  }
-  return versionPromise;
-}
-
-/**
- * Thrown when the site has published a new timetable since this page loaded its own: the old files are gone from the
- * site (and from the offline cache), so only a reload can go on. Happens to a tab, or an installed app, left open
- * across a nightly update.
- */
-export class OutdatedTimetable extends Error {
-  constructor() {
-    super("OutdatedTimetable: de nouveaux horaires ont été publiés");
-    this.name = "OutdatedTimetable";
-  }
-}
-export const isOutdated = (error: unknown) => String(error).includes("OutdatedTimetable");
-
-/**
- * Whether the site now publishes another timetable than the one this page loaded (false when it cannot tell). Asked
- * as "version.json?check": the service worker then only passes the question on. A plain read of version.json makes
- * it drop the files of any other timetable, which this page still runs on until it is reloaded: an installed app
- * would lose its offline timetable at the half-hourly check.
- */
-export async function newerVersion(): Promise<boolean> {
-  const loaded = await versionPromise?.catch(() => undefined);
-  if (!loaded) return false;
-  try {
-    const fresh = await json<{ v: string }>(DATA + "version.json?check", { cache: "no-store" });
-    return fresh.v !== loaded.v;
-  } catch {
-    return false;
-  }
-}
-
-async function file<T>(name: string): Promise<T> {
-  const { v } = await version();
-  try {
-    return await json<T>(`${DATA}${v}/${name}`);
-  } catch (error) {
-    if (await newerVersion()) throw new OutdatedTimetable();
-    throw error;
-  }
-}
+/** What reads the lines of a network: where its routes start in Meta.routes, its services in Meta.services, and the
+ *  index in Stops of each of its stop numbers (-1: no longer served). */
+interface Context { files: NetworkFiles; firstRoute: number; service: Map<string, number>; stopAt: Int32Array }
+let contexts: Context[] | undefined;
 
 export function meta(): Promise<Meta> {
-  metaPromise ??= file<any>("meta.json").then(raw => ({
-    ...raw,
-    routes: raw.routes.map((r: any[], index: number) => ({
-      index, short: r[0], long: r[1], color: "#" + r[2], text: "#" + r[3], type: r[4], id: r[5],
-    })),
-  }));
+  metaPromise ??= Promise.all([networks(), version()]).then(([list, { published }]) => {
+    const day0 = list.map(n => n.raw.day0).sort()[0] ?? published;
+    return {
+      published, day0,
+      networks: list.map(n => ({ id: n.id, name: n.name, trip: n.raw.trip, stop: n.raw.stop, route: n.raw.route, edition: new RegExp(n.raw.edition) })),
+      // One calendar for all, from the first day of the earliest.
+      services: list.flatMap(n => { const pad = "0".repeat(daysBetween(day0, n.raw.day0)); return Object.values(n.raw.services).map(days => pad + days); }),
+      routes: list.flatMap((n, network) => n.raw.routes.map(r => ({ network, short: r[0], long: r[1], color: "#" + r[2], text: "#" + r[3], type: r[4], id: n.raw.route + r[5] })))
+        .map((r, index) => ({ index, ...r })),
+    };
+  });
   metaPromise.catch(() => { metaPromise = undefined; });
   return metaPromise;
 }
 
+/** The line of this id or, when its timetable has a new edition since, the same line under its new id. */
+export function lineById(m: Meta, id: string): Route | undefined {
+  const exact = m.routes.find(r => r.id === id);
+  if (exact) return exact;
+  const network = m.networks.findIndex(n => id.startsWith(n.route)), edition = m.networks[network]?.edition;
+  return edition && m.routes.find(r => r.network === network && r.id.replace(edition, "") === id.replace(edition, ""));
+}
+
+/** Ids as the live feeds write them. */
+export const fullTripId = (m: Meta, r: Route, trip: { id: string }) => m.networks[r.network].trip + trip.id;
+export function fullStopId(m: Meta, s: Stops, stop: number) {
+  const n = m.networks[s.network[stop]];
+  return n.stop + (n.id === "tec" ? s.id[stop] : s.id[stop].slice(n.id.length + 1));
+}
+
 export const fold = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
-/** Coordinates come as 1e-5 degrees, each one the difference from the previous stop. */
-function undelta(values: number[]): Float64Array {
+/** Each value is the difference from the previous one. */
+function undelta(values: number[]): number[] {
   let sum = 0;
-  return Float64Array.from(values, v => (sum += v) / 1e5);
+  return values.map(v => sum += v);
 }
 
 export function stops(): Promise<Stops> {
-  stopsPromise ??= file<any>("stops.json").then(raw => {
-    const name: string[] = raw.n.map((i: number) => raw.names[i]);
-    const placeName: string[] = raw.places.map((i: number) => raw.names[i]);
-    const placeStops: number[][] = placeName.map(() => []);
-    raw.g.forEach((g: number, i: number) => placeStops[g].push(i));
+  stopsPromise ??= networks().then(async list => {
+    await Promise.all(list.map(n => ensure(n, "stops")));
+    const id: string[] = [], network: number[] = [], name: string[] = [], lat: number[] = [], lon: number[] = [], routes: number[][] = [];
+    const place: number[] = [], placeName: string[] = [], placeStops: number[][] = [];
+    let firstRoute = 0, firstService = 0;
+    const found: Context[] = [];
+    list.forEach((files, at) => {
+      // Stops name their lines without the edition of the timetable: two editions at once share a name.
+      const edition = new RegExp(files.raw.edition), routeAt = new Map<string, number[]>();
+      files.raw.routes.forEach((r, i) => {
+        const key = r[5].replace(edition, ""), same = routeAt.get(key);
+        same ? same.push(firstRoute + i) : routeAt.set(key, [firstRoute + i]);
+      });
+      const stopAt: number[] = [], placeAt = new Map<number, number>();
+      for (const hash of files.raw.stops) {
+        const raw = part<RawStops>(hash);
+        const y = undelta(raw.y), x = undelta(raw.x), other = new Map(raw.q);
+        const lists = raw.l.map(ids => ids.flatMap(r => routeAt.get(r) ?? []));
+        let current = "";
+        raw.id.forEach((stop, i) => {
+          const coded = raw.n[i], shared = coded ? /^(\d+)\|/.exec(coded) : null;
+          if (coded) current = shared ? current.slice(0, Number(shared[1])) + coded.slice(shared[0].length) : coded;
+          if (!raw.l[raw.r[i]].length) { stopAt.push(-1); return; } // no longer served
+          const index = id.length, first = raw.f + i - raw.g[i];
+          stopAt.push(index);
+          let own = placeAt.get(first);
+          if (own === undefined) {
+            placeAt.set(first, own = placeName.length);
+            placeName.push(other.get(i) ?? current);
+            placeStops.push([]);
+          }
+          placeStops[own].push(index);
+          id.push(files.id === "tec" ? stop : `${files.id}:${stop}`);
+          network.push(at); name.push(current); lat.push(y[i] / 1e5); lon.push(x[i] / 1e5); place.push(own); routes.push(lists[raw.r[i]]);
+        });
+      }
+      const services = Object.keys(files.raw.services);
+      found.push({ files, firstRoute, service: new Map(services.map((k, i) => [k, firstService + i])), stopAt: Int32Array.from(stopAt) });
+      firstRoute += files.raw.routes.length;
+      firstService += services.length;
+    });
+    contexts = found;
+    keepVersion();
     // "gare" and "sncb" both mean the railway station in TEC names.
     const placeSearch = placeName.map((n, g) => {
       const folded = fold([n, ...new Set(placeStops[g].map(i => name[i]))].join(" "));
       return /\b(gare|sncb|station)\b/.test(folded) ? folded + " gare sncb station" : folded;
     });
     return {
-      id: raw.id, name, routes: raw.r, place: Int32Array.from(raw.g), placeName, placeStops, placeSearch,
-      lat: undelta(raw.y), lon: undelta(raw.x),
+      id, network: Uint8Array.from(network), name, routes, place: Int32Array.from(place), placeName, placeStops, placeSearch,
+      lat: Float64Array.from(lat), lon: Float64Array.from(lon),
     };
   });
   stopsPromise.catch(() => { stopsPromise = undefined; });
   return stopsPromise;
 }
 
-/** Turns delta-encoded trips ([id, service, t0, d1, d2…]) into absolute times. */
-export function decodeRoute(route: number, raw: { p: any[] }): RouteTimetable {
-  return {
-    route,
-    patterns: raw.p.map((p, index) => ({
-      index, route, stops: Int32Array.from(p.s), headsign: p.h, direction: p.d,
-      trips: p.t.map((t: any[]) => {
-        const times = new Int32Array(t.length - 2);
-        let clock = 0;
-        for (let i = 2; i < t.length; i++) times[i - 2] = clock += t[i];
-        return { id: t[0], service: t[1], times };
-      }),
-    })),
-  };
+// ---------- lines ----------
+export interface CompactTrip { id: string; service: number; start: number; gaps: number[] }
+export interface CompactPattern { stops: Int32Array; headsign: string; direction: number; trips: CompactTrip[] }
+
+const contextOf = (route: number) => contexts?.findLast(c => c.firstRoute <= route);
+const hashOf = (c: Context, route: number) => c.files.raw.routes[route - c.firstRoute]?.[6];
+
+/** Whether the line's timetable is here already, without any download. */
+export function routeHere(route: number): boolean {
+  const c = contextOf(route), hash = c && hashOf(c, route);
+  return !!hash && partHere(hash);
+}
+
+/** A line whose timetable is here. Trips that no longer run are left out: a file is kept as long as the days to come
+ *  are right, so it can still hold some of the past, on stops that may be gone. */
+export function compactRoute(route: number): CompactPattern[] {
+  const c = contextOf(route)!, raw = part<RawLine>(hashOf(c, route));
+  const kinds = raw.k.map(k => {
+    const [service, tail, whole] = typeof k === "string" ? [k, "-" + k] : k;
+    return { service: c.service.get(service), tail, whole };
+  });
+  const out: CompactPattern[] = [];
+  for (const p of raw.p) {
+    const trips: CompactTrip[] = [];
+    let number = 0, start = 0, i = 0;
+    for (let run = 0; run < p.k.length; run += 2) {
+      const { service, tail, whole } = kinds[p.k[run]];
+      for (const end = i + p.k[run + 1]; i < end; i++) {
+        number += p.n[i];
+        start += p.t[i];
+        if (service !== undefined) trips.push({ id: whole ? tail : number + tail, service, start, gaps: raw.g[p.g[i]] });
+      }
+    }
+    const at = undelta(p.s).map(n => c.stopAt[n]);
+    if (!trips.length || at.some(stop => stop === undefined || stop < 0)) continue;
+    trips.sort((a, b) => a.start - b.start);
+    out.push({ stops: Int32Array.from(at), headsign: p.h, direction: p.d, trips });
+  }
+  return out;
 }
 
 export function route(index: number): Promise<RouteTimetable> {
   let pending = routeFiles.get(index);
   if (!pending) {
-    pending = file<{ p: any[] }>(`r/${index}.json`).then(raw => decodeRoute(index, raw));
-    pending.then(t => { if (routeFiles.get(index) === pending) loadedRoutes.set(index, t); }, () => routeFiles.delete(index));
+    pending = loadRoutes([index]).then(() => ({
+      route: index,
+      patterns: compactRoute(index).map(({ trips, ...p }, i) => ({
+        index: i, route: index, ...p,
+        trips: trips.map(({ id, service, start, gaps }) => {
+          const times = new Int32Array(gaps.length + 1);
+          times[0] = start;
+          for (let j = 0; j < gaps.length; j++) times[j + 1] = start += gaps[j];
+          return { id, service, times };
+        }),
+      })),
+    }));
+    pending.catch(() => routeFiles.delete(index));
     routeFiles.set(index, pending);
   }
   return pending;
 }
 
-/** The line's timetable when it is already here; route() downloads it. */
-export const loadedRoute = (index: number) => loadedRoutes.get(index);
+/** Brings the timetables of these lines here. */
+async function loadRoutes(list: number[]) {
+  await stops(); // lines name their stops by number
+  await Promise.all(contexts!.map(c => {
+    const hashes = list.filter(r => contextOf(r) === c).map(r => hashOf(c, r));
+    if (hashes.some(h => !h)) throw new Error("Ligne inconnue");
+    return hashes.length ? ensure(c.files, "routes", hashes) : undefined;
+  }));
+}
 
-export function routesOf(list: Iterable<number>) {
-  return Promise.all([...new Set(list)].map(route));
+export async function routesOf(list: Iterable<number>) {
+  const wanted = [...new Set(list)];
+  // Asked for together: most of a network comes in a single download.
+  await loadRoutes(wanted.filter(r => !routeFiles.has(r)));
+  return Promise.all(wanted.map(route));
+}
+
+/** Brings every line here: about 550 KB the first time for the TEC, then only the lines that changed. */
+export async function loadEveryRoute(progress?: (done: number, total: number) => void) {
+  await stops();
+  const done = contexts!.map(() => 0), total = contexts!.reduce((sum, c) => sum + c.files.raw.routes.length, 0);
+  await Promise.all(contexts!.map((c, i) => ensure(c.files, "routes", undefined, n => {
+    done[i] = n;
+    progress?.(done.reduce((a, b) => a + b, 0), total);
+  })));
 }
 
 /** True when the service runs on the given date. */
@@ -230,41 +297,6 @@ export async function departures(at: number[], date: string, from: number, to: n
   return out.sort((a, b) => absolute(a) - absolute(b)).slice(0, limit);
 }
 
-export interface ScheduledPosition {
-  route: number; pattern: Pattern; trip: Trip; date: string; position: number; lat: number; lon: number;
-}
-
-/**
- * Where the trips of these lines should be now, from the timetable alone: for vehicles that send no GPS (the
- * Charleroi metro, some buses). Like the Android app, each one is placed between the two stops it runs between, by
- * time, but in a straight line (the site has no line shapes).
- */
-export function scheduledPositions(m: Meta, s: Stops, timetables: RouteTimetable[], date: string, seconds: number): ScheduledPosition[] {
-  const out: ScheduledPosition[] = [];
-  const minutesNow = seconds / 60;
-  for (const { route: r, patterns } of timetables) {
-    for (const pattern of patterns) {
-      for (const day of serviceDays(date, Math.floor(minutesNow))) {
-        const t = minutesNow + day.shift;
-        for (const trip of pattern.trips) {
-          const times = trip.times;
-          if (t < times[0] || t >= times[times.length - 1] || !runs(m, trip.service, day.date)) continue;
-          let i = 0;
-          while (i < times.length - 2 && times[i + 1] <= t) i++;
-          const span = times[i + 1] - times[i];
-          const f = span > 0 ? (t - times[i]) / span : 0;
-          const a = pattern.stops[i], b = pattern.stops[i + 1];
-          out.push({
-            route: r, pattern, trip, date: day.date, position: i,
-            lat: s.lat[a] + f * (s.lat[b] - s.lat[a]), lon: s.lon[a] + f * (s.lon[b] - s.lon[a]),
-          });
-        }
-      }
-    }
-  }
-  return out;
-}
-
 export function distanceMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const rad = Math.PI / 180;
   const x = (lon2 - lon1) * rad * Math.cos(((lat1 + lat2) / 2) * rad);
@@ -304,30 +336,4 @@ export function searchPlaces(s: Stops, query: string, limit = 12): number[] {
 export function placeCentre(s: Stops, place: number): [number, number] {
   const list = s.placeStops[place];
   return [list.reduce((a, i) => a + s.lat[i], 0) / list.length, list.reduce((a, i) => a + s.lon[i], 0) / list.length];
-}
-
-/** Downloads every route file once so the service worker keeps the whole network offline (2–3 MB compressed). */
-export async function downloadAll(progress: (done: number, total: number) => void) {
-  const [m, { v }] = await Promise.all([meta(), version()]);
-  let done = 0;
-  const queue = m.routes.map(r => r.index);
-  const worker = async () => {
-    for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
-      // Each file is tried three times: one dropped request (or the service worker being replaced by a new version
-      // in the middle) must not throw away the whole download.
-      for (let attempt = 1; ; attempt++) {
-        try {
-          const response = await fetch(`${DATA}${v}/r/${next}.json`);
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          await response.arrayBuffer();
-          break;
-        } catch (error) {
-          if (attempt >= 3) throw new Error(`ligne ${m.routes[next]?.short ?? next} : ${error instanceof Error ? error.message : error}`);
-          await new Promise(resolve => setTimeout(resolve, 800 * attempt));
-        }
-      }
-      progress(++done, m.routes.length);
-    }
-  };
-  await Promise.all(Array.from({ length: 6 }, worker));
 }

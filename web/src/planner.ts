@@ -1,7 +1,7 @@
 // Journey planner, computed in the browser: RAPTOR (round-based public transit routing) over the lines that can
 // matter for this trip. Up to four changes. No server and no full network download: the lines are picked from the
 // stops index (which lines serve which stop), then only their timetable files are loaded.
-import { distanceMeters, meta, placeCentre, route as routeFile, runs, stops, type Meta, type Pattern, type Route, type RouteTimetable, type Stops, type Trip } from "./data.ts";
+import { distanceMeters, meta, placeCentre, route as routeFile, routesOf, runs, stops, type Meta, type Pattern, type Route, type RouteTimetable, type Stops, type Trip } from "./data.ts";
 import { addDays } from "./time.ts";
 
 /** How a place is remembered (favourites, follow-up): timetable indexes change with every new timetable. */
@@ -342,7 +342,7 @@ export async function plan(origin: Place, destination: Place, date: string, afte
   const chosen = candidateRoutes(s, m.routes.length, origin, destination, maxTransfers);
   if (chosen.length) {
     options.onProgress?.(chosen.length > 20 ? `Chargement de ${chosen.length} lignes…` : "Calcul de l’itinéraire…");
-    const timetables = await Promise.all(chosen.map(routeFile));
+    const timetables = await routesOf(chosen);
     const ctx = prepare(m, s, networkOf(s, m.routes.length), timetables, date);
     const ends = (place: Place, limit?: number) => {
       const own = place.stops.filter(x => limit === undefined || x.walk <= limit);
