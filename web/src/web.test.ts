@@ -208,6 +208,19 @@ test("planner finds a journey with one change and a short walk", async () => {
   assert.deepEqual(first.transfers.map(t => [t.walk, t.wait]), [[1, 1]]);
 });
 
+test("stops where one may not get on, or off: no departure there, and no journey through them", async () => {
+  // A line A → B → C → D: getting off only at B, getting on only at C.
+  const line = { ...pattern([0, 1, 2, 3], "D", []), g: [[10, 10, 10]], k: ["S"] };
+  line.p = [{ ...line.p[0], k: [0, 1], n: [7], t: [480], g: [0], a: [1, 1, 2, 2] } as typeof line.p[0]];
+  serve("access://", { "version.json": versionFile("access", "tec"), ...network("tec", "2026-12-07", { S: "1" }, { r1: line },
+    [{ f: 0, id: ["A", "B", "C", "D"], n: ["A", "B", "C", "D"], g: [0, 0, 0, 0], q: [], y: [5000000, 0, 0, 0], x: [400000, 7000, 7000, 7000], r: [0, 0, 0, 0], l: [["r1"]] }]) });
+  const seen = await departures([0, 1, 2], "2026-12-07", 0, 1440);
+  assert.deepEqual(seen.map(d => d.stop), [0, 2]);
+  const legs = async (from: number, to: number) => (await plan({ label: "", stops: [{ stop: from, walk: 0 }] }, { label: "", stops: [{ stop: to, walk: 0 }] }, "2026-12-07", 420)).length;
+  assert.deepEqual([await legs(0, 1), await legs(0, 2), await legs(1, 3), await legs(2, 3), await legs(0, 3)], [1, 0, 0, 1, 1]);
+  serve("mem://", small);
+});
+
 test("planner arriving by a time keeps journeys that arrive in time", async () => {
   const from = { label: "AB", stops: [{ stop: 0, walk: 0 }] }, to = { label: "E", stops: [{ stop: 4, walk: 0 }] };
   const late = await planArriving(from, to, "2026-12-07", 510);

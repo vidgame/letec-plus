@@ -21,7 +21,8 @@ have. For a quiet day to cost nothing, the content must not move by itself:
 
 A part of a line: {"g": [[minutes between stops, …], …], "k": [service or [service, end of trip id, 1 if the id has
 no number]], "p": [{"h": headsign, "d": direction, "s": stop numbers, and for its trips "n": number at the start of the
-id, "t": minute of departure, "g": index in g, "k": [index in k, how many trips, …]}]}; s, n and t are differences from
+id, "t": minute of departure, "g": index in g, "k": [index in k, how many trips, …], and, when some stops do not allow both, "a": [position in s,
+1 no boarding + 2 no alighting, …]}]}; s, n and t are differences from
 the previous value. Trips sharing the same service follow each other, soonest first. Times are minutes after the start
 of the service day (they can pass 24:00).
 
@@ -179,11 +180,12 @@ def join_trip(number: int, kind) -> tuple[str, str]:
 
 
 # ---------- a line ----------
-# In memory, a line is {(stop numbers, headsign, direction): [(service, start, trip id, gaps), …]}.
+# In memory, a line is {(stop numbers, headsign, direction, access): [(service, start, trip id, gaps), …]}, access being
+# "a" above.
 def encode_line(patterns: dict) -> str:
     gaps, gap_index, kinds, kind_index, out = [], {}, [], {}, []
-    for (stops, headsign, direction), trips in sorted(
-            patterns.items(), key=lambda item: (item[0][2], -len(item[1]), item[0][1], item[0][0])):
+    for (stops, headsign, direction, access), trips in sorted(
+            patterns.items(), key=lambda item: (item[0][2], -len(item[1]), item[0][1], item[0][0], item[0][3])):
         coded = []
         for service, start, trip, gap in sorted(trips):
             number, kind = split_trip(trip, service)
@@ -206,7 +208,7 @@ def encode_line(patterns: dict) -> str:
             starts.append(start)
             which.append(gap_index[gap])
         out.append({"h": headsign, "d": direction, "s": deltas(list(stops)), "k": runs,
-                    "n": deltas(numbers), "t": deltas(starts), "g": which})
+                    "n": deltas(numbers), "t": deltas(starts), "g": which, **({"a": access} if access else {})})
     return dumps({"g": gaps, "k": kinds, "p": out})
 
 
@@ -218,7 +220,7 @@ def decode_line(text: str) -> dict:
         for k, number, start, gap in zip(kinds, undelta(p["n"]), undelta(p["t"]), p["g"]):
             trip, service = join_trip(number, raw["k"][k])
             trips.append((service, start, trip, tuple(raw["g"][gap])))
-        patterns[(tuple(undelta(p["s"])), p["h"], p["d"])] = trips
+        patterns[(tuple(undelta(p["s"])), p["h"], p["d"], tuple(p.get("a", ())))] = trips
     return patterns
 
 
@@ -343,7 +345,7 @@ def running(day0: str, services: dict[str, str], today: date) -> dict[str, tuple
 
 # ---------- a network ----------
 def read_network(network: Network, archive_path: Path):
-    """(first day, service masks, routes, {route: {(stop ids, headsign, direction): trips}}, stops, stations)"""
+    """(first day, service masks, routes, {route: {(stop ids, headsign, direction, access): trips}}, stops, stations)"""
     with ZipFile(archive_path) as archive:
         first_day, masks = service_masks(archive)
         masks = {strip(s, network.service): days for s, days in masks.items()}
@@ -354,7 +356,7 @@ def read_network(network: Network, archive_path: Path):
             if row["route_id"] in routes and masks.get(service):
                 trips[row["trip_id"]] = (row["route_id"], service, row.get("trip_headsign") or "", row.get("direction_id"))
 
-        # trip_id -> flat [sequence, stop_id, minute, ...]; flat lists keep 6 million rows within a few hundred MB.
+        # trip_id -> flat [sequence, stop_id, minute, access, ...]; flat lists keep 6 million rows within a few hundred MB.
         calls: dict[str, list] = {}
         for row in rows(archive, "stop_times.txt"):
             trip = row["trip_id"]
@@ -363,7 +365,9 @@ def read_network(network: Network, archive_path: Path):
             minute = minutes(row["departure_time"]) if row["departure_time"] else minutes(row["arrival_time"])
             if minute is None:
                 continue
-            calls.setdefault(trip, []).extend((int(row["stop_sequence"]), row["stop_id"], minute))
+            calls.setdefault(trip, []).extend((
+                int(row["stop_sequence"]), row["stop_id"], minute,
+                (row.get("pickup_type") == "1") + 2 * (row.get("drop_off_type") == "1")))
 
         stop_rows, stations = {}, {}
         for row in rows(archive, "stops.txt"):
@@ -372,15 +376,21 @@ def read_network(network: Network, archive_path: Path):
             elif row["location_type"] == "1":
                 stations[row["stop_id"]] = row["stop_name"]
 
-    # Patterns: same stops in the same order, same headsign and direction.
+    # Patterns: same stops in the same order, where the same things are allowed, same headsign and direction.
     lines: dict[str, dict[tuple, list]] = {}
     for trip, flat in calls.items():
         route, service, headsign, direction = trips[trip]
-        triples = [t for t in sorted(zip(flat[0::3], flat[1::3], flat[2::3])) if t[1] in stop_rows]
-        if len(triples) < 2:
+        stops = [c for c in sorted(zip(flat[0::4], flat[1::4], flat[2::4], flat[3::4])) if c[1] in stop_rows]
+        if len(stops) < 2:
             continue
-        times = [m for _, _, m in triples]
-        key = (tuple(stop for _, stop, _ in triples), headsign, int(direction) if direction else 0)
+        times = [m for _, _, m, _ in stops]
+        access = []
+        for i, (_, _, _, flags) in enumerate(stops):
+            # Nobody gets off at the first stop nor on at the last one anyway.
+            flags &= 1 if i == 0 else 2 if i == len(stops) - 1 else 3
+            if flags:
+                access += [i, flags]
+        key = (tuple(stop for _, stop, _, _ in stops), headsign, int(direction) if direction else 0, tuple(access))
         lines.setdefault(route, {}).setdefault(key, []).append(
             (service, times[0], strip(trip, network.trip), tuple(max(0, b - a) for a, b in zip(times, times[1:]))))
     return first_day, masks, routes, lines, stop_rows, stations
@@ -396,7 +406,7 @@ def build_network(network: Network, archive_path: Path, published: date, previou
 
     # Permanent numbers. The first time, they follow the lines, both sides of the road together: along a line they are
     # close to each other, and so are the names and the coordinates of neighbours, which makes every file smaller.
-    used = {stop for patterns in lines.values() for stops, _, _ in patterns for stop in stops}
+    used = {stop for patterns in lines.values() for stops, *_ in patterns for stop in stops}
     short = {stop: strip(stop, network.stop) for stop in used}
     if old_stops and sum(s.id not in set(short.values()) for s in old_stops) > max(1000, MAX_RETIRED * len(old_stops)):
         old_stops = []
@@ -406,7 +416,7 @@ def build_network(network: Network, archive_path: Path, published: date, previou
     for stop in sorted(used):
         quays.setdefault(place_of[stop], []).append(stop)
     for route in route_ids:
-        for (stops, _, _), _ in sorted(lines[route].items(), key=lambda item: (-len(item[1]), item[0])):
+        for (stops, *_), _ in sorted(lines[route].items(), key=lambda item: (-len(item[1]), item[0])):
             for stop in stops:
                 if short[stop] not in numbers:
                     for quay in quays[place_of[stop]]:
@@ -414,7 +424,7 @@ def build_network(network: Network, archive_path: Path, published: date, previou
 
     calling: dict[str, set[str]] = {}
     for route in route_ids:
-        for stops, _, _ in lines[route]:
+        for stops, *_ in lines[route]:
             for stop in stops:
                 calling.setdefault(stop, set()).add(re.sub(network.edition, "", strip(route, network.route)))
     stops: list[Stop | None] = [None] * len(numbers)

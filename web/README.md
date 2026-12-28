@@ -125,6 +125,8 @@ data/<réseau>/routes-<h>.txt      toutes les lignes en un téléchargement (≈
 data/<réseau>/stops-<h>.txt       tous les arrêts, de même (≈ 400 Ko)
 ```
 
+Les arrêts où l’on ne peut que monter ou que descendre (`pickup_type`, `drop_off_type`) sont notés avec chaque trajet : ils n’apparaissent ni dans les départs ni dans les itinéraires là où c’est interdit.
+
 Le détail des parties est en tête de `tools/build_data.py`. `<h>` est l’empreinte du contenu : un fichier ne change jamais, et un appareil ne télécharge que les parties dont il n’a pas l’empreinte (`src/files.ts`). Seul `version.json`, quelques centaines d’octets, est redemandé à chaque visite.
 
 Pour qu’un jour sans changement ne coûte rien, le contenu ne doit pas bouger tout seul. `--previous` donne au script ce que le site publie déjà :

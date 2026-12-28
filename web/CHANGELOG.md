@@ -18,6 +18,7 @@
 
 **Corrections**
 
+- Les arrêts où le TEC interdit de monter ou de descendre sont respectés, comme dans l’app Android : plus de départ ni d’itinéraire qui propose un bus où l’on ne peut pas monter. La page d’une course le signale.
 - Une ligne favorite reste dans les favoris quand le TEC publie une nouvelle édition de ses horaires.
 
 ## Version 1.1 RC 7 (version candidate)

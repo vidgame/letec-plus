@@ -6,7 +6,7 @@
 
 export interface RawLine {
   g: number[][]; k: (string | [string, string] | [string, string, 1])[];
-  p: { h: string; d: number; s: number[]; k: number[]; n: number[]; t: number[]; g: number[] }[];
+  p: { h: string; d: number; s: number[]; k: number[]; n: number[]; t: number[]; g: number[]; a?: number[] }[];
 }
 export interface RawStops {
   f: number; id: string[]; n: (string | 0)[]; g: number[]; q: [number, string][]; y: number[]; x: number[]; r: number[]; l: string[][];

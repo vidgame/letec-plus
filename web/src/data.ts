@@ -11,7 +11,14 @@ export interface Route {
 }
 
 export interface Trip { id: string; service: number; times: Int32Array }
-export interface Pattern { index: number; route: number; stops: Int32Array; headsign: string; direction: number; trips: Trip[] }
+export interface Pattern {
+  index: number; route: number; stops: Int32Array; headsign: string; direction: number; trips: Trip[];
+  /** what a position does not allow, for those that do not allow everything: 1 getting on, 2 getting off, 3 both */
+  access?: Map<number, number>;
+}
+/** Whether passengers may get on, or off, at this position. */
+export const canBoard = (p: Pattern, position: number) => !((p.access?.get(position) ?? 0) & 1);
+export const canAlight = (p: Pattern, position: number) => !((p.access?.get(position) ?? 0) & 2);
 /** One way of a line: every variant run that way (short trips, other ends), and the usual one, which names it. */
 export interface Direction { main: Pattern; patterns: Pattern[] }
 export function directions(patterns: Pattern[]): Direction[] {
@@ -155,7 +162,7 @@ export function stops(): Promise<Stops> {
 
 // ---------- lines ----------
 export interface CompactTrip { id: string; service: number; start: number; gaps: number[] }
-export interface CompactPattern { stops: Int32Array; headsign: string; direction: number; trips: CompactTrip[] }
+export interface CompactPattern { stops: Int32Array; headsign: string; direction: number; access?: Map<number, number>; trips: CompactTrip[] }
 
 const contextOf = (route: number) => contexts?.findLast(c => c.firstRoute <= route);
 const hashOf = (c: Context, route: number) => c.files.raw.routes[route - c.firstRoute]?.[6];
@@ -165,6 +172,8 @@ export function routeHere(route: number): boolean {
   const c = contextOf(route), hash = c && hashOf(c, route);
   return !!hash && partHere(hash);
 }
+
+const accessOf = (a: number[] | undefined) => a && new Map(a.flatMap((position, i) => i % 2 ? [] : [[position, a[i + 1]] as [number, number]]));
 
 /** A line whose timetable is here. Trips that no longer run are left out: a file is kept as long as the days to come
  *  are right, so it can still hold some of the past, on stops that may be gone. */
@@ -189,7 +198,7 @@ export function compactRoute(route: number): CompactPattern[] {
     const at = undelta(p.s).map(n => c.stopAt[n]);
     if (!trips.length || at.some(stop => stop === undefined || stop < 0)) continue;
     trips.sort((a, b) => a.start - b.start);
-    out.push({ stops: Int32Array.from(at), headsign: p.h, direction: p.d, trips });
+    out.push({ stops: Int32Array.from(at), headsign: p.h, direction: p.d, access: accessOf(p.a), trips });
   }
   return out;
 }
@@ -282,7 +291,7 @@ export async function departures(at: number[], date: string, from: number, to: n
   for (const { route: r, patterns } of timetables) {
     for (const pattern of patterns) {
       for (let position = 0; position < pattern.stops.length - 1; position++) {
-        if (!wanted.has(pattern.stops[position])) continue;
+        if (!wanted.has(pattern.stops[position]) || !canBoard(pattern, position)) continue;
         for (const day of serviceDays(date, from)) {
           for (const trip of pattern.trips) {
             const minutes = trip.times[position] - day.shift;

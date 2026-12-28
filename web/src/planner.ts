@@ -1,7 +1,7 @@
 // Journey planner, computed in the browser: RAPTOR (round-based public transit routing) over the lines that can
 // matter for this trip. Up to four changes. No server and no full network download: the lines are picked from the
 // stops index (which lines serve which stop), then only their timetable files are loaded.
-import { distanceMeters, meta, placeCentre, route as routeFile, routesOf, runs, stops, type Meta, type Pattern, type Route, type RouteTimetable, type Stops, type Trip } from "./data.ts";
+import { canAlight, canBoard, distanceMeters, meta, placeCentre, route as routeFile, routesOf, runs, stops, type Meta, type Pattern, type Route, type RouteTimetable, type Stops, type Trip } from "./data.ts";
 import { addDays } from "./time.ts";
 
 /** How a place is remembered (favourites, follow-up): timetable indexes change with every new timetable. */
@@ -246,7 +246,7 @@ function raptor(ctx: Context, q: Search, after: number): Journey[] {
       let run = -1, board = -1;
       for (let i = start; i < list.length; i++) {
         const stop = list[i];
-        if (run >= 0) {
+        if (run >= 0 && canAlight(pd.pattern, i)) {
           const r = pd.runs[run];
           const a = r.trip.times[i] - r.shift;
           if (a < bestArrival[stop] && a < bound) {
@@ -257,11 +257,11 @@ function raptor(ctx: Context, q: Search, after: number): Journey[] {
           }
         }
         if (i === list.length - 1) break;
-        const canBoard = before[stop];
-        if (canBoard >= INF) continue;
+        const here = before[stop];
+        if (here >= INF || !canBoard(pd.pattern, i)) continue;
         const current = run >= 0 ? pd.runs[run].trip.times[i] - pd.runs[run].shift : INF;
-        if (canBoard > current) continue;
-        const e = earliestRun(pd, i, canBoard);
+        if (here > current) continue;
+        const e = earliestRun(pd, i, here);
         if (e >= 0 && pd.runs[e].trip.times[i] - pd.runs[e].shift < current) { run = e; board = i; }
       }
     }

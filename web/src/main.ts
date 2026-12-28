@@ -1,7 +1,7 @@
 import "./styles.css";
 import { ANDROID_APP_NAME, APP_NAME, APP_TAGLINE, SITE_URL } from "./app.ts";
 import {
-  calendarRange, DATA_CACHE, departures, directions, distanceMeters, fold, fullStopId, fullTripId, isOutdated, lineById, loadEveryRoute, meta, nearby, route, routesOf, runs, searchPlaces, stops, tidy, version,
+  calendarRange, canAlight, canBoard, DATA_CACHE, departures, directions, distanceMeters, fold, fullStopId, fullTripId, isOutdated, lineById, loadEveryRoute, meta, nearby, route, routesOf, runs, searchPlaces, stops, tidy, version,
   type Departure, type Meta, type Pattern, type Route, type RouteTimetable, type Stops, type Trip,
 } from "./data.ts";
 import { DayTrips, withoutLive } from "./estimates.ts";
@@ -484,6 +484,12 @@ async function pinView(lat: number, lon: number, label?: string) {
 /** The metro is drawn purple; buses keep the map's own colour. */
 const lineColour = (r: Route): { color?: string } => r.type === 1 ? { color: METRO_LINE } : {};
 
+/** Said at the stops where the TEC does not let passengers get on, or off (near Brussels or the border, say). */
+const accessNote = (p: Pattern, position: number) => {
+  const on = canBoard(p, position), off = canAlight(p, position);
+  return on && off ? "" : `<small>${on ? "Montée uniquement" : off ? "Descente uniquement" : "Ni montée ni descente"}</small>`;
+};
+
 async function tripView(routeIndex: number, patternIndex: number, tripId: string, date: string, position: number) {
   const left = viewLeft();
   const [m, s, timetable] = await Promise.all([meta(), stops(), route(routeIndex)]);
@@ -517,7 +523,7 @@ async function tripView(routeIndex: number, patternIndex: number, tripId: string
     list.innerHTML = [...pattern.stops].map((stop, i) => {
       const past = minutesUntil(date, live[i]?.minutes ?? trip.times[i]) < 0;
       return `<li class="${past ? "past" : ""} ${i === position ? "here" : ""}">
-        ${atCell(trip.times[i], live[i])}<a href="#p/${s.place[stop]}" class="name">${esc(s.name[stop])}</a>${icon("chevron")}</li>`;
+        ${atCell(trip.times[i], live[i])}<a href="#p/${s.place[stop]}" class="name">${esc(s.name[stop])}${accessNote(pattern, i)}</a>${icon("chevron")}</li>`;
     }).join("");
   };
   const render = async () => {

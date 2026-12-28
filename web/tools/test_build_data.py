@@ -105,9 +105,17 @@ class BuildDataTest(unittest.TestCase):
         self.assertEqual(trips["t2"], ("WEEK", 1435, "t2", (11,)))  # 23:55 then 24:05:30 rounded to 24:06
         self.assertEqual(set(trips), {"t1", "t2", "t3"})
 
+    def test_stops_where_one_may_only_get_on_or_off(self):
+        # t1 gains a middle stop to get off at; "no drop-off" at the first stop says nothing new.
+        rows = [("arrival_time,departure_time,stop_id,stop_sequence\n", "arrival_time,departure_time,stop_id,stop_sequence,pickup_type,drop_off_type\n"),
+                ("gt:tec:t1,08:10:00,08:10:00,gs:tec:B,2\n", "gt:tec:t1,08:10:00,08:10:00,gs:tec:B,3,1,0\ngt:tec:t1,08:05:00,08:05:00,gs:tec:G,2,1,0\n"),
+                ("gt:tec:t1,08:00:00,08:00:00,gs:tec:A1,1\n", "gt:tec:t1,08:00:00,08:00:00,gs:tec:A1,1,0,1\n")]
+        _, lines, _ = self.read(self.build(stop_times=rows))
+        self.assertEqual({t[2]: key[3] for key, trips in lines["R10"].items() for t in trips}, {"t1": (1, 1), "t2": ()})
+
     def test_encodings_give_back_what_they_were_given(self):
-        line = {((3, 900, 2), "Émile", 0): [("A", 470, "12-A", (3, 4)), ("A", 480, "9-A", (3, 4)), ("B", 400, "77_x", (5, 4))],
-                ((2, 3), "", 1): [("B", 1500, "sans numéro", (0,)), ("B", 1501, "007-B", (0,))]}
+        line = {((3, 900, 2), "Émile", 0, (0, 1, 1, 3)): [("A", 470, "12-A", (3, 4)), ("A", 480, "9-A", (3, 4)), ("B", 400, "77_x", (5, 4))],
+                ((2, 3), "", 1, ()): [("B", 1500, "sans numéro", (0,)), ("B", 1501, "007-B", (0,))]}
         self.assertEqual(decode_line(encode_line(line)), {key: sorted(trips) for key, trips in line.items()})
         names = ["LIÈGE Gare", "LIÈGE Gare", "LIÈGE Opéra", "12|x", "", "A"] * 50  # three parts
         stops = [Stop(f"S{i}", name, 5000000 - i, 400000 + 7 * i, i - i % 3, names[i - i % 3] if i % 6 > 2 else "Pôle", ("1",) * (i % 2))
