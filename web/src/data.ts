@@ -40,11 +40,13 @@ export const setDataBase = (base: string) => {
   DATA = base;
   versionPromise = metaPromise = stopsPromise = undefined;
   routeFiles.clear();
+  loadedRoutes.clear();
 };
 let versionPromise: Promise<{ v: string; published: string }> | undefined;
 let metaPromise: Promise<Meta> | undefined;
 let stopsPromise: Promise<Stops> | undefined;
 const routeFiles = new Map<number, Promise<RouteTimetable>>();
+const loadedRoutes = new Map<number, RouteTimetable>();
 
 async function json<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
@@ -160,11 +162,14 @@ export function route(index: number): Promise<RouteTimetable> {
   let pending = routeFiles.get(index);
   if (!pending) {
     pending = file<{ p: any[] }>(`r/${index}.json`).then(raw => decodeRoute(index, raw));
-    pending.catch(() => routeFiles.delete(index));
+    pending.then(t => { if (routeFiles.get(index) === pending) loadedRoutes.set(index, t); }, () => routeFiles.delete(index));
     routeFiles.set(index, pending);
   }
   return pending;
 }
+
+/** The line's timetable when it is already here; route() downloads it. */
+export const loadedRoute = (index: number) => loadedRoutes.get(index);
 
 export function routesOf(list: Iterable<number>) {
   return Promise.all([...new Set(list)].map(route));
@@ -230,14 +235,14 @@ export interface ScheduledPosition {
 }
 
 /**
- * Where the trips of these routes should be now, from the timetable alone: the Charleroi metro sends no GPS, so,
- * like the Android app, its trains are placed between the two stations they run between (straight line, by time).
+ * Where the trips of these lines should be now, from the timetable alone: for vehicles that send no GPS (the
+ * Charleroi metro, some buses). Like the Android app, each one is placed between the two stops it runs between, by
+ * time, but in a straight line (the site has no line shapes).
  */
-export async function scheduledPositions(routeIndexes: number[], date: string, seconds: number): Promise<ScheduledPosition[]> {
-  const [m, s] = await Promise.all([meta(), stops()]);
+export function scheduledPositions(m: Meta, s: Stops, timetables: RouteTimetable[], date: string, seconds: number): ScheduledPosition[] {
   const out: ScheduledPosition[] = [];
   const minutesNow = seconds / 60;
-  for (const { route: r, patterns } of await routesOf(routeIndexes)) {
+  for (const { route: r, patterns } of timetables) {
     for (const pattern of patterns) {
       for (const day of serviceDays(date, Math.floor(minutesNow))) {
         const t = minutesNow + day.shift;

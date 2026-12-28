@@ -28,9 +28,8 @@ export type Feature = GeoJSON.Feature<GeoJSON.Geometry, Record<string, unknown>>
 const empty = (): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", features: [] });
 
 const VEHICLE_LAYERS = ["vehicles-icon", "vehicles-selected"];
-/** Below this zoom the whole network's vehicles (a thousand of them) would cover the map with dots: they only show
- * from town level, unless a line is selected, whose few vehicles show at any zoom. */
-const VEHICLES_MIN_ZOOM = 11;
+/** The whole network's vehicles show from this zoom, as in the Android app; those of a selected line at any zoom. */
+const VEHICLES_MIN_ZOOM = 8;
 // Material Design pictograms, as in the Android app's ic_tec_bus / ic_tec_metro (24-unit paths).
 const GLYPHS = {
   bus: "M4,16c0,0.88 0.39,1.67 1,2.22V20c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1h8v1c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1.78c0.61,-0.55 1,-1.34 1,-2.22V6c0,-3.5 -3.58,-4 -8,-4s-8,0.5 -8,4v10zM7.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5S6.67,14 7.5,14s1.5,0.67 1.5,1.5S8.33,17 7.5,17zM16.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5zM18,11H6V6h12v5z",
@@ -39,22 +38,31 @@ const GLYPHS = {
 };
 export type VehicleKind = keyof typeof GLYPHS;
 
-/** Map images "letec-<kind>", "-est" (timetable estimate) and "-sel" (selected), drawn at 2x for sharp screens. The
+/** Map images "letec-<kind>", "-est" (timetable estimate, with a clock, as the app's ic_tec_bus_estimated), "-sel"
+ * (selected) and "-sel-est", drawn at 2x for sharp screens. The
  * prefix matters: the base map style has images of its own called "bus" and "tram". */
 function vehicleIcons(): [string, ImageData][] {
   const out: [string, ImageData][] = [];
   for (const kind of Object.keys(GLYPHS) as VehicleKind[]) {
     const colour = kind === "metro" ? METRO : NAVY;
-    for (const [suffix, fill, ring, glyph] of [["", colour, "#ffffff", "#ffffff"], ["-est", "#ffffff", colour, colour], ["-sel", PRIMARY, "#ffffff", "#ffffff"]]) {
+    for (const [suffix, fill, ring, glyph] of [["", colour, "#ffffff", "#ffffff"], ["-est", "#ffffff", colour, colour], ["-sel", PRIMARY, "#ffffff", "#ffffff"], ["-sel-est", PRIMARY, "#ffffff", "#ffffff"]]) {
+      const outlined = suffix === "-est", clock = suffix.endsWith("-est");
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = 64;
       const g = canvas.getContext("2d")!;
       g.scale(2, 2);
       g.beginPath(); g.arc(16, 16.4, 13.6, 0, Math.PI * 2); g.fillStyle = "rgb(0 0 0 / .16)"; g.fill();
-      g.beginPath(); g.arc(16, 16, 13, 0, Math.PI * 2); g.fillStyle = fill; g.fill();
-      g.lineWidth = suffix === "-est" ? 2.4 : 2; g.strokeStyle = ring; g.stroke();
-      g.save(); g.translate(16 - 12 * 0.68, 16 - 12 * 0.68); g.scale(0.68, 0.68);
+      g.beginPath(); g.arc(16, 16, outlined ? 12.9 : 13, 0, Math.PI * 2); g.fillStyle = fill; g.fill();
+      g.lineWidth = outlined ? 2.2 : 2; g.strokeStyle = ring; g.stroke();
+      // Smaller and slightly up and left next to the clock, as in the app.
+      const size = clock ? 0.6 : 0.68, middle = clock ? 15.4 : 16;
+      g.save(); g.translate(middle - 12 * size, middle - 12 * size); g.scale(size, size);
       g.fillStyle = glyph; g.fill(new Path2D(GLYPHS[kind])); g.restore();
+      if (clock) {
+        g.beginPath(); g.arc(25.5, 25.5, 5.3, 0, Math.PI * 2); g.fillStyle = outlined ? colour : PRIMARY; g.fill();
+        g.lineWidth = 1.6; g.strokeStyle = "#ffffff"; g.stroke();
+        g.lineWidth = 1.3; g.lineCap = g.lineJoin = "round"; g.stroke(new Path2D("M25.5,22.8 V25.5 L27.3,26.6"));
+      }
       out.push([`letec-${kind}${suffix}`, g.getImageData(0, 0, 64, 64)]);
     }
   }
@@ -166,13 +174,16 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
   let showVehicles = stored<boolean>("letec.vehicles") !== false;
   const applyVehicles = () => {
     toggle.setAttribute("aria-pressed", String(showVehicles));
-    toggle.title = showVehicles ? "Masquer les véhicules en direct" : "Afficher les véhicules en direct";
     for (const id of VEHICLE_LAYERS) {
       if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", showVehicles ? "visible" : "none");
     }
   };
+  // Then main.ts says there how many are shown: not to be written over when the map finishes loading after them.
+  const nameToggle = () => { toggle.title = showVehicles ? "Masquer les véhicules" : "Afficher les véhicules"; };
+  nameToggle();
   toggle.addEventListener("click", () => {
     showVehicles = !showVehicles;
+    nameToggle();
     try { localStorage.setItem("letec.vehicles", JSON.stringify(showVehicles)); } catch { /* private mode */ }
     applyVehicles();
   });
@@ -208,22 +219,24 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
       paint: { "line-color": ["coalesce", ["get", "color"], ROUTE_LINE], "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3.5, 16, 6] },
     });
     map.addLayer({
-      id: "stops", type: "circle", source: "stops", minzoom: 13, filter: ["!", ["get", "metro"]],
+      id: "stops", type: "circle", source: "stops", minzoom: 14.5, filter: ["!", ["get", "metro"]],
       paint: {
-        "circle-radius": ["interpolate", ["linear"], ["zoom"], 13, 2.5, 17, 7],
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 14.5, 3, 17, 7],
         "circle-color": "#ffffff", "circle-stroke-color": "#3154c9", "circle-stroke-width": 1.8,
       },
     });
-    // Metro stations stand out (purple, as in the Android app) and show up earlier: there are few of them.
+    // Metro stations, purple as in the Android app, show up a little earlier (there are few of them) but stay discreet:
+    // the vehicles come first.
     map.addLayer({
-      id: "metro-stops", type: "circle", source: "stops", minzoom: 11, filter: ["get", "metro"],
+      id: "metro-stops", type: "circle", source: "stops", minzoom: 13, filter: ["get", "metro"],
       paint: {
-        "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 3, 17, 8],
-        "circle-color": "#ffffff", "circle-stroke-color": METRO, "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 11, 2, 16, 3],
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 13, 2, 17, 6],
+        "circle-color": "#ffffff", "circle-stroke-color": METRO, "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 13, 1.2, 17, 2],
+        "circle-opacity": 0.8, "circle-stroke-opacity": 0.6,
       },
     });
     map.addLayer({
-      id: "stops-label", type: "symbol", source: "stops", minzoom: 13.5,
+      id: "stops-label", type: "symbol", source: "stops", minzoom: 15,
       // Metro station names from street level, other stop names only when zoomed right in.
       layout: { "text-field": ["step", ["zoom"], ["case", ["get", "metro"], ["get", "name"], ""], 16, ["get", "name"]], "text-size": 11, "text-offset": [0, 1.1], "text-anchor": "top", "text-font": ["Noto Sans Regular"] },
       paint: { "text-color": NAVY, "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
@@ -249,12 +262,13 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     map.addLayer({
       id: "vehicles-icon", type: "symbol", source: "vehicles", minzoom: VEHICLES_MIN_ZOOM, filter: ["!", ["get", "selected"]],
       layout: {
-        "icon-image": ["concat", "letec-", ["get", "icon"]], "icon-size": ["interpolate", ["linear"], ["zoom"], 8, 0.5, 12.5, 0.72, 16, 0.95],
+        "icon-image": ["concat", "letec-", ["get", "icon"]], "icon-size": ["interpolate", ["linear"], ["zoom"], 8, 0.7, 11, 0.95, 14, 1.15, 17, 1.3],
         "icon-allow-overlap": true, "icon-ignore-placement": true,
         // The number as soon as the vehicle shows; where they crowd, the map leaves out those that would overlap.
         "text-field": ["get", "line"], "text-font": ["Noto Sans Bold"], "text-size": ["interpolate", ["linear"], ["zoom"], 9, 11, 13.5, 12.5],
-        "text-anchor": "top", "text-offset": [0, 1.15], "text-optional": true, "text-padding": 1,
-        "symbol-sort-key": ["case", ["get", "faded"], 0, 1],
+        "text-anchor": "top", "text-offset": ["interpolate", ["linear"], ["zoom"], 8, ["literal", [0, 0.95]], 11, ["literal", [0, 1.2]], 14, ["literal", [0, 1.4]], 17, ["literal", [0, 1.55]]], "text-optional": true, "text-padding": 1,
+        // Live positions above estimated ones.
+        "symbol-sort-key": ["case", ["get", "faded"], 0, ["get", "estimated"], 1, 2],
       },
       paint: {
         "text-color": DARK ? "#eef0f5" : NAVY, "text-halo-color": DARK ? "#121620" : "#ffffff", "text-halo-width": 1.6,
@@ -264,8 +278,8 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     map.addLayer({
       id: "vehicles-selected", type: "symbol", source: "vehicles", filter: ["get", "selected"],
       layout: {
-        "icon-image": ["concat", "letec-", ["get", "icon"]], "icon-size": 1.1, "icon-allow-overlap": true, "icon-ignore-placement": true,
-        "text-field": ["get", "line"], "text-font": ["Noto Sans Bold"], "text-size": 14, "text-anchor": "top", "text-offset": [0, 1.25],
+        "icon-image": ["concat", "letec-", ["get", "icon"]], "icon-size": 1.4, "icon-allow-overlap": true, "icon-ignore-placement": true,
+        "text-field": ["get", "line"], "text-font": ["Noto Sans Bold"], "text-size": 14, "text-anchor": "top", "text-offset": [0, 1.5],
         "text-allow-overlap": true, "text-ignore-placement": true,
       },
       paint: { "text-color": PRIMARY, "text-halo-color": DARK ? "#121620" : "#ffffff", "text-halo-width": 2 },

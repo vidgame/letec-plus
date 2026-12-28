@@ -65,6 +65,7 @@ Ne pas renommer : les clés `letec.*` du stockage local et les caches `letec-*` 
 | Fichier | Ce qui est vérifié |
 | --- | --- |
 | `timetable.spec.ts` | recherche, départs avec retards en direct, filtre par ligne, course, relais en panne, lignes et métro, infos trafic, adresse |
+| `estimates.spec.ts` | véhicules sans GPS placés d’après les horaires, remplacés par leur position GPS, course supprimée, relais en panne |
 | `journey.spec.ts` | itinéraire tapé dans la recherche, correspondance, métro direct, « Arriver à… » |
 | `favourites.spec.ts` | arrêt, ligne et trajet favoris après rechargement, suivi pas à pas qui survit au rechargement |
 | `android.spec.ts` | présentation reprise de l’app Android : raccourcis, pages et panneau sur téléphone, carte agrandie, fiche horaire (sens, fermeture, courses supprimées), étoiles des listes |

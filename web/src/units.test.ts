@@ -326,3 +326,28 @@ test("a direction of a line gathers its short trips, under the name of the usual
   const ways = directions([pattern(0, 1, "GENAPPE", 34), pattern(1, 0, "JUMET", 122), pattern(2, 1, "BRUXELLES", 128)]);
   assert.deepEqual(ways.map(w => [w.main.headsign, w.patterns.map(p => p.index)]), [["JUMET", [1]], ["BRUXELLES", [0, 2]]]);
 });
+
+// ---------------------------------------------------------------- vehicles without GPS
+test("a GPS position replaces the timetable estimate of the same vehicle only", async () => {
+  const { withoutLive } = await import("./estimates.ts");
+  const at = (tripId: string, routeId: string, lat = 50.4, date = "2026-12-14") => ({ tripId, routeId, date, lat, lon: 4.44 });
+  const bus = (tripId: string, routeId: string, lat = 50.4, startDate = "20261214") =>
+    ({ id: "v", label: "", trip: { tripId, startDate, routeId, canceled: false }, lat, lon: 4.44 });
+  const all = [at("a", "1"), at("b", "1", 50.42), at("c", "2")];
+  const left = (live: ReturnType<typeof bus>[]) => withoutLive(all, live).map(e => e.tripId).join("");
+  assert.equal(left([]), "abc", "no GPS at all: every estimate stays");
+  assert.equal(left([bus("a", "1")]), "bc", "only its own trip, not the line's others");
+  assert.equal(left([bus("a", "1", 50.4, "")]), "bc", "a feed without service day still matches");
+  assert.equal(left([bus("a", "1", 50.6, "20261213")]), "abc", "the same trip of the day before is another vehicle");
+  assert.equal(left([bus("", "1")]), "c", "a position without trip hides its line");
+  assert.equal(left([bus("unknown", "1")]), "bc", "a trip missing from the timetable hides the estimate within 500 m");
+  assert.equal(left([bus("unknown", "2", 50.42)]), "abc", "but not those of other lines, nor farther ones");
+});
+
+test("lines around the map: those with a stop on screen, margin included", async () => {
+  const { routesInside, widen } = await import("./estimates.ts");
+  const s = { lat: Float64Array.of(50.40, 50.46, 51), lon: Float64Array.of(4.44, 4.44, 4.44), routes: [[1, 2], [2, 3], [4]] };
+  const screen = { south: 50.35, west: 4.4, north: 50.45, east: 4.5 };
+  assert.deepEqual(routesInside(s, screen).sort(), [1, 2]);
+  assert.deepEqual(routesInside(s, widen(screen, 0.25)).sort(), [1, 2, 3]);
+});

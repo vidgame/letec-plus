@@ -1,9 +1,10 @@
 import "./styles.css";
 import { ANDROID_APP_NAME, APP_NAME, APP_TAGLINE, SITE_URL } from "./app.ts";
 import {
-  calendarRange, departures, directions, downloadAll, distanceMeters, fold, isOutdated, meta, nearby, route, runs, scheduledPositions, searchPlaces, stops, version,
-  type Departure, type Meta, type Pattern, type Route, type Stops, type Trip,
+  calendarRange, departures, directions, downloadAll, distanceMeters, fold, isOutdated, loadedRoute, meta, nearby, route, runs, scheduledPositions, searchPlaces, stops, version,
+  type Departure, type Meta, type Pattern, type Route, type RouteTimetable, type Stops, type Trip,
 } from "./data.ts";
+import { inside, routesInside, widen, withoutLive, type Bounds } from "./estimates.ts";
 import {
   favouriteJourneys, favouriteLines, favouriteStops, followSettings, isFavouriteJourney, removeFavouriteJourney, saveFavouriteStops,
   saveFollowSettings, setDetailedMap, detailedMap, toggleFavouriteJourney, toggleFavouriteLine,
@@ -21,7 +22,7 @@ import {
   type Journey, type Leg, type Place, type Sort,
 } from "./planner.ts";
 import { gpsLive } from "./gps.ts";
-import { alerts, liveTimes, status, tripUpdates, updateKey, vehicles, type Live } from "./realtime.ts";
+import { alerts, knownTripUpdates, liveTimes, status, tripUpdates, updateKey, vehicles, type Live } from "./realtime.ts";
 import { addDays, brusselsNow, clock, epochOf } from "./time.ts";
 
 // ---------- helpers ----------
@@ -137,6 +138,8 @@ let selectedTrip: string | undefined;
 let selectedRoute: string | undefined;
 /** Trips of the journey on the map (itinerary, follow-up): only their vehicles are drawn, at every zoom. */
 let selectedTrips: Set<string> | undefined;
+/** The lines of selectedTrips, to place those without GPS from the timetable. */
+let selectedTripRoutes: number[] = [];
 let pollTimer: number | undefined;
 const poll = (fn: () => void, every = 30_000) => {
   clearInterval(pollTimer);
@@ -147,7 +150,7 @@ const poll = (fn: () => void, every = 30_000) => {
 const kindOf = (r: Route | undefined): VehicleKind => r?.type === 1 ? "metro" : r?.type === 0 ? "tram" : "bus";
 
 /** Below this zoom the map draws no vehicles (VEHICLES_MIN_ZOOM in map.ts, imported only with the map library). */
-const VEHICLES_FROM_ZOOM = 11;
+const VEHICLES_FROM_ZOOM = 8;
 /** Draws the caption again for the part of the map now on screen. */
 let drawLiveCaption = () => {};
 function liveCaption(features: Feature[], selection: boolean, problem: string | undefined): string {
@@ -164,40 +167,84 @@ function liveCaption(features: Feature[], selection: boolean, problem: string | 
   return estimated ? "Aucun GPS visible · positions estimées" : "Aucun véhicule TEC visible";
 }
 
+/** How far around the middle of the map vehicles without GPS are placed, as in the Android app (TEC_LIVE_RADIUS_KM):
+ * from afar, the whole network would mean every timetable. */
+const ESTIMATES_KM = 30;
+/** From this zoom (a town), the timetables they need are downloaded. From farther, that would be up to 700 KB: only the
+ * lines already here are placed, or all of them once the installed site keeps the whole timetable. */
+const ESTIMATES_DOWNLOAD_ZOOM = 12;
+const saveData = () => !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
+/** The part of the map whose vehicles without GPS are placed: the screen and a margin, ready for small moves.
+ * Undefined when the map would not draw them: zoomed out, vehicles hidden, or no map. */
+function estimateArea(): Bounds | undefined {
+  if (document.body.classList.contains("no-map") || $("#vehicles-chip").getAttribute("aria-pressed") !== "true") return;
+  if (appMap.map.getZoom() < VEHICLES_FROM_ZOOM) return;
+  const b = appMap.map.getBounds(), c = appMap.map.getCenter();
+  const screen = widen({ south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast() }, 0.25);
+  const y = ESTIMATES_KM / 111, x = y / Math.cos(c.lat * Math.PI / 180);
+  return {
+    south: Math.max(screen.south, c.lat - y), north: Math.min(screen.north, c.lat + y),
+    west: Math.max(screen.west, c.lng - x), east: Math.min(screen.east, c.lng + x),
+  };
+}
+
 let vehiclesRun = 0;
 async function refreshVehicles() {
   const run = ++vehiclesRun;
-  const [m, list] = await Promise.all([meta(), vehicles()]);
+  const [m, s, list, { v }] = await Promise.all([meta(), stops(), vehicles(), version()]);
+  // A newer call (map moved, view changed) draws instead.
+  if (run !== vehiclesRun) return;
+  // Vehicles without GPS: those of the journey or line looked at, else the metro (few lines, seen from far) and
+  // every line around.
+  const area = selectedTrips || selectedRoute ? undefined : estimateArea();
+  const free = !!area && (stored<string>(OFFLINE_KEY) === v || (appMap.map.getZoom() >= ESTIMATES_DOWNLOAD_ZOOM && !saveData()));
+  const wanted = selectedTrips ? [...new Set(selectedTripRoutes)]
+    : selectedRoute ? m.routes.filter(r => r.id === selectedRoute).map(r => r.index)
+    : [...new Set([...m.routes.filter(r => r.type === 1).map(r => r.index), ...(area ? routesInside(s, area).filter(r => free || loadedRoute(r)) : [])])];
+  // What is here now, then again once the missing timetables (a few KB each, kept afterwards) have arrived.
+  drawVehicles(m, s, list, wanted, area);
+  const missing = wanted.filter(r => !loadedRoute(r));
+  if (!missing.length) return;
+  await Promise.allSettled(missing.map(route));
+  if (run === vehiclesRun) drawVehicles(m, s, list, wanted, area);
+}
+
+function drawVehicles(m: Meta, s: Stops, list: Vehicle[], wanted: number[], area: Bounds | undefined) {
   const byId = new Map(m.routes.map(r => [r.id, r]));
   const feature = (id: string, tripId: string, r: Route | undefined, lon: number, lat: number, estimated: boolean): Feature => {
     const kind = kindOf(r), selected = selectedTrips ? selectedTrips.has(tripId) : !!selectedTrip && tripId === selectedTrip;
     return {
       type: "Feature", geometry: { type: "Point", coordinates: [lon, lat] },
       properties: { id, line: r?.short ?? "", kind, estimated, color: kind === "metro" ? METRO : NAVY,
-        icon: kind + (selected ? "-sel" : estimated ? "-est" : ""), selected, faded: !!selectedTrip && !selected },
+        icon: kind + (selected ? "-sel" : "") + (estimated ? "-est" : ""), selected, faded: !!selectedTrip && !selected },
     };
   };
   const trips = selectedTrips;
   const shown = trips ? list.filter(v => trips.has(v.trip.tripId)) : selectedRoute ? list.filter(v => v.trip.routeId === selectedRoute) : list;
   const features = shown.map(v => feature(v.id, v.trip.tripId, byId.get(v.trip.routeId), v.lon, v.lat, false));
-  // The metro sends no GPS: its trains are placed from the timetable, unless one of them does report a position.
-  const live = new Set(list.map(v => v.trip.tripId));
-  const now = brusselsNow();
-  const metros = m.routes.filter(r => r.type === 1 && (!selectedRoute || r.id === selectedRoute)).map(r => r.index);
-  for (const e of await scheduledPositions(metros, now.date, now.seconds)) {
-    const tripId = fullTripId(m, e.trip);
-    if (live.has(tripId) || (trips && !trips.has(tripId))) continue;
+  // The others are placed from the timetable, unless a GPS position shows them already or the TEC cancelled them.
+  const now = brusselsNow(), updates = knownTripUpdates();
+  const timetables = wanted.map(loadedRoute).filter((t): t is RouteTimetable => !!t);
+  const positions = scheduledPositions(m, s, timetables, now.date, now.seconds)
+    .map(e => ({ ...e, tripId: fullTripId(m, e.trip), routeId: m.routes[e.route].id }));
+  let estimated = 0;
+  for (const e of withoutLive(positions, list)) {
+    const { tripId } = e;
+    if (trips && !trips.has(tripId)) continue;
+    if (area && m.routes[e.route].type !== 1 && !inside(area, e.lat, e.lon)) continue;
+    if (updates?.get(updateKey(tripId, e.date))?.trip.canceled) continue;
+    estimated++;
     // Its id is the trip page: a tap opens it, as for a live vehicle.
     features.push(feature(`#t/${e.route}/${e.pattern.index}/${encodeURIComponent(e.trip.id)}/${e.date}/${e.position}`, tripId, m.routes[e.route], e.lon, e.lat, true));
   }
-  // A newer refresh has started, maybe for another line: it draws.
-  if (run !== vehiclesRun) return;
   appMap.vehicles(features, !!selectedRoute || !!trips);
   // Under the button, what the map shows now, in the app's words; the whole count is on hover.
   const problem = status("vehicle-position");
   const line = selectedRoute ? byId.get(selectedRoute)?.short : undefined, selection = !!trips || !!selectedRoute;
+  const where = trips ? " sur ce trajet" : selectedRoute ? " sur cette ligne" : "", plural = estimated > 1 ? "s" : "";
   $("#vehicles-label").textContent = line ? `Véhicules · ${line}` : "Véhicules";
-  $("#vehicles-chip").title = problem ?? `${shown.length} véhicules en direct${trips ? " sur ce trajet" : selectedRoute ? " sur cette ligne" : ""}`;
+  $("#vehicles-chip").title = (problem ?? `${shown.length} véhicule${shown.length > 1 ? "s" : ""} en direct${where}`) +
+    (estimated ? ` · ${estimated} véhicule${plural} estimé${plural} d’après les horaires (icône avec horloge)` : "");
   drawLiveCaption = () => { $("#live").textContent = liveCaption(features, selection, list.length ? undefined : problem); };
   drawLiveCaption();
 }
@@ -463,7 +510,7 @@ async function tripView(routeIndex: number, patternIndex: number, tripId: string
   const ids = [...pattern.stops].map(i => fullStopId(m, s, i));
   view.innerHTML = `
     <div class="head trip-head"><a href="#" class="square" aria-label="Retour" data-back>${icon("back")}</a>
-      ${badge(r, "blue")}<h2><span class="sr-only">Course </span>Vers ${esc(headsignOf(s, pattern))}</h2>
+      ${badge(r, "blue")}<div class="grow"><h2><span class="sr-only">Course </span>Vers ${esc(headsignOf(s, pattern))}</h2><small id="estimated" class="muted" hidden>Position estimée</small></div>
       <a class="square" href="#l/${r.index}/${pattern.index}/${date}/${encodeURIComponent(trip.id)}" aria-label="Fiche horaire de la ligne" title="Fiche horaire de la ligne">${icon("timetable")}</a>${sizeButton()}</div>
     <ol id="stops" class="timeline"></ol>`;
   const coords = [...pattern.stops].map(i => [s.lon[i], s.lat[i]] as [number, number]);
@@ -477,6 +524,9 @@ async function tripView(routeIndex: number, patternIndex: number, tripId: string
     if (!list.isConnected) return;
     const update = updates?.get(updateKey(selectedTrip!, date));
     const live = update ? liveTimes(update, ids, trip.times, date) : gpsLive(s, pattern.stops, trip.times, date, buses?.get(selectedTrip!));
+    // On its way without a GPS position: the map shows where the timetable puts it.
+    $("#estimated").hidden = !buses || buses.has(selectedTrip!) || !!update?.trip.canceled ||
+      minutesUntil(date, trip.times[0]) > 0 || minutesUntil(date, trip.times[trip.times.length - 1]) <= 0;
     list.innerHTML = [...pattern.stops].map((stop, i) => {
       const past = minutesUntil(date, live[i]?.minutes ?? trip.times[i]) < 0;
       return `<li class="${past ? "past" : ""} ${i === position ? "here" : ""}">
@@ -709,6 +759,7 @@ function drawJourney(s: Stops, j: Journey, from?: Place, to?: Place) {
   // Its buses, live, as in the Android app.
   meta().then(m => {
     selectedTrips = new Set(j.legs.map(l => fullTripId(m, l.trip)));
+    selectedTripRoutes = j.legs.map(l => l.route.index);
     refreshVehicles().catch(() => {});
   });
 }
@@ -1179,7 +1230,7 @@ async function syncOffline(manual = false) {
   drawOffline();
   try {
     if (!("serviceWorker" in navigator) || !import.meta.env.PROD) throw new Error("ce navigateur ne peut pas garder le site hors ligne");
-    if (!manual && (navigator as { connection?: { saveData?: boolean } }).connection?.saveData) { offline.running = false; return; }
+    if (!manual && saveData()) { offline.running = false; return; }
     const { v } = await version();
     // Already there (perhaps downloaded by another window of the site): nothing to fetch.
     if (stored<string>(OFFLINE_KEY) === v) return;
@@ -1894,6 +1945,8 @@ function setupSearch() {
   const journeyRow = (href: string, text: string) =>
     `<a class="row journey-row" href="${href}"><span class="pin">${icon("directions")}</span><span class="grow">Itinéraire<small>${esc(text)}</small></span>${icon("chevron")}</a>`;
 
+  /** What was typed when the results on screen were drawn. */
+  let drawnFor: string | undefined;
   const update = async () => {
     clear.hidden = !q.value && (document.body.classList.contains("home") || !wide());
     const [m, s] = await Promise.all([meta(), stops()]);
@@ -1922,6 +1975,7 @@ function setupSearch() {
       if (wantsPlaces) lookup();
     }
     results.hidden = false;
+    drawnFor = q.value;
   };
   const lookup = debounced(350, signal => searchAddresses(q.value, signal), list => {
     const box = document.getElementById("q-addr");
@@ -1935,7 +1989,12 @@ function setupSearch() {
   q.addEventListener("focus", () => { update().catch(console.error); });
   q.addEventListener("keydown", e => {
     if (e.key === "Escape") { close(); q.blur(); }
-    if (e.key === "Enter") results.querySelector<HTMLAnchorElement>("a.row, a.shortcut")?.click();
+    if (e.key === "Enter") {
+      const first = () => results.querySelector<HTMLAnchorElement>("a.row, a.shortcut")?.click();
+      // Typed faster than the results come (stops still loading): the first one opens as soon as it is there.
+      if (!results.hidden && drawnFor === q.value) first();
+      else update().then(first, console.error);
+    }
   });
   arrowKeys([q], results, () => q);
   // A result opens its view: the search is done. Stops and lines opened from here become "Récents".
@@ -2269,7 +2328,11 @@ async function start() {
   const s = await stops();
   appMap.showStops(s, new Set((await meta()).routes.filter(r => r.type === 1).map(r => r.index)));
   refreshVehicles();
-  // Every 10 s: estimated metros move smoothly; live positions are only fetched again once they are 20 s old.
+  // The lines around change with the map; showing the vehicles again places those without GPS at once.
+  const refresh = () => { refreshVehicles().catch(() => {}); };
+  appMap.map.on("moveend", refresh);
+  $("#vehicles-chip").addEventListener("click", refresh);
+  // Every 10 s: estimated vehicles move smoothly; live positions are only fetched again once they are 20 s old.
   setInterval(() => { if (!document.hidden) refreshVehicles().catch(() => {}); }, 10_000);
   // Map buttons on phones ride just above the sheet, whatever its height (none on the bare map).
   const panel = $("#panel");
