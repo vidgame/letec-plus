@@ -1,5 +1,6 @@
 // MapLibre map: OpenFreeMap tiles (free, no key), served stops, live vehicles and the selected trip or journey.
 import { AttributionControl, GeolocateControl, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl, type GeoJSONSource, type LngLatBoundsLike, type MapLayerMouseEvent, type StyleSpecification, type ExpressionSpecification } from "maplibre-gl";
+import { drawnFrom } from "./crowd.ts";
 import "maplibre-gl/dist/maplibre-gl.css";
 // MapLibre looks for its worker next to its own file; once bundled it has to be told where Vite put it.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
@@ -28,19 +29,6 @@ export type Feature = GeoJSON.Feature<GeoJSON.Geometry, Record<string, unknown>>
 const empty = (): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", features: [] });
 
 const VEHICLE_LAYERS = ["vehicles-icon", "vehicles-selected"];
-/** From this zoom (a town), every vehicle is drawn, one over the other if need be. From farther, hundreds would pile up:
- * only those that fit side by side are, live positions first, and the others come out as one zooms in. */
-const VEHICLES_ALL_ZOOM = 13;
-/** How crowded vehicles are drawn; those of a line or a journey (`all`) are never left out. */
-function crowd(all: boolean) {
-  // The first in the order gets the room; where all are drawn, the last is on top.
-  const onTop = ["case", ["get", "faded"], 0, ["get", "estimated"], 1, 2], first = ["case", ["get", "estimated"], 1, 0];
-  const far = <T,>(value: T, near: T) => all ? near : ["step", ["zoom"], value, VEHICLES_ALL_ZOOM, near];
-  return {
-    "icon-allow-overlap": far(false, true), "icon-ignore-placement": far(false, true),
-    "icon-padding": all ? 2 : ["interpolate", ["linear"], ["zoom"], 8, 9, VEHICLES_ALL_ZOOM, 2], "symbol-sort-key": far(first, onTop),
-  } as object;
-}
 /** The whole network's vehicles show from this zoom, as in the Android app; those of a selected line at any zoom. */
 const VEHICLES_MIN_ZOOM = 8;
 // Material Design pictograms, as in the Android app's ic_tec_bus / ic_tec_metro (24-unit paths).
@@ -184,7 +172,7 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
   map.addControl(new NavigationControl({ showCompass: false }), corner);
 
   // "Véhicules" chip: live vehicles can be hidden to read the map. Remembered per browser.
-  let allDrawn = false;
+  let drawn = new Map<string, number>();
   let showVehicles = stored<boolean>("letec.vehicles") !== false;
   const applyVehicles = () => {
     toggle.setAttribute("aria-pressed", String(showVehicles));
@@ -274,10 +262,14 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     // large and on top.
     addIcons();
     map.addLayer({
-      id: "vehicles-icon", type: "symbol", source: "vehicles", minzoom: VEHICLES_MIN_ZOOM, filter: ["!", ["get", "selected"]],
+      id: "vehicles-icon", type: "symbol", source: "vehicles", minzoom: VEHICLES_MIN_ZOOM,
+      // "from": from afar, only those that fit side by side (crowd.ts).
+      filter: ["all", ["!", ["get", "selected"]], [">=", ["zoom"], ["get", "from"]]],
       layout: {
         "icon-image": ["concat", "letec-", ["get", "icon"]], "icon-size": ["interpolate", ["linear"], ["zoom"], 8, 0.7, 11, 0.95, 14, 1.15, 17, 1.3],
-        ...crowd(false),
+        "icon-allow-overlap": true, "icon-ignore-placement": true,
+        // Live positions above estimated ones.
+        "symbol-sort-key": ["case", ["get", "faded"], 0, ["get", "estimated"], 1, 2],
         // The number as soon as the vehicle shows; where they crowd, the map leaves out those that would overlap.
         "text-field": ["get", "line"], "text-font": ["Noto Sans Bold"], "text-size": ["interpolate", ["linear"], ["zoom"], 9, 11, 13.5, 12.5],
         "text-anchor": "top", "text-offset": ["interpolate", ["linear"], ["zoom"], 8, ["literal", [0, 0.95]], 11, ["literal", [0, 1.2]], 14, ["literal", [0, 1.4]], 17, ["literal", [0, 1.55]]], "text-optional": true, "text-padding": 1,
@@ -388,12 +380,15 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     },
     /** Vehicles to draw; lineOnly when they are those of one selected line, shown then at every zoom. */
     async vehicles(features: Feature[], lineOnly = false) {
+      if (!lineOnly) {
+        drawn = drawnFrom(features.map(f => {
+          const [lon, lat] = (f.geometry as GeoJSON.Point).coordinates;
+          return { id: String(f.properties.trip || f.properties.id), lat, lon, live: !f.properties.estimated };
+        }), drawn);
+      }
+      for (const f of features) f.properties.from = lineOnly ? 0 : drawn.get(String(f.properties.trip || f.properties.id)) ?? 0;
       await set("vehicles", features);
       map.setLayerZoomRange("vehicles-icon", lineOnly ? 0 : VEHICLES_MIN_ZOOM, 24);
-      if (lineOnly !== allDrawn) {
-        allDrawn = lineOnly;
-        for (const [name, value] of Object.entries(crowd(lineOnly))) map.setLayoutProperty("vehicles-icon", name as "icon-padding", value);
-      }
     },
     fit(points: [number, number][], maxZoom = 15) {
       if (!points.length) return;
