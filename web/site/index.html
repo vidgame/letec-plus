@@ -161,23 +161,6 @@
       pause.addEventListener("click", () => { wanted = !wanted; apply(); });
       new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; apply(); }).observe(map);
       apply();
-      // The bus of the line follows the scroll from afar: it sets off gently, never hurries, and slows down to stop.
-      const rider = document.querySelector(".rider"), track = rider.parentElement;
-      let at = 0, speed = 0, last = 0, moving = false;
-      const ride = now => {
-        const step = Math.min(.05, (now - last) / 1000), box = track.getBoundingClientRect();
-        last = now;
-        const goal = Math.max(0, Math.min(box.height - 34, innerHeight * .42 - box.top));
-        speed += (2.6 * (goal - at) - 3.2 * speed) * step;
-        speed = Math.max(-420, Math.min(420, speed));
-        at += speed * step;
-        moving = Math.abs(goal - at) > .5 || Math.abs(speed) > 2;
-        rider.style.transform = `translateY(${at.toFixed(1)}px)`;
-        if (moving) requestAnimationFrame(ride);
-      };
-      const follow = () => { if (!moving && !matchMedia("(prefers-reduced-motion: reduce)").matches) { moving = true; last = performance.now(); requestAnimationFrame(ride); } };
-      addEventListener("scroll", follow, { passive: true });
-      addEventListener("resize", follow);
       // The board: with the network the wait and the delay, without it the timetable.
       const board = document.getElementById("board"), status = document.getElementById("status");
       network.hidden = document.getElementById("try").hidden = false;

@@ -46,7 +46,7 @@ test("a link followed from the keyboard puts the focus on the new view, not back
   await page.goto("./#p/0");
   await page.locator("#view a[href^='#t/']").first().focus();
   await page.keyboard.press("Enter");
-  await expect.poll(focused).toBe("Course");
+  await expect.poll(focused).toMatch(/^Course Vers /);
   await page.keyboard.press("Tab");
   await expect(page.locator("#view :focus")).toHaveCount(1); // Tab continues inside the view
   await page.goBack();

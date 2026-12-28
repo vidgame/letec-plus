@@ -57,10 +57,10 @@ button:focus-visible { outline: 3px solid var(--link); outline-offset: 4px; }
 
 main { padding: 0 var(--gutter); }
 .line { position: relative; }
-/* A bus rides down the line behind the scroll, unhurried (script of the page), as far as its last stop. In the line's
-   own colour, to stay in the background. */
+/* A small bus on the line, still on the screen while the page goes by, as far as its last stop. Left to the browser
+   (sticky): moved by a script, it lags behind the scroll. In the line's own colour, to stay in the background. */
 .track { position: absolute; z-index: 1; left: 14px; top: 26px; bottom: calc(-1 * (clamp(56px, 8vw, 110px) + clamp(30px, 3.4vw, 44px) * .54 + 17px)); width: 0; pointer-events: none; }
-.rider { position: absolute; top: 0; left: -17px; display: block; width: 34px; height: 34px; overflow: visible; will-change: transform; }
+.rider { position: sticky; top: 42vh; display: block; width: 34px; height: 34px; margin-left: -17px; overflow: visible; }
 .rider circle { fill: var(--rail); stroke: var(--bg); stroke-width: 3; }
 .rider path { fill: var(--bg); }
 .stop { position: relative; display: grid; grid-template-columns: minmax(0, 27em) minmax(0, 1fr); gap: clamp(32px, 6vw, 110px); align-items: center; max-width: 1240px; padding: clamp(56px, 8vw, 110px) 0 0 clamp(50px, 6vw, 88px); }
@@ -147,7 +147,7 @@ footer { display: grid; gap: 10px; padding: 34px var(--gutter) 44px; color: var(
   .board li { grid-template-columns: 44px 1fr auto; gap: 11px; padding: 12px 14px 9px; }
   .board > p { padding-inline: 14px; }
 }
-@media (prefers-reduced-motion: reduce) { .board * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .rider { position: static; } .board * { transition: none !important; } }
 @media (forced-colors: active) { .stop::before { background: CanvasText; } .button, .open-small { border: 2px solid; } }
 /* Clear of the slope. */
 @media (min-width: 861px) { .pitch p { max-width: min(32em, 40vw); } }

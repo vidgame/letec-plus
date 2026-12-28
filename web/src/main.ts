@@ -462,15 +462,10 @@ async function tripView(routeIndex: number, patternIndex: number, tripId: string
   selectedTrip = fullTripId(m, trip);
   const ids = [...pattern.stops].map(i => fullStopId(m, s, i));
   view.innerHTML = `
-    <div class="head"><a href="#" class="square" aria-label="Retour" data-back>${icon("back")}</a>
-      ${badge(r, "blue")}<h2>Course</h2>${sizeButton()}</div>
-    <div class="pad">
-      <div class="towards"><span class="grow">Vers ${esc(pattern.headsign)}</span>
-        <a class="square" href="#l/${r.index}/${pattern.index}/${date}/${encodeURIComponent(trip.id)}" aria-label="Fiche horaire de la ligne" title="Fiche horaire de la ligne">${icon("timetable")}</a></div>
-      <p class="muted small">${esc(longName(r))}</p>
-      <p class="muted small">Départ de ${esc(s.name[pattern.stops[position]])}</p>
-    </div>
-    ${TIMELINE_HEAD}<ol id="stops" class="timeline"></ol>`;
+    <div class="head trip-head"><a href="#" class="square" aria-label="Retour" data-back>${icon("back")}</a>
+      ${badge(r, "blue")}<h2><span class="sr-only">Course </span>Vers ${esc(headsignOf(s, pattern))}</h2>
+      <a class="square" href="#l/${r.index}/${pattern.index}/${date}/${encodeURIComponent(trip.id)}" aria-label="Fiche horaire de la ligne" title="Fiche horaire de la ligne">${icon("timetable")}</a>${sizeButton()}</div>
+    <ol id="stops" class="timeline"></ol>`;
   const coords = [...pattern.stops].map(i => [s.lon[i], s.lat[i]] as [number, number]);
   appMap.route([
     { type: "Feature", geometry: { type: "LineString", coordinates: coords }, properties: lineColour(r) },
@@ -1786,7 +1781,7 @@ const wide = () => window.innerWidth >= 800;
 type Sheet = "peek" | "half" | "full";
 const sheetHeights = (): Record<Sheet, number> => ({
   peek: Math.round(window.innerHeight * 0.3),
-  half: Math.round(window.innerHeight * 0.5),
+  half: Math.round(window.innerHeight * 0.54),
   full: window.innerHeight,
 });
 function setSheet(state: Sheet) {
@@ -2221,7 +2216,8 @@ async function route_() {
     }
     view.innerHTML = `<p class="empty">Impossible de charger les horaires${navigator.onLine ? "" : " hors ligne : ouvrez cette page une fois connecté"}.</p>`;
   }
-  view.scrollTop = 0;
+  // A trip has gone to the stop it is at.
+  if (kind !== "t") view.scrollTop = 0;
 }
 
 /** The map, or a stand-in (nomap.ts) when it cannot be shown: the rest of the site never depends on it. */
