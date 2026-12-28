@@ -13,7 +13,7 @@ const store = new Map<string, string>();
 };
 
 const { addDays, brusselsNow, clock, compactDate, daysBetween, epochOf } = await import("./time.ts");
-const { calendarRange, distanceMeters, fold, nearby, placeCentre, runs, searchPlaces, serviceDays } = await import("./data.ts");
+const { calendarRange, directions, distanceMeters, fold, nearby, placeCentre, runs, searchPlaces, serviceDays } = await import("./data.ts");
 const { dominantOnly, journeyKey, journeyMargin, journeyWalk, saveJourney, sortJourneys, walkMinutes } = await import("./planner.ts");
 const fav = await import("./favourites.ts");
 const { stepsOf } = await import("./follow.ts");
@@ -318,4 +318,11 @@ test("address search keeps places inside Belgium's box, deduplicates and caches"
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test("a direction of a line gathers its short trips, under the name of the usual one", () => {
+  const pattern = (index: number, direction: number, headsign: string, trips: number) =>
+    ({ index, route: 0, stops: Int32Array.of(1, 2), headsign, direction, trips: Array.from({ length: trips }, () => ({}) as never) });
+  const ways = directions([pattern(0, 1, "GENAPPE", 34), pattern(1, 0, "JUMET", 122), pattern(2, 1, "BRUXELLES", 128)]);
+  assert.deepEqual(ways.map(w => [w.main.headsign, w.patterns.map(p => p.index)]), [["JUMET", [1]], ["BRUXELLES", [0, 2]]]);
 });

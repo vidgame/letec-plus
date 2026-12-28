@@ -1,5 +1,17 @@
 # Notes de version — Halte, site web
 
+## Version 1.1 RC 3 (version candidate)
+
+**Nouveautés**
+
+- Sur téléphone, un bouton met la course, la fiche horaire ou l’arrêt en plein écran, et le ramène sous la carte.
+- Le numéro de ligne s’affiche sous les véhicules dès qu’ils apparaissent sur la carte, sans devoir zoomer.
+- Page de présentation : le petit bus qui descend la ligne suit le défilement plus doucement et se fait plus discret.
+
+**Corrections**
+
+- La fiche horaire montre toutes les courses d’un sens, y compris celles qui s’arrêtent avant le terminus habituel ou partent d’un autre arrêt, avec leur destination ou leur départ. Ouverte depuis un bus partiel, elle ne montrait que les courses identiques à la sienne.
+
 ## Version 1.1 RC 2 (version candidate)
 
 Retouches après les premiers essais de la 1.1.

@@ -57,6 +57,21 @@ test("the buses stand still when the system asks for less motion", async ({ page
   expect(await page.evaluate(paused)).toBe(true);
 });
 
+test("the bus of the line follows the scroll gently, and not at all with less motion", async ({ page }) => {
+  await page.goto("/");
+  const ridden = () => page.evaluate(() => new DOMMatrix(getComputedStyle(document.querySelector(".rider")!).transform).m42);
+  await page.evaluate(() => scrollTo(0, 1500));
+  await expect.poll(ridden).toBeGreaterThan(5);
+  // Still well behind, then there.
+  expect(await ridden()).toBeLessThan(700);
+  await expect.poll(ridden, { timeout: 10_000 }).toBeGreaterThan(900);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.reload();
+  await page.evaluate(() => scrollTo(0, 1500));
+  await page.waitForTimeout(300);
+  expect(await ridden()).toBe(0);
+});
+
 test("the board without the network: the timetable stays", async ({ page }) => {
   await page.goto("/");
   const board = page.locator("#board");

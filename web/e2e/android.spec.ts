@@ -76,6 +76,28 @@ test("the timetable opens on the next departure, turns round, and closes on the 
   await expect(page.locator("body.home")).toBeAttached();
 });
 
+test("a short trip opened from the stop leads to every departure of its direction", async ({ page }, info) => {
+  await open(page, "#p/0");
+  await page.locator("#deps a.dep", { hasText: "MARCINELLE" }).click();
+  await expect(page.locator("#view h2")).toHaveText("Course");
+  if (info.project.name === "phone") {
+    // The sheet to the whole screen from a button, and back.
+    const height = async () => (await page.locator("#panel").boundingBox())!.height;
+    await page.getByRole("button", { name: "Afficher en plein écran" }).click();
+    await expect.poll(height).toBe(page.viewportSize()!.height);
+    await page.getByRole("button", { name: "Réduire le panneau", exact: true }).click();
+    await expect.poll(height).toBeLessThan(page.viewportSize()!.height * 0.6);
+  } else await expect(page.locator(".sheet-size")).toBeHidden();
+  await page.getByRole("link", { name: "Fiche horaire de la ligne" }).click();
+  // Named after the usual end, the short trip chosen and told apart, the others there too.
+  await expect(page.locator(".towards a.grow")).toContainText("Vers COUILLET Bas");
+  await expect(page.locator("#trip-chips .on")).toHaveText(/12:05\s*→ MARCINELLE Église/);
+  await expect(page.locator(".origin")).toContainText("vers MARCINELLE Église");
+  for (const time of ["10:00", "12:00", "12:20"]) await expect(page.locator("#trip-chips").getByText(time, { exact: true })).toBeAttached();
+  await page.locator(".towards a.grow").click();
+  await expect(page.locator("#view .card").getByRole("link", { name: /Vers COUILLET Bas/ })).toContainText("Aussi vers MARCINELLE Église");
+});
+
 test("cancelled trips in a banner: the first four, then all of them", async ({ page }) => {
   const trips = ["0900", "1000", "1100", "1200", "1300"].map(time => ({ tripId: `gt:tec:52-0-${time}-W`, startDate: TODAY, routeId: "gr:tec:52", canceled: true }));
   await open(page, "#l/2/a", { trips });

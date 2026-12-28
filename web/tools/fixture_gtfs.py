@@ -8,6 +8,7 @@ Three lines around Charleroi, every day from 1 December 2026 to 31 January 2027:
   M1  CHARLEROI Gare du Sud (quai M) → CHARLEROI Ville Haute → GILLY Sart-Culpart, and back (metro)
 
 Weekdays: line 1 every 15 min, line 52 every 20 min, M1 every 10 min, from 05:00 to 23:50.
+One short trip of line 52, weekdays at 12:05, stops at MARCINELLE Église ("52-0-1205-W").
 Weekends: every 30 min. Trip ids are "<line>-<direction>-<HHMM>-<W|E>", e.g. "1-0-1000-W".
 
 Usage: python3 tools/fixture_gtfs.py --output dist/data   (or public/data for `npm run dev`)
@@ -75,6 +76,9 @@ def tables() -> dict[str, str]:
                         times.append(f"gt:tec:{trip_id},{hhmmss(t)},{hhmmss(t)},gs:tec:{stop},{sequence}")
                         if sequence <= len(gaps_in_order):
                             t += gaps_in_order[sequence - 1]
+    trips.append("gr:tec:52,W,gt:tec:52-0-1205-W,MARCINELLE Église,0")
+    times.append("gt:tec:52-0-1205-W,12:05:00,12:05:00,gs:tec:CGS2,1")
+    times.append("gt:tec:52-0-1205-W,12:10:00,12:10:00,gs:tec:MAR1,2")
     span = f"{FIRST:%Y%m%d},{LAST:%Y%m%d}"
     return {
         "routes.txt": "\n".join(routes) + "\n",
