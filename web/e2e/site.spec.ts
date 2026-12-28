@@ -11,6 +11,7 @@ test("presents the app to people and to search engines", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toContainText("bus TEC");
   await expect(page).toHaveTitle(new RegExp(APP_NAME));
+  await expect(page.getByRole("link", { name: APP_NAME, exact: true }).locator("svg")).toHaveAttribute("data-name", APP_NAME.toLowerCase());
   await expect(page.locator("link[rel=canonical]")).toHaveAttribute("href", SITE_URL);
   expect(await page.content()).not.toMatch(/%[A-Z_]+%/);
   const text = async (name: string) => (await page.request.get(name)).text();

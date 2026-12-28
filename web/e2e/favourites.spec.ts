@@ -25,7 +25,7 @@ test("a favourite line", async ({ page }) => {
   await page.locator("#view").getByRole("link", { name: /Ligne M1/ }).click();
   await page.getByRole("button", { name: "Ajouter la ligne aux favoris" }).click();
   await page.goto("./#f");
-  await expect(page.locator("#view")).toContainText("Charleroi - Gilly");
+  await expect(page.locator("#view")).toContainText("Charleroi · Gilly");
 });
 
 test("a favourite journey, and step-by-step tracking that survives a reload", async ({ page }) => {

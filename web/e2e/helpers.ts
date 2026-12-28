@@ -1,5 +1,5 @@
 // Shared set-up of the end-to-end tests: a fixed clock and answers for everything outside the site.
-import type { BrowserContext, Page } from "@playwright/test";
+import { expect, type BrowserContext, type Page } from "@playwright/test";
 import { encodeFeed, type AlertSpec, type TripUpdateSpec, type VehicleSpec } from "./gtfsrt.ts";
 
 /** Monday 14 December 2026, 10:00 in Brussels: weekday timetable of the fixture network. */
@@ -34,6 +34,14 @@ export async function answerOutside(context: BrowserContext | Page, live: Live =
       properties: { name: "Rue de la Montagne", street: "Rue de la Montagne", housenumber: "12", city: "Charleroi", postcode: "6000", countrycode: "BE", osm_key: "place", osm_value: "house" },
     }] }),
   }));
+}
+
+/** From a line's timetable, chooses a direction, as a user does: the blue card, then the list of directions. */
+export async function chooseDirection(page: Page, towards: RegExp) {
+  await page.locator(".towards a.grow").click();
+  await expect(page.locator("#view h2")).toContainText("Sens de circulation");
+  await page.locator("#view .card").getByRole("link", { name: towards }).click();
+  await expect(page.locator("#view h2")).toContainText("Fiche horaire");
 }
 
 /** Opens the site at `hash` with the fixed clock and the outside answered. */

@@ -1,5 +1,21 @@
 # Notes de version — Halte, site web
 
+## Version 1.1 RC 1 (version candidate)
+
+Nouvelle présentation, surtout sur téléphone, proche de celle de l’application Android.
+
+**Nouveautés**
+
+- Sur téléphone, le site reprend la présentation de l’application Android : en-tête avec le logo et les réglages, carte avec le bouton « Véhicules » et le nombre de véhicules visibles, raccourcis « Arrêts proches », « Horaires » et « Favoris » en bas de l’écran. La recherche unique (arrêt, ligne, adresse ou itinéraire) reste en haut.
+- « Rechercher », « Favoris » et les réglages s’ouvrent en pleine page sur téléphone ; un arrêt ou une fiche horaire s’ouvre sous la carte. La carte s’agrandit d’une touche.
+- Le logo fait partie du nom : « halte » s’écrit en lettres dessinées du même trait que son « h » en forme de ligne de bus, dans l’app et sur la page de présentation.
+- Une ligne ouvre directement sa fiche horaire, sur le prochain départ : inversion du sens d’une touche, choix des autres sens, et bandeau des courses supprimées.
+- Étoile à côté de chaque ligne dans les listes, pour l’ajouter aux favoris ou l’en retirer sans l’ouvrir.
+
+**Corrections**
+
+- À l’ouverture d’une fiche horaire, la carte montre tout de suite les seuls véhicules de la ligne, au lieu de tous ceux du réseau pendant quelques secondes.
+
 ## Version 1.0 RC 1 (version candidate)
 
 Le site sort de la phase alpha : toutes les fonctions sont là, il reste la dernière série de vérifications avant la version 1.0. La pastille « Bêta » le rappelle à côté de la recherche.

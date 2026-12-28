@@ -1,5 +1,5 @@
 // MapLibre map: OpenFreeMap tiles (free, no key), served stops, live vehicles and the selected trip or journey.
-import { AttributionControl, GeolocateControl, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl, type IControl, type GeoJSONSource, type LngLatBoundsLike, type MapLayerMouseEvent, type StyleSpecification, type ExpressionSpecification } from "maplibre-gl";
+import { AttributionControl, GeolocateControl, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl, type GeoJSONSource, type LngLatBoundsLike, type MapLayerMouseEvent, type StyleSpecification, type ExpressionSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 // MapLibre looks for its worker next to its own file; once bundled it has to be told where Vite put it.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
@@ -7,7 +7,7 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 setWorkerUrl(workerUrl);
 import type { Stops } from "./data.ts";
 import { detailedMap } from "./favourites.ts";
-import { METRO, NAVY } from "./palette.ts";
+import { METRO, NAVY, ROUTE_LINE } from "./palette.ts";
 import { toast } from "./toast.ts";
 
 // Android app colours (res/values/colors.xml): transit_primary and explorer_forest.
@@ -23,20 +23,6 @@ const OWN_SOURCES = ["stops", "route", "vehicles", "me"];
 function stored<T>(key: string): T | null {
   try { return JSON.parse(localStorage.getItem(key) ?? "null") as T | null; } catch { return null; }
 }
-
-/** The round "Itinéraire" button of the map, as in Google Maps: it opens the itinerary planner. */
-const directionsButton: IControl = {
-  onAdd() {
-    // A landmark of its own, as the shortcuts and the settings: on phones it floats over the map, outside the panel.
-    const box = document.createElement("nav");
-    box.className = "maplibregl-ctrl fab-ctrl";
-    box.setAttribute("aria-label", "Itinéraire");
-    box.innerHTML = `<a href="#j" class="fab" aria-label="Itinéraire" title="Itinéraire">
-      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 21.5 12 12 21.5 2.5 12z"/><path d="M9 14v-2.5a1.5 1.5 0 0 1 1.5-1.5H15m-2-2 2 2-2 2"/></svg></a>`;
-    return box;
-  },
-  onRemove() {},
-};
 
 export type Feature = GeoJSON.Feature<GeoJSON.Geometry, Record<string, unknown>>;
 const empty = (): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", features: [] });
@@ -87,21 +73,22 @@ const WALLONIA: LngLatBoundsLike = [[2.85, 49.5], [6.4, 50.8]];
 
 export const isWide = () => window.innerWidth >= 800;
 
-/** Room the floating search, shortcuts and panel take over the map, so fitted things land in the free part. */
+/** Room the header, the vehicle button and the panel take over the map, so fitted things land in the free part. */
 function visiblePadding() {
   const margin = 30;
-  const top = (document.getElementById("chips")?.getBoundingClientRect().bottom ?? 0) + margin;
-  const panelBox = document.getElementById("panel");
-  const panel = panelBox && getComputedStyle(panelBox).display !== "none" ? panelBox.getBoundingClientRect() : null;
+  const box = document.getElementById("map")!.getBoundingClientRect();
+  const home = document.body.classList.contains("home");
   if (isWide()) {
-    // The panel is on the left, except the settings, opened on the right under the gear.
-    const onRight = !!panel && panel.left > window.innerWidth / 2;
-    return onRight
-      ? { top, bottom: margin, left: margin, right: Math.max(0, window.innerWidth - panel.left) + margin + 50 }
-      : { top, bottom: margin, right: margin + 50, left: Math.max(0, panel?.right ?? 0) + margin };
+    const panel = document.getElementById("panel")!.getBoundingClientRect();
+    const covered = home || document.body.classList.contains("panel-right") ? document.getElementById("top")!.getBoundingClientRect().right : panel.right;
+    return { top: margin + 50, bottom: margin, right: margin + 50, left: Math.max(0, covered) + margin };
   }
-  const bottom = panel ? Math.max(0, window.innerHeight - panel.top) : 0;
-  return { top, bottom: bottom + margin, left: margin, right: margin };
+  // The sheet slides: its height once in place, not the one it has while moving. A page over the whole map (search)
+  // leaves it at half height when the map is asked for.
+  const share = home ? 0 : document.body.dataset.sheet === "peek" ? 0.3 : 0.5;
+  const sheetTop = window.innerHeight * (1 - share);
+  const bottom = Math.max(0, box.bottom - sheetTop);
+  return { top: margin + 50, bottom: bottom + 20, left: margin, right: margin + 50 };
 }
 
 /** MapLibre's words in French (its default locale is English). */
@@ -135,9 +122,8 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     // The site is in French: MapLibre's buttons, map and markers were announced in English ("Zoom in", "Map marker").
     locale: FRENCH,
   });
-  // As in Google Maps, every map button bottom right, on phones too (where they ride above the sheet): from the
-  // bottom up, the credits, the itinerary button (phones only: computers keep it in the search bar), zoom, then
-  // "my position".
+  // As in the Android app: zoom above "my position" bottom right (on phones they ride above the sheet), the credits
+  // bottom left.
   const corner = "bottom-right";
   const attribution = new AttributionControl({ compact: true, customAttribution: "Horaires : LETEC – Open Data (CC BY 4.0)" });
   // No accuracy circle: a computer without GPS is only located to a few kilometres, and MapLibre would draw a
@@ -151,10 +137,9 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     map.easeTo({ center: [e.coords.longitude, e.coords.latitude], zoom: accuracy > 3000 ? 13 : 14.5, duration: 600 });
     toast(`Position approximative, à ${accuracy >= 1000 ? `${Math.round(accuracy / 1000)} km` : `${Math.round(accuracy / 100) * 100} m`} près : cet appareil n’a pas de GPS.`);
   });
-  map.addControl(attribution, corner);
-  map.addControl(directionsButton, corner);
-  map.addControl(new NavigationControl({ showCompass: false }), corner);
+  map.addControl(attribution, "bottom-left");
   map.addControl(geolocate, corner);
+  map.addControl(new NavigationControl({ showCompass: false }), corner);
 
   // "Véhicules" chip: live vehicles can be hidden to read the map. Remembered per browser.
   let showVehicles = stored<boolean>("letec.vehicles") !== false;
@@ -183,7 +168,7 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     map.addSource("route", { type: "geojson", data: empty() });
     map.addSource("vehicles", { type: "geojson", data: empty() });
     map.addSource("me", { type: "geojson", data: empty() });
-    // The selected route is drawn in the app blue over a white casing, as on the phone; a journey has one colour per
+    // The selected route is drawn navy (metro: purple) over a white casing, as on the phone; a journey has one colour per
     // leg ("color") and dotted walks ("walk").
     const isLine: ExpressionSpecification = ["==", ["geometry-type"], "LineString"];
     map.addLayer({
@@ -199,13 +184,13 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     map.addLayer({
       id: "route-line", type: "line", source: "route", filter: ["all", isLine, ["!", ["to-boolean", ["get", "walk"]]]],
       layout: { "line-cap": "round", "line-join": "round" },
-      paint: { "line-color": ["coalesce", ["get", "color"], PRIMARY], "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3.5, 16, 6] },
+      paint: { "line-color": ["coalesce", ["get", "color"], ROUTE_LINE], "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3.5, 16, 6] },
     });
     map.addLayer({
       id: "stops", type: "circle", source: "stops", minzoom: 13, filter: ["!", ["get", "metro"]],
       paint: {
         "circle-radius": ["interpolate", ["linear"], ["zoom"], 13, 2.5, 17, 7],
-        "circle-color": "#ffffff", "circle-stroke-color": NAVY, "circle-stroke-width": 1.5,
+        "circle-color": "#ffffff", "circle-stroke-color": "#3154c9", "circle-stroke-width": 1.8,
       },
     });
     // Metro stations stand out (purple, as in the Android app) and show up earlier: there are few of them.
@@ -236,7 +221,7 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
       paint: { "circle-radius": 8, "circle-color": "#1a73e8", "circle-stroke-color": "#ffffff", "circle-stroke-width": 3 },
     });
     // Vehicles, as in the Android app: a disc with a bus, tram or metro pictogram (navy, the metro purple); a white
-    // disc ringed in colour when the position is estimated from the timetable; the line number next to the pictogram
+    // disc ringed in colour when the position is estimated from the timetable; the line number under the pictogram
     // once there is room. Always pictograms, never bare dots that read as stops. The selected vehicle is drawn blue,
     // large and on top.
     addIcons();
@@ -246,7 +231,7 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
         "icon-image": ["concat", "letec-", ["get", "icon"]], "icon-size": ["interpolate", ["linear"], ["zoom"], 8, 0.5, 12.5, 0.72, 16, 0.95],
         "icon-allow-overlap": true, "icon-ignore-placement": true,
         "text-field": ["step", ["zoom"], "", 13.5, ["get", "line"]], "text-font": ["Noto Sans Bold"], "text-size": 12,
-        "text-anchor": "left", "text-offset": [1.15, 0], "text-optional": true, "text-padding": 1,
+        "text-anchor": "top", "text-offset": [0, 1.15], "text-optional": true, "text-padding": 1,
         "symbol-sort-key": ["case", ["get", "faded"], 0, 1],
       },
       paint: {
@@ -258,7 +243,7 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
       id: "vehicles-selected", type: "symbol", source: "vehicles", filter: ["get", "selected"],
       layout: {
         "icon-image": ["concat", "letec-", ["get", "icon"]], "icon-size": 1.1, "icon-allow-overlap": true, "icon-ignore-placement": true,
-        "text-field": ["get", "line"], "text-font": ["Noto Sans Bold"], "text-size": 14, "text-anchor": "left", "text-offset": [1.3, 0],
+        "text-field": ["get", "line"], "text-font": ["Noto Sans Bold"], "text-size": 14, "text-anchor": "top", "text-offset": [0, 1.25],
         "text-allow-overlap": true, "text-ignore-placement": true,
       },
       paint: { "text-color": PRIMARY, "text-halo-color": DARK ? "#121620" : "#ffffff", "text-halo-width": 2 },

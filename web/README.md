@@ -1,10 +1,10 @@
-# Halte, site web (version candidate 1.0)
+# Halte, site web (version candidate 1.1)
 
 *Horaires de bus en Wallonie, application non officielle.* Anciennement LETEC+, puis Interligne ; « Halte », compris en français comme en néerlandais, est un nom provisoire.
 
 Version web et PWA de l’application : carte, recherche d’arrêts, de lignes et d’adresses, prochains départs avec retards en direct (et les jours suivants quand rien ne passe bientôt), détail d’une course, véhicules en direct, itinéraires jusqu’à 4 correspondances avec tris et retards en direct, suivi pas à pas, repère par appui long sur la carte, fiches horaires par date et tous sens, infos trafic, favoris (arrêts, lignes, trajets), et horaires disponibles hors ligne.
 
-C’est la **version candidate 1.0** (`1.0.0-rc.1`) : tout ce qui est décrit ici est vérifié par des tests de bout en bout dans Chromium (téléphone et ordinateur) à chaque modification. L’étiquette « Bêta » à côté du logo ouvre une page qui le dit. Nouveautés et corrections : [notes de version](CHANGELOG.md).
+C’est la **version candidate 1.1** (`1.1.0-rc.1`) : tout ce qui est décrit ici est vérifié par des tests de bout en bout dans Chromium (téléphone et ordinateur) à chaque modification. L’étiquette « Bêta » à côté du logo ouvre une page qui le dit. Nouveautés et corrections : [notes de version](CHANGELOG.md).
 
 ## Aucun serveur à faire tourner
 
@@ -67,6 +67,7 @@ Ne pas renommer : les clés `letec.*` du stockage local et les caches `letec-*` 
 | `timetable.spec.ts` | recherche, départs avec retards en direct, filtre par ligne, course, relais en panne, lignes et métro, infos trafic, adresse |
 | `journey.spec.ts` | itinéraire tapé dans la recherche, correspondance, métro direct, « Arriver à… » |
 | `favourites.spec.ts` | arrêt, ligne et trajet favoris après rechargement, suivi pas à pas qui survit au rechargement |
+| `android.spec.ts` | présentation reprise de l’app Android : raccourcis, pages et panneau sur téléphone, carte agrandie, fiche horaire (sens, fermeture, courses supprimées), étoiles des listes |
 | `offline.spec.ts` | un arrêt ouvert une seule fois marche hors ligne (service worker) |
 | `nomap*.spec.ts` | le site marche sans WebGL2 et sans la bibliothèque de carte |
 | `identity.spec.ts` | nom, sous-titre et logo de l’app dans la page et le manifest, carte de l’app Android, adresse pour les moteurs de recherche |

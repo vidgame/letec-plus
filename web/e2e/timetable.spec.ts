@@ -1,6 +1,6 @@
 // Stops, lines and trips of the fixture network (tools/fixture_gtfs.py) at 10:00 on Monday 14 December 2026.
 import { test, expect } from "@playwright/test";
-import { open, TODAY } from "./helpers.ts";
+import { chooseDirection, open, TODAY } from "./helpers.ts";
 
 test.beforeEach(async ({ page }) => {
   page.on("pageerror", error => { throw error; });
@@ -39,8 +39,8 @@ test("relay down: theoretical times, and the reason said plainly", async ({ page
 test("line, direction and timetable", async ({ page }) => {
   await open(page, "#ln");
   await page.locator("#view").getByRole("link", { name: /Ligne 52/ }).click();
-  await expect(page.locator("#view")).toContainText("Charleroi - Couillet");
-  await page.locator("#view").getByRole("link", { name: /Vers COUILLET Bas/ }).click();
+  // Straight to the timetable, as in the app; the direction is changed from it.
+  await chooseDirection(page, /Vers COUILLET Bas/);
   for (const stop of ["CHARLEROI Gare du Sud", "MARCINELLE Église", "COUILLET Bas"]) await expect(page.locator("#view")).toContainText(stop);
 });
 

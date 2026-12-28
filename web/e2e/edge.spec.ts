@@ -1,6 +1,6 @@
 // Edge cases on the fixture network: night without buses, a cancelled trip, a shared journey link, timetables by date.
 import { test, expect } from "@playwright/test";
-import { answerOutside, open, TODAY } from "./helpers.ts";
+import { answerOutside, chooseDirection, open, TODAY } from "./helpers.ts";
 
 test.beforeEach(async ({ page }) => {
   page.on("pageerror", error => { throw error; });
@@ -29,7 +29,7 @@ test("a timetable that has run out says so instead of looking like a quiet stop"
   await page.goto("./#p/0");
   await expect(page.locator("#deps a.dep").first()).toBeVisible();
   await page.goto("./#l/0");
-  await expect(page.locator("#view h3")).toHaveText("Directions");
+  await expect(page.locator("#view h3")).toHaveText("Départs");
   await expect(page.locator("#view .coverage")).toHaveCount(0);
 });
 
@@ -109,7 +109,7 @@ test("a broken shared link says so and opens the planner", async ({ page }) => {
 test("line timetable: next day, and the weekend timetable on Saturday", async ({ page }) => {
   await open(page, "#ln");
   await page.locator("#view").getByRole("link", { name: /Ligne 1\b/ }).click();
-  await page.locator("#view").getByRole("link", { name: /Vers CHARLEROI Gare du Sud/ }).click();
+  await chooseDirection(page, /Vers CHARLEROI Gare du Sud/);
   await expect(page.locator("#trip-chips")).toContainText("05:15");
   for (const day of ["15", "16", "17", "18", "19"]) {
     await page.getByRole("link", { name: "Jour suivant" }).click();
@@ -138,7 +138,7 @@ test.describe("a device in another time zone", () => {
     await expect(page.locator("#deps a.dep").first()).toContainText("10:00");
     await open(page, "#ln");
     await page.locator("#view").getByRole("link", { name: /Ligne 1\b/ }).click();
-    await page.locator("#view").getByRole("link", { name: /Vers CHARLEROI Gare du Sud/ }).click();
+    await chooseDirection(page, /Vers CHARLEROI Gare du Sud/);
     await expect(page.locator(".day span")).toContainText("lun");
     await expect(page.locator("#trip-chips")).toContainText("05:15");
     await page.getByRole("link", { name: "Jour suivant" }).click();

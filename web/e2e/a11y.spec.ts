@@ -3,12 +3,12 @@ import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { open } from "./helpers.ts";
 
-const VIEWS = ["", "#p/0", "#l/0", "#l/2/0", "#l/2/a", "#ln", "#i", "#f", "#o", "#a", "#j/4/6", "#n", "#m/50.411/4.444/Ici"];
+const VIEWS = ["", "#p/0", "#l/0", "#l/2/0", "#l/2/a", "#l/2/d", "#ln", "#i", "#f", "#o", "#a", "#j/4/6", "#n", "#m/50.411/4.444/Ici"];
 // Every rule but one: axe takes the app's addresses ("#l/2/a/…", links between views) for skip links to an element of
 // the page, which they are not.
 const counts = (v: { id: string }) => v.id !== "skip-link";
 
-// Thirteen views and a trip, each scanned by axe: longer than the default 30 s on a loaded machine.
+// Fourteen views and a trip, each scanned by axe: longer than the default 30 s on a loaded machine.
 test.describe.configure({ timeout: 90_000 });
 
 for (const scheme of ["light", "dark"] as const) {
@@ -41,7 +41,7 @@ test("a link followed from the keyboard puts the focus on the new view, not back
   const focused = () => page.evaluate(() => document.activeElement === document.body ? "body" : document.activeElement?.textContent?.trim() ?? "");
   await page.locator("#view a[href^='#l/']").first().focus();
   await page.keyboard.press("Enter");
-  await expect.poll(focused).toBe("1 Ligne 1");
+  await expect.poll(focused).toBe("Ligne M1 Fiche horaire");
   // A departure, then back to the stop with the browser.
   await page.goto("./#p/0");
   await page.locator("#view a[href^='#t/']").first().focus();
@@ -58,6 +58,9 @@ test("search results and suggestions: valid for screen readers, walked with the 
   const serious = async () => (await new AxeBuilder({ page }).exclude(".maplibregl-canvas").analyze()).violations
     .filter(counts).map(v => `${v.id}: ${v.nodes.map(n => n.target.join(" ")).join(", ")}`);
   const focused = () => page.evaluate(() => document.activeElement?.id || document.activeElement?.textContent?.trim().slice(0, 25) || "");
+
+  // MapLibre names this button only once the browser has answered about the location permission.
+  await expect(page.locator(".maplibregl-ctrl-geolocate")).toHaveAttribute("aria-label", /position/i);
 
   // The search: down into the results, between them, and back up to the field.
   await page.locator("#q").fill("charleroi");
@@ -82,6 +85,8 @@ test("search results and suggestions: valid for screen readers, walked with the 
   await field.fill("gare");
   const suggestion = page.locator("#suggest .row").first();
   await expect(suggestion).toBeVisible();
+  // The places arrive after the stops: wait for them, or the second row depends on the machine's speed.
+  await expect(page.locator("#addr button.row")).toBeVisible();
   expect(await serious()).toEqual([]);
   await page.keyboard.press("ArrowDown");
   await expect(suggestion).toBeFocused();

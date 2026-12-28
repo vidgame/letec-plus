@@ -23,8 +23,10 @@ p { margin: 0; text-wrap: pretty; }
 
 .hero { position: relative; overflow: hidden; background: var(--blue); color: #fff; }
 .hero header { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; padding: 22px var(--gutter); }
-.brand { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; color: #fff; font-size: 24px; font-weight: 800; letter-spacing: -.01em; text-decoration: none; }
-.brand img { margin-left: -8px; }
+.brand { display: inline-flex; align-items: center; min-height: 44px; color: #fff; text-decoration: none; }
+/* The name in drawn letters, as in the app's header (../index.html). */
+.brand svg { display: block; height: 28px; width: auto; fill: none; stroke: currentColor; stroke-width: 58; stroke-linecap: round; stroke-linejoin: round; }
+.brand .terminus { stroke-width: 34; }
 .open-small { display: inline-flex; align-items: center; min-height: 44px; padding: 3px 18px 0; border-radius: 22px; background: #191e2b; color: #fff; font-size: 17px; font-weight: 700; text-decoration: none; }
 .pitch { position: relative; z-index: 2; width: min(47%, 640px); margin-left: var(--gutter); padding: clamp(40px, 8vh, 90px) 0 clamp(64px, 12vh, 130px); }
 .pitch h1 { font-size: clamp(46px, 6.3vw, 98px); font-weight: 900; line-height: .98; letter-spacing: -.035em; }
