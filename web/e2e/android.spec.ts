@@ -81,16 +81,24 @@ test("a short trip opened from the stop leads to every departure of its directio
   await page.locator("#deps a.dep", { hasText: "MARCINELLE" }).click();
   await expect(page.locator("#view h2")).toHaveText("Course Vers MARCINELLE Église");
   if (info.project.name === "phone") {
+    // The map has the top of the screen to itself, search box included, and more than half of it.
+    await expect(page.locator("#q")).toBeHidden();
+    expect((await page.locator("#map").boundingBox())!.y).toBe(0);
     // The sheet to the whole screen from a button, and back.
     const height = async () => (await page.locator("#panel").boundingBox())!.height;
+    await expect.poll(height).toBeLessThan(page.viewportSize()!.height * 0.45);
     await page.getByRole("button", { name: "Afficher en plein écran" }).click();
     await expect.poll(height).toBe(page.viewportSize()!.height);
     await page.getByRole("button", { name: "Réduire le panneau", exact: true }).click();
     await expect.poll(height).toBeLessThan(page.viewportSize()!.height * 0.6);
-  } else await expect(page.locator(".sheet-size")).toBeHidden();
+  } else {
+    await expect(page.locator(".sheet-size")).toBeHidden();
+    await expect(page.locator("#q")).toBeVisible();
+  }
   await page.getByRole("link", { name: "Fiche horaire de la ligne" }).click();
   // Named after the usual end, the short trip chosen and told apart, the others there too.
   await expect(page.locator(".towards a.grow")).toContainText("Vers COUILLET Bas");
+  await expect(page.locator("#q")).toBeVisible();
   await expect(page.locator("#trip-chips .on")).toHaveText(/12:05\s*→ MARCINELLE Église/);
   await expect(page.locator(".origin")).toContainText("vers MARCINELLE Église");
   for (const time of ["10:00", "12:00", "12:20"]) await expect(page.locator("#trip-chips").getByText(time, { exact: true })).toBeAttached();
@@ -100,7 +108,7 @@ test("a short trip opened from the stop leads to every departure of its directio
 
 test("a trip opens on the stop it is at, not on the first one", async ({ page }, info) => {
   test.skip(info.project.name !== "phone", "phone layout");
-  await page.setViewportSize({ width: 390, height: 430 });
+  await page.setViewportSize({ width: 390, height: 480 });
   await open(page, "#t/0/0/1-0-1000-W/2026-12-14/3");
   await expect(page.locator("#stops .here")).toBeInViewport({ ratio: 1 });
   await expect.poll(() => page.locator("#view").evaluate(v => v.scrollTop)).toBeGreaterThan(0);
