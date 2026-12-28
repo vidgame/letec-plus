@@ -68,10 +68,11 @@ Ne pas renommer : les clés `letec.*` du stockage local et les caches `letec-*` 
 | `journey.spec.ts` | itinéraire tapé dans la recherche, correspondance, métro direct, « Arriver à… » |
 | `favourites.spec.ts` | arrêt, ligne et trajet favoris après rechargement, suivi pas à pas qui survit au rechargement |
 | `android.spec.ts` | présentation reprise de l’app Android : raccourcis, pages et panneau sur téléphone, carte agrandie, fiche horaire (sens, fermeture, courses supprimées), étoiles des listes |
+| `gestures.spec.ts` | la carte au doigt sur téléphone : elle s’arrête où on la laisse après un pincement ou un glissement rapide |
 | `offline.spec.ts` | un arrêt ouvert une seule fois marche hors ligne (service worker) |
 | `nomap*.spec.ts` | le site marche sans WebGL2 et sans la bibliothèque de carte |
 | `identity.spec.ts` | nom, sous-titre et logo de l’app dans la page et le manifest, carte de l’app Android, adresse pour les moteurs de recherche |
-| `site.spec.ts` | page de présentation : textes, accessibilité, anciens liens menés à l’app, relève de l’ancien service worker |
+| `site.spec.ts` | page de présentation : textes, accessibilité, bus animés (arrêt, animations réduites), tableau sans réseau, anciens liens menés à l’app, relève de l’ancien service worker |
 | `update.spec.ts` | nouveaux horaires ou nouvelle version publiés pendant que la page reste ouverte |
 | `edge.spec.ts` | nuit sans bus, horaires arrivés à leur fin, adresses d’arrêt et de ligne gardées d’un ancien horaire, course supprimée, lien de trajet partagé, fiche horaire par jour, adresses inconnues |
 | `views.spec.ts` | une vue quittée avant l’arrivée de ses données ne remplace pas celle ouverte depuis |
