@@ -107,7 +107,7 @@ test("a place's centre is the mean of its stops", () => {
 });
 
 // ---------------------------------------------------------------- calendar
-const metaFixture = (services: string[]) => ({ published: "", day0: "2026-12-01", tripPrefix: "", stopPrefix: "", services, routes: [] });
+const metaFixture = (services: string[]) => ({ published: "", day0: "2026-12-01", networks: [], services, routes: [] });
 
 test("services run only on their days, never before day0 or past the calendar", () => {
   const m = metaFixture(["0110", "1"]);
@@ -217,6 +217,11 @@ test("favourite lines and journeys toggle and survive bad stored data", () => {
   assert.deepEqual(fav.favouriteLines().map(l => l.routeId), ["r2", "r1"], "newest first");
   assert.equal(fav.toggleFavouriteLine({ routeId: "r1", short: "1" }), false);
   assert.deepEqual(fav.favouriteLines().map(l => l.routeId), ["r2"]);
+
+  // A new edition of a line's timetable changes its id: the favourite follows, once.
+  fav.toggleFavouriteLine({ routeId: "r2-1", short: "2" });
+  fav.renewFavouriteLines(id => id === "r2-1" ? "r2" : undefined);
+  assert.deepEqual(fav.favouriteLines(), [{ routeId: "r2", short: "2" }]);
 
   const j = { from: { label: "A", ref: { kind: "stop" as const, stopId: "s0" } }, to: { label: "B", ref: { kind: "point" as const, lat: 50.4, lon: 4.4 } } };
   assert.equal(fav.toggleFavouriteJourney(j), true);
@@ -342,12 +347,4 @@ test("a GPS position replaces the timetable estimate of the same vehicle only", 
   assert.equal(left([bus("", "1")]), "c", "a position without trip hides its line");
   assert.equal(left([bus("unknown", "1")]), "bc", "a trip missing from the timetable hides the estimate within 500 m");
   assert.equal(left([bus("unknown", "2", 50.42)]), "abc", "but not those of other lines, nor farther ones");
-});
-
-test("lines around the map: those with a stop on screen, margin included", async () => {
-  const { routesInside, widen } = await import("./estimates.ts");
-  const s = { lat: Float64Array.of(50.40, 50.46, 51), lon: Float64Array.of(4.44, 4.44, 4.44), routes: [[1, 2], [2, 3], [4]] };
-  const screen = { south: 50.35, west: 4.4, north: 50.45, east: 4.5 };
-  assert.deepEqual(routesInside(s, screen).sort(), [1, 2]);
-  assert.deepEqual(routesInside(s, widen(screen, 0.25)).sort(), [1, 2, 3]);
 });

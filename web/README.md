@@ -1,23 +1,23 @@
-# Halte, site web (version candidate 1.1)
+# Halte, site web (version candidate 1.2)
 
 *Horaires de bus en Wallonie, application non officielle.* Anciennement LETEC+, puis Interligne ; « Halte », compris en français comme en néerlandais, est un nom provisoire.
 
 Version web et PWA de l’application : carte, recherche d’arrêts, de lignes et d’adresses, prochains départs avec retards en direct (et les jours suivants quand rien ne passe bientôt), détail d’une course, véhicules en direct, itinéraires jusqu’à 4 correspondances avec tris et retards en direct, suivi pas à pas, repère par appui long sur la carte, fiches horaires par date et tous sens, infos trafic, favoris (arrêts, lignes, trajets), et horaires disponibles hors ligne.
 
-C’est la **version candidate 1.1** (`1.1.0-rc.1`) : tout ce qui est décrit ici est vérifié par des tests de bout en bout dans Chromium (téléphone et ordinateur) à chaque modification. L’étiquette « Bêta » à côté du logo ouvre une page qui le dit. Nouveautés et corrections : [notes de version](CHANGELOG.md).
+C’est la **version candidate 1.2** (`1.2.0-rc.1`) : tout ce qui est décrit ici est vérifié par des tests de bout en bout dans Chromium (téléphone et ordinateur) à chaque modification. L’étiquette « Bêta » à côté du logo ouvre une page qui le dit. Nouveautés et corrections : [notes de version](CHANGELOG.md).
 
 ## Aucun serveur à faire tourner
 
 | Besoin | Solution | Coût |
 | --- | --- | --- |
-| Horaires | `tools/build_data.py` convertit le GTFS TEC en fichiers JSON statiques (≈ 23 Mo bruts, **≈ 2,3 Mo compressés** pour tout le réseau) | GitHub Actions |
+| Horaires | `tools/build_data.py` convertit le GTFS TEC en fichiers JSON statiques (**≈ 1 Mo compressé** pour tout le réseau, puis seulement ce qui change) | GitHub Actions |
 | Site | Fichiers statiques (Vite + TypeScript, sans framework) | GitHub Pages ou Cloudflare Pages, gratuits |
 | Temps réel | Le relais existant (`server/cloudflare`), qui partage déjà un cache entre tous les utilisateurs | Offre gratuite Cloudflare |
 | Itinéraires, recherche | Calculés dans le navigateur | 0 |
 | Carte | OpenFreeMap (tuiles vectorielles gratuites, sans clé), fond simple ou détaillé | 0 |
 | Adresses | Photon (komoot, données OpenStreetMap) : seul le texte tapé est envoyé, jamais la position | 0 |
 
-Le navigateur ne télécharge que les lignes qui passent par les arrêts consultés (fichier `r/<ligne>.json`, quelques Ko chacun). Le service worker les garde : un arrêt déjà consulté marche sans réseau, dès la première visite (la page lui passe les fichiers lus avant qu’il ne prenne la main). **Réglages → Télécharger tous les horaires** rend tout le réseau disponible hors ligne.
+À la première visite, l’app télécharge d’abord les arrêts et les lignes consultées (quelques Ko chacune), puis, une fois la carte affichée, toutes les lignes en un fichier. Le service worker garde le tout : l’app marche sans réseau, et les véhicules sans GPS sont placés partout d’après les horaires. Avec l’économiseur de données, seul ce qui est consulté est téléchargé.
 
 ## Présentation et app
 
@@ -65,7 +65,7 @@ Ne pas renommer : les clés `letec.*` du stockage local et les caches `letec-*` 
 | Fichier | Ce qui est vérifié |
 | --- | --- |
 | `timetable.spec.ts` | recherche, départs avec retards en direct, filtre par ligne, course, relais en panne, lignes et métro, infos trafic, adresse |
-| `estimates.spec.ts` | véhicules sans GPS placés d’après les horaires, remplacés par leur position GPS, course supprimée, relais en panne |
+| `estimates.spec.ts` | véhicules sans GPS placés d’après les horaires sur tout le réseau, remplacés par leur position GPS, course supprimée, relais lent ou en panne, économiseur de données |
 | `journey.spec.ts` | itinéraire tapé dans la recherche, correspondance, métro direct, « Arriver à… » |
 | `favourites.spec.ts` | arrêt, ligne et trajet favoris après rechargement, suivi pas à pas qui survit au rechargement |
 | `android.spec.ts` | présentation reprise de l’app Android : raccourcis, pages et panneau sur téléphone, carte agrandie, fiche horaire (sens, fermeture, courses supprimées), étoiles des listes |
@@ -75,12 +75,12 @@ Ne pas renommer : les clés `letec.*` du stockage local et les caches `letec-*` 
 | `identity.spec.ts` | nom, sous-titre et logo de l’app dans la page et le manifest, carte de l’app Android, adresse pour les moteurs de recherche |
 | `site.spec.ts` | page de présentation : textes, accessibilité, bus animés (arrêt, animations réduites), tableau sans réseau, anciens liens menés à l’app, relève de l’ancien service worker |
 | `deploy.spec.ts` | l’app ouverte pendant une mise en ligne, un fichier manquant quelques secondes : elle se répare seule |
-| `update.spec.ts` | nouveaux horaires ou nouvelle version publiés pendant que la page reste ouverte |
+| `update.spec.ts` | nouveaux horaires ou nouvelle version publiés pendant que la page reste ouverte ; seule la ligne modifiée est téléchargée ; connexion perdue pendant une mise à jour |
 | `edge.spec.ts` | nuit sans bus, horaires arrivés à leur fin, adresses d’arrêt et de ligne gardées d’un ancien horaire, course supprimée, lien de trajet partagé, fiche horaire par jour, adresses inconnues |
 | `views.spec.ts` | une vue quittée avant l’arrivée de ses données ne remplace pas celle ouverte depuis |
 | `a11y.spec.ts` | axe-core sur toutes les vues, en clair et en sombre |
 
-`npm run data -- --archive tec.zip` réutilise une archive déjà téléchargée.
+`npm run data -- --archive tec=tec.zip` réutilise une archive déjà téléchargée.
 
 Le relais temps réel par défaut est `https://letec-relay.zanoni-louis.workers.dev`. Pour en utiliser un autre : `VITE_LETEC_API_BASE_URL=https://mon-relais.example npm run build`. Sans relais joignable, le site affiche les horaires théoriques.
 
@@ -118,13 +118,30 @@ La mise à jour quotidienne des horaires (`schedule`) ne démarre qu’une fois 
 ## Format des données
 
 ```
-data/version.json              {"v": "<empreinte>", "published": "AAAA-MM-JJ"}   jamais mis en cache longtemps
-data/<v>/meta.json             lignes, et jours de circulation de chaque service ("0110…" depuis day0)
-data/<v>/stops.json            arrêts colonne par colonne, lieu (station parente) et lignes desservies
-data/<v>/r/<ligne>.json        {"p": [{"s": [arrêts], "h": destination, "d": sens, "t": [[course, service, t0, Δ1, Δ2…]]}]}
+data/version.json                 {"format": 2, "v", "published", "networks": [{"id", "name", "published", "index"}]}
+data/<réseau>/index-<h>.json      préfixes des identifiants, calendrier, lignes, et empreinte de chaque partie (≈ 30 Ko)
+data/<réseau>/<h>.json            une partie : l’horaire d’une ligne, ou jusqu’à 128 arrêts
+data/<réseau>/routes-<h>.txt      toutes les lignes en un téléchargement (≈ 550 Ko)
+data/<réseau>/stops-<h>.txt       tous les arrêts, de même (≈ 400 Ko)
 ```
 
-Les heures sont en minutes depuis le début du jour de service (elles peuvent dépasser 24 h), codées en écarts pour bien se compresser. Tout ce qui est sous `<v>/` est immuable : un nouvel horaire crée un nouveau dossier, et le service worker supprime l’ancien.
+Les arrêts où l’on ne peut que monter ou que descendre (`pickup_type`, `drop_off_type`) sont notés avec chaque trajet : ils n’apparaissent ni dans les départs ni dans les itinéraires là où c’est interdit.
+
+Le détail des parties est en tête de `tools/build_data.py`. `<h>` est l’empreinte du contenu : un fichier ne change jamais, et un appareil ne télécharge que les parties dont il n’a pas l’empreinte (`src/files.ts`). Seul `version.json`, quelques centaines d’octets, est redemandé à chaque visite.
+
+Pour qu’un jour sans changement ne coûte rien, le contenu ne doit pas bouger tout seul. `--previous` donne au script ce que le site publie déjà :
+
+- les arrêts gardent leur numéro, les nouveaux prennent les suivants ;
+- une ligne ou un calendrier identiques **pour les jours à venir** gardent leur fichier, même si des jours passés ont disparu de l’archive ;
+- les arrêts citent leurs lignes sans le numéro d’édition (`H1006` pour `H1006-24316`), qui change à chaque nouvel horaire.
+
+Mesuré sur les horaires réels de décembre 2026 : rien à télécharger du 27 au 28 ; après trois semaines d’absence et un changement de période, 580 Ko de lignes et 75 Ko d’arrêts. Sans publication précédente lisible, tout est reconstruit : c’est correct, mais chacun retélécharge tout une fois.
+
+### Ajouter un réseau (STIB, De Lijn…)
+
+1. `tools/build_data.py` : une entrée `Network` dans `NETWORKS` (identifiant en minuscules, adresse du GTFS, préfixes des identifiants, forme du numéro d’édition). Ses fichiers sont publiés à côté des autres, et l’app réunit les réseaux en une seule liste d’arrêts et de lignes (`src/data.ts`). Les arrêts d’un autre réseau que le TEC portent son nom dans les favoris et les adresses (`stib:1234`).
+2. Temps réel : `src/realtime.ts` ne demande que `/v1/tec/…` au relais ; il faudra un flux par réseau.
+3. Textes et couleurs : l’app parle encore du « TEC » à plusieurs endroits, et un arrêt ou une ligne n’affiche pas son réseau.
 
 ## Limites connues
 

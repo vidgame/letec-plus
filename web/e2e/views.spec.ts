@@ -1,5 +1,5 @@
 // A view left before its data arrived must not come back over the one opened since: neither its panel, nor its address.
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { NOW, open } from "./helpers.ts";
 
 /** Holds the answers to the timetable files matching `url`: `asked` once one is requested, `release` to let them go. */
@@ -21,7 +21,15 @@ async function hold(page: Page, url: RegExp) {
 }
 const go = (page: Page, hash: string) => page.evaluate(to => { location.hash = to; }, hash);
 
-const TIMETABLE = /\/data\/[^/]+\/r\//, STOPS = /\/data\/[^/]+\/stops\.json/, META = /\/data\/[^/]+\/meta\.json/;
+/** Stops, which the fixture network has a single part of, or a line alone. */
+const PART = /\/data\/tec\/[0-9a-f]{12}\.json/, INDEX = /\/data\/tec\/index-/;
+/** The file of line 52 (number 2 in the list), and the one with every line. */
+async function line52(request: APIRequestContext, base: string) {
+  const file = async (name: string) => (await request.get(new URL(`data/${name}`, base).href)).json();
+  const { networks: [{ index }] } = await file("version.json");
+  const { routes, bundles } = await file(`tec/index-${index}.json`);
+  return new RegExp(`/data/tec/(${routes[2][6]}\\.json|routes-${bundles.routes}\\.txt)`);
+}
 const DAY = NOW.toISOString().slice(0, 10);
 
 test.beforeEach(async ({ page }) => {
@@ -29,8 +37,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 for (const slow of ["#l/2/a", "#l/2/0", "#l/2", `#t/2/2/52-1-1000-W/${DAY}/0`]) {
-  test(`${slow}, left before its timetable arrives, does not replace "À proximité"`, async ({ page }) => {
-    const timetables = await hold(page, TIMETABLE);
+  test(`${slow}, left before its timetable arrives, does not replace "À proximité"`, async ({ page, request, baseURL }) => {
+    const timetables = await hold(page, await line52(request, baseURL!));
     await open(page, "#ln");
     await expect(page.locator("#view #llist a").first()).toBeVisible();
     await go(page, slow);
@@ -43,8 +51,8 @@ for (const slow of ["#l/2/a", "#l/2/0", "#l/2", `#t/2/2/52-1-1000-W/${DAY}/0`]) 
   });
 }
 
-for (const [slow, file] of [["#p/0", STOPS], ["#j", STOPS], ["#j/4/6", STOPS], ["#m/50.41/4.44", STOPS], ["#f", STOPS], ["#s", STOPS], ["#n", STOPS],
-  ["#o", META], ["#ln", META], ["#l/2", META]] as const) {
+for (const [slow, file] of [["#p/0", PART], ["#j", PART], ["#j/3/5", PART], ["#m/50.41/4.44", PART], ["#f", PART], ["#s", PART], ["#n", PART],
+  ["#o", INDEX], ["#ln", INDEX], ["#l/2", INDEX]] as const) {
   test(`${slow}, left before the stops or lines arrive, does not replace the page opened since`, async ({ page }) => {
     const files = await hold(page, file);
     await open(page, "#a");

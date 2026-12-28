@@ -20,7 +20,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-from build_data import build
+from build_data import TEC, build
 
 STOPS = [
     # id, name, lat, lon, parent
@@ -101,7 +101,7 @@ def main():
         with ZipFile(archive, "w") as z:
             for name, text in tables().items():
                 z.writestr(name, text)
-        version = build(archive, args.output, FIRST)
+        version = build({TEC: (archive, FIRST)}, args.output)
     print(f"Réseau de test écrit dans {args.output} (version {version})")
 
 

@@ -15,7 +15,7 @@ test("a stop already opened still shows its timetable offline", async ({ page, c
     const shell = await (await caches.open("letec-shell-v1")).keys();
     const data = await (await caches.open("letec-data-v2")).keys();
     return shell.some(k => /\/assets\/index-.*\.js$/.test(k.url)) && data.some(k => k.url.endsWith("/data/version.json"))
-      && data.some(k => /\/data\/[0-9a-f]{12}\/r\//.test(k.url));
+      && data.some(k => /\/data\/tec\/routes-/.test(k.url));
   }), { timeout: 10_000 }).toBe(true);
 
   await page.clock.setFixedTime(NOW);

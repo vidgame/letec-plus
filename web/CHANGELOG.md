@@ -1,5 +1,26 @@
 # Notes de version — Halte, site web
 
+## Version 1.2 RC 1 (version candidate)
+
+**Horaires : bien moins de téléchargements**
+
+- Tous les horaires du TEC tiennent dans environ 1 Mo, au lieu de 2,3 Mo. Ils se téléchargent une fois, dans un navigateur comme dans l’app installée, et marchent ensuite sans réseau.
+- Ensuite, seules les lignes et les arrêts modifiés sont téléchargés : rien du tout la plupart des jours, au lieu de tout chaque jour.
+- Avec l’économiseur de données du navigateur, rien n’est téléchargé d’avance ; un bouton des réglages le fait à la demande.
+- Une connexion perdue pendant une mise à jour des horaires ne gêne plus l’usage hors ligne : les précédents restent en service.
+- Les horaires sont rangés par réseau : d’autres que le TEC pourront s’y ajouter.
+
+**Carte**
+
+- Les bus sans GPS s’affichent avec les autres partout et à tous les zooms, dans un navigateur aussi.
+- De loin, les véhicules ne s’empilent plus : ceux qui tiennent côte à côte sont affichés, les positions en direct d’abord, et les autres apparaissent en zoomant.
+- Quand le temps réel tarde à répondre, les positions estimées s’affichent sans l’attendre.
+
+**Corrections**
+
+- Les arrêts où le TEC interdit de monter ou de descendre sont respectés, comme dans l’app Android : plus de départ ni d’itinéraire qui propose un bus où l’on ne peut pas monter. La page d’une course le signale.
+- Une ligne favorite reste dans les favoris quand le TEC publie une nouvelle édition de ses horaires.
+
 ## Version 1.1 RC 7 (version candidate)
 
 - Carte : les bus sans GPS s’affichent à leur position estimée d’après les horaires, avec la même icône à horloge que l’app Android (jusqu’ici, seulement le métro). Un bus qui envoie sa position remplace son estimation ; une course supprimée connue n’est pas dessinée. Dans un navigateur, ils apparaissent à l’échelle d’une ville, pour économiser les données ; dans l’app installée, qui a déjà tous les horaires, aussi de plus loin.

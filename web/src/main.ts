@@ -1,12 +1,12 @@
 import "./styles.css";
 import { ANDROID_APP_NAME, APP_NAME, APP_TAGLINE, SITE_URL } from "./app.ts";
 import {
-  calendarRange, departures, directions, downloadAll, distanceMeters, fold, isOutdated, loadedRoute, meta, nearby, route, runs, scheduledPositions, searchPlaces, stops, version,
+  calendarRange, canAlight, canBoard, DATA_CACHE, departures, directions, distanceMeters, fold, fullStopId, fullTripId, isOutdated, lineById, loadEveryRoute, meta, nearby, route, routesOf, runs, searchPlaces, stops, tidy, version,
   type Departure, type Meta, type Pattern, type Route, type RouteTimetable, type Stops, type Trip,
 } from "./data.ts";
-import { inside, routesInside, widen, withoutLive, type Bounds } from "./estimates.ts";
+import { DayTrips, withoutLive } from "./estimates.ts";
 import {
-  favouriteJourneys, favouriteLines, favouriteStops, followSettings, isFavouriteJourney, removeFavouriteJourney, saveFavouriteStops,
+  favouriteJourneys, favouriteLines, favouriteStops, followSettings, isFavouriteJourney, removeFavouriteJourney, renewFavouriteLines, saveFavouriteStops,
   saveFollowSettings, setDetailedMap, detailedMap, toggleFavouriteJourney, toggleFavouriteLine,
 } from "./favourites.ts";
 import { Follower, readFollow, type Step } from "./follow.ts";
@@ -80,8 +80,6 @@ const stopLabel = (s: Stops, stop: number) => {
   const rest = name.startsWith(place) ? name.slice(place.length).replace(/^[\s,-]+/, "") : "";
   return rest || (name !== place ? name : "");
 };
-const fullStopId = (m: Meta, s: Stops, stop: number) => m.stopPrefix + s.id[stop];
-const fullTripId = (m: Meta, trip: Trip) => m.tripPrefix + trip.id;
 const minutesUntil = (date: string, minutes: number) => Math.round((epochOf(date, minutes) - Date.now()) / 60000);
 const loading = (text = "Chargement…") => { view.innerHTML = `<p class="empty">${esc(text)}</p>`; };
 
@@ -167,49 +165,42 @@ function liveCaption(features: Feature[], selection: boolean, problem: string | 
   return estimated ? "Aucun GPS visible · positions estimées" : "Aucun véhicule TEC visible";
 }
 
-/** How far around the middle of the map vehicles without GPS are placed, as in the Android app (TEC_LIVE_RADIUS_KM):
- * from afar, the whole network would mean every timetable. */
-const ESTIMATES_KM = 30;
-/** From this zoom (a town), the timetables they need are downloaded. From farther, that would be up to 700 KB: only the
- * lines already here are placed, or all of them once the installed site keeps the whole timetable. */
-const ESTIMATES_DOWNLOAD_ZOOM = 12;
 const saveData = () => !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
-/** The part of the map whose vehicles without GPS are placed: the screen and a margin, ready for small moves.
- * Undefined when the map would not draw them: zoomed out, vehicles hidden, or no map. */
-function estimateArea(): Bounds | undefined {
-  if (document.body.classList.contains("no-map") || $("#vehicles-chip").getAttribute("aria-pressed") !== "true") return;
-  if (appMap.map.getZoom() < VEHICLES_FROM_ZOOM) return;
-  const b = appMap.map.getBounds(), c = appMap.map.getCenter();
-  const screen = widen({ south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast() }, 0.25);
-  const y = ESTIMATES_KM / 111, x = y / Math.cos(c.lat * Math.PI / 180);
-  return {
-    south: Math.max(screen.south, c.lat - y), north: Math.min(screen.north, c.lat + y),
-    west: Math.max(screen.west, c.lng - x), east: Math.min(screen.east, c.lng + x),
-  };
-}
 
 let vehiclesRun = 0;
+/** Today's trips of the lines whose timetable is here, to place the vehicles without GPS. */
+let today: DayTrips | undefined;
+let lastVehicles: Vehicle[] = [];
 async function refreshVehicles() {
   const run = ++vehiclesRun;
-  const [m, s, list, { v }] = await Promise.all([meta(), stops(), vehicles(), version()]);
-  // A newer call (map moved, view changed) draws instead.
+  // A slow relay does not hold the others back: they come first, and the live positions replace theirs on arrival.
+  const live = vehicles().then(list => { lastVehicles = list; });
+  let late = false, timer = 0;
+  const patience = new Promise<void>(resolve => { timer = window.setTimeout(() => { late = true; resolve(); }, 1500); });
+  const [m, s] = await Promise.all([meta(), stops(), Promise.race([live, patience])]);
+  clearTimeout(timer);
+  // A newer call (view changed, timetables arrived) draws instead.
   if (run !== vehiclesRun) return;
-  // Vehicles without GPS: those of the journey or line looked at, else the metro (few lines, seen from far) and
-  // every line around.
-  const area = selectedTrips || selectedRoute ? undefined : estimateArea();
-  const free = !!area && (stored<string>(OFFLINE_KEY) === v || (appMap.map.getZoom() >= ESTIMATES_DOWNLOAD_ZOOM && !saveData()));
+  // The lines whose vehicles are placed from the timetable: those of the journey or line looked at, else all of them
+  // (syncOffline brings them). The metro, which has no GPS at all, does not wait: four lines, a few KB.
+  const hidden = document.body.classList.contains("no-map") || $("#vehicles-chip").getAttribute("aria-pressed") !== "true";
   const wanted = selectedTrips ? [...new Set(selectedTripRoutes)]
     : selectedRoute ? m.routes.filter(r => r.id === selectedRoute).map(r => r.index)
-    : [...new Set([...m.routes.filter(r => r.type === 1).map(r => r.index), ...(area ? routesInside(s, area).filter(r => free || loadedRoute(r)) : [])])];
-  // What is here now, then again once the missing timetables (a few KB each, kept afterwards) have arrived.
-  drawVehicles(m, s, list, wanted, area);
-  const missing = wanted.filter(r => !loadedRoute(r));
-  if (!missing.length) return;
-  await Promise.allSettled(missing.map(route));
-  if (run === vehiclesRun) drawVehicles(m, s, list, wanted, area);
+    : hidden ? [] : undefined;
+  const { date } = brusselsNow();
+  if (today?.date !== date) today = new DayTrips(m, date);
+  const day = today;
+  // What is known now, then again with what was still to download or to read.
+  let read = day.size;
+  drawVehicles(m, s, lastVehicles, day, wanted);
+  const again = () => { if (run === vehiclesRun) { read = day.size; drawVehicles(m, s, lastVehicles, day, wanted); } };
+  if (late) live.then(again, () => {});
+  await routesOf(wanted ?? m.routes.filter(r => r.type === 1).map(r => r.index)).catch(() => {});
+  await day.add(wanted ?? m.routes.keys());
+  if (day.size !== read) again();
 }
 
-function drawVehicles(m: Meta, s: Stops, list: Vehicle[], wanted: number[], area: Bounds | undefined) {
+function drawVehicles(m: Meta, s: Stops, list: Vehicle[], day: DayTrips, wanted: number[] | undefined) {
   const byId = new Map(m.routes.map(r => [r.id, r]));
   const feature = (id: string, tripId: string, r: Route | undefined, lon: number, lat: number, estimated: boolean): Feature => {
     const kind = kindOf(r), selected = selectedTrips ? selectedTrips.has(tripId) : !!selectedTrip && tripId === selectedTrip;
@@ -223,19 +214,15 @@ function drawVehicles(m: Meta, s: Stops, list: Vehicle[], wanted: number[], area
   const shown = trips ? list.filter(v => trips.has(v.trip.tripId)) : selectedRoute ? list.filter(v => v.trip.routeId === selectedRoute) : list;
   const features = shown.map(v => feature(v.id, v.trip.tripId, byId.get(v.trip.routeId), v.lon, v.lat, false));
   // The others are placed from the timetable, unless a GPS position shows them already or the TEC cancelled them.
-  const now = brusselsNow(), updates = knownTripUpdates();
-  const timetables = wanted.map(loadedRoute).filter((t): t is RouteTimetable => !!t);
-  const positions = scheduledPositions(m, s, timetables, now.date, now.seconds)
-    .map(e => ({ ...e, tripId: fullTripId(m, e.trip), routeId: m.routes[e.route].id }));
+  const updates = knownTripUpdates();
   let estimated = 0;
-  for (const e of withoutLive(positions, list)) {
+  for (const e of withoutLive(day.at(s, brusselsNow().seconds, wanted), list)) {
     const { tripId } = e;
     if (trips && !trips.has(tripId)) continue;
-    if (area && m.routes[e.route].type !== 1 && !inside(area, e.lat, e.lon)) continue;
     if (updates?.get(updateKey(tripId, e.date))?.trip.canceled) continue;
     estimated++;
     // Its id is the trip page: a tap opens it, as for a live vehicle.
-    features.push(feature(`#t/${e.route}/${e.pattern.index}/${encodeURIComponent(e.trip.id)}/${e.date}/${e.position}`, tripId, m.routes[e.route], e.lon, e.lat, true));
+    features.push(feature(`#t/${e.route}/${e.pattern}/${encodeURIComponent(e.trip)}/${e.date}/${e.position}`, tripId, m.routes[e.route], e.lon, e.lat, true));
   }
   appMap.vehicles(features, !!selectedRoute || !!trips);
   // Under the button, what the map shows now, in the app's words; the whole count is on hover.
@@ -397,7 +384,7 @@ async function placeView(place: number) {
   const draw = (updates: Awaited<ReturnType<typeof tripUpdates>> | null) => {
     if (!box.isConnected) return;
     const rows = list.map(d => {
-      const live = updates ? liveTimes(updates.get(updateKey(fullTripId(m, d.trip), d.date)), [...d.pattern.stops].map(i => fullStopId(m, s, i)), d.trip.times, d.date)[d.position] : undefined;
+      const live = updates ? liveTimes(updates.get(updateKey(fullTripId(m, d.route, d.trip), d.date)), [...d.pattern.stops].map(i => fullStopId(m, s, i)), d.trip.times, d.date)[d.position] : undefined;
       return { d, live };
     }).filter(({ d, live }) => (only === undefined || d.route.index === only) && minutesUntil(d.date, live ? live.minutes : d.minutes) >= -1);
     const row = (d: Departure, live: Live | undefined, countdown = true) => `
@@ -497,6 +484,12 @@ async function pinView(lat: number, lon: number, label?: string) {
 /** The metro is drawn purple; buses keep the map's own colour. */
 const lineColour = (r: Route): { color?: string } => r.type === 1 ? { color: METRO_LINE } : {};
 
+/** Said at the stops where the TEC does not let passengers get on, or off (near Brussels or the border, say). */
+const accessNote = (p: Pattern, position: number) => {
+  const on = canBoard(p, position), off = canAlight(p, position);
+  return on && off ? "" : `<small>${on ? "Montée uniquement" : off ? "Descente uniquement" : "Ni montée ni descente"}</small>`;
+};
+
 async function tripView(routeIndex: number, patternIndex: number, tripId: string, date: string, position: number) {
   const left = viewLeft();
   const [m, s, timetable] = await Promise.all([meta(), stops(), route(routeIndex)]);
@@ -506,7 +499,7 @@ async function tripView(routeIndex: number, patternIndex: number, tripId: string
   if (!pattern || !trip) return home();
   const r = m.routes[routeIndex];
   selectedRoute = r?.id;
-  selectedTrip = fullTripId(m, trip);
+  selectedTrip = fullTripId(m, r, trip);
   const ids = [...pattern.stops].map(i => fullStopId(m, s, i));
   view.innerHTML = `
     <div class="head trip-head"><a href="#" class="square" aria-label="Retour" data-back>${icon("back")}</a>
@@ -530,7 +523,7 @@ async function tripView(routeIndex: number, patternIndex: number, tripId: string
     list.innerHTML = [...pattern.stops].map((stop, i) => {
       const past = minutesUntil(date, live[i]?.minutes ?? trip.times[i]) < 0;
       return `<li class="${past ? "past" : ""} ${i === position ? "here" : ""}">
-        ${atCell(trip.times[i], live[i])}<a href="#p/${s.place[stop]}" class="name">${esc(s.name[stop])}</a>${icon("chevron")}</li>`;
+        ${atCell(trip.times[i], live[i])}<a href="#p/${s.place[stop]}" class="name">${esc(s.name[stop])}${accessNote(pattern, i)}</a>${icon("chevron")}</li>`;
     }).join("");
   };
   const render = async () => {
@@ -559,7 +552,8 @@ async function vehicleView(id: string) {
   const t = await route(r.index);
   // Another page opened while this one was looked up: it stays.
   if (left.aborted) return;
-  const tripId = v.trip.tripId.startsWith(m.tripPrefix) ? v.trip.tripId.slice(m.tripPrefix.length) : v.trip.tripId;
+  const prefix = m.networks[r.network].trip;
+  const tripId = v.trip.tripId.startsWith(prefix) ? v.trip.tripId.slice(prefix.length) : v.trip.tripId;
   for (const p of t.patterns) {
     if (p.trips.some(x => x.id === tripId)) {
       const date = `${v.trip.startDate.slice(0, 4)}-${v.trip.startDate.slice(4, 6)}-${v.trip.startDate.slice(6, 8)}`;
@@ -712,7 +706,7 @@ const delayText = (delay: number) => delay > 0 ? `+${delay} min` : delay < 0 ? `
 
 /** Live times of a leg's boarding and alighting stops, in minutes on the journey's date. */
 function legLive(m: Meta, s: Stops, l: Leg, updates: Map<string, TripUpdate> | undefined, buses?: Map<string, Vehicle>): { dep?: Live; arr?: Live } {
-  const id = fullTripId(m, l.trip);
+  const id = fullTripId(m, l.route, l.trip);
   const update = updates?.get(updateKey(id, l.date));
   const bus = buses?.get(id);
   const live = update ? liveTimes(update, [...l.pattern.stops].map(i => fullStopId(m, s, i)), l.trip.times, l.date)
@@ -758,7 +752,7 @@ function drawJourney(s: Stops, j: Journey, from?: Place, to?: Place) {
   appMap.fit(coords);
   // Its buses, live, as in the Android app.
   meta().then(m => {
-    selectedTrips = new Set(j.legs.map(l => fullTripId(m, l.trip)));
+    selectedTrips = new Set(j.legs.map(l => fullTripId(m, l.route, l.trip)));
     selectedTripRoutes = j.legs.map(l => l.route.index);
     refreshVehicles().catch(() => {});
   });
@@ -1191,7 +1185,7 @@ function stageView() {
   appMap.route([]);
   view.innerHTML = `${head(`Version ${esc(VERSION)}`)}
     <div class="pad">
-      <p>Ce site est en dernière phase de test avant sa version 1.1 : tout ce qui est décrit ici marche et est vérifié automatiquement à chaque modification. Si quelque chose ne va pas, signalez-le sur GitHub.</p>
+      <p>Ce site est en dernière phase de test avant sa version 1.2 : tout ce qui est décrit ici marche et est vérifié automatiquement à chaque modification. Si quelque chose ne va pas, signalez-le sur GitHub.</p>
       <h3>Ce qui marche</h3>
       <p class="small">Recherche d’arrêts, de lignes et d’adresses, prochains départs avec retards en direct, véhicules sur la carte, fiches horaires, infos trafic, favoris (arrêts, lignes, trajets), itinéraires jusqu’à ${MAX_TRANSFERS} correspondances avec suivi pas à pas, et horaires hors ligne.</p>
       <h3>Limites connues</h3>
@@ -1206,44 +1200,51 @@ let installPrompt: (Event & { prompt(): Promise<void>; userChoice: Promise<{ out
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installPrompt = e as typeof installPrompt; });
 window.addEventListener("appinstalled", () => {
   installPrompt = undefined;
-  // Installing the site is when the whole timetable is downloaded, without waiting for the first launch.
-  syncOffline();
+  // Even with the data saver on: an installed site is meant to work anywhere.
+  syncOffline(true);
   if (location.hash === "#o") optionsView();
 });
 const installed = () => matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
 
-// ---------- whole timetable offline: only for the installed site (PWA), downloaded by itself ----------
-// On the website, only the stops and lines looked at are kept. Once the site is installed, every line is downloaded
-// in the background (at install, then at each new TEC timetable), and the service worker stores it gzipped: about
-// 2.2 MB for the whole network.
+// ---------- whole timetable, downloaded by itself ----------
+// Every line, for the vehicles without GPS and to work without network: about 550 KB the first time, then only the
+// lines that changed. Not by itself when the browser's data saver is on. The service worker stores it gzipped.
 /** A remembered value, or null when storage is blocked, empty or unreadable. */
 function stored<T>(key: string): T | null {
   try { return JSON.parse(localStorage.getItem(key) ?? "null") as T | null; } catch { return null; }
 }
 const OFFLINE_KEY = "letec.offline";
-const DATA_CACHE = "letec-data-v2"; // same name as in sw.js
 const offline = { running: false, done: 0, total: 0, failed: false, reason: "" };
+/** Whether the service worker keeps what this page downloads. */
+let offlineReady: Promise<boolean> = Promise.resolve(false);
+
+/** Waits for the service worker to be in charge of this page, a few seconds the first time. */
+async function workerInCharge() {
+  if (navigator.serviceWorker.controller) return true;
+  await Promise.race([
+    new Promise(resolve => navigator.serviceWorker.addEventListener("controllerchange", resolve, { once: true })),
+    new Promise(resolve => setTimeout(resolve, 5000)),
+  ]);
+  return !!navigator.serviceWorker.controller;
+}
 
 async function syncOffline(manual = false) {
   if (offline.running) return;
+  if (!manual && saveData()) {
+    if (await offlineReady) await tidy().catch(() => {});
+    return;
+  }
   offline.running = true; offline.failed = false; offline.reason = ""; offline.done = 0; offline.total = 0;
   drawOffline();
   try {
-    if (!("serviceWorker" in navigator) || !import.meta.env.PROD) throw new Error("ce navigateur ne peut pas garder le site hors ligne");
-    if (!manual && saveData()) { offline.running = false; return; }
-    const { v } = await version();
-    // Already there (perhaps downloaded by another window of the site): nothing to fetch.
-    if (stored<string>(OFFLINE_KEY) === v) return;
-    // The files must go through the service worker to be stored: wait until it controls this page.
-    await navigator.serviceWorker.ready;
-    if (!navigator.serviceWorker.controller) {
-      await new Promise<void>((resolve, reject) => {
-        navigator.serviceWorker.addEventListener("controllerchange", () => resolve(), { once: true });
-        setTimeout(() => reject(new Error("le service worker ne répond pas, rechargez la page")), 15000);
-      });
+    const kept = await offlineReady;
+    await loadEveryRoute((done, total) => { offline.done = done; offline.total = total; drawOffline(); });
+    refreshVehicles().catch(() => {});
+    if (kept) {
+      await tidy();
+      const { v } = await version();
+      try { localStorage.setItem(OFFLINE_KEY, JSON.stringify(v)); } catch { /* private mode */ }
     }
-    await downloadAll((done, total) => { offline.done = done; offline.total = total; drawOffline(); });
-    try { localStorage.setItem(OFFLINE_KEY, JSON.stringify(v)); } catch { /* private mode */ }
   } catch (error) {
     offline.failed = true;
     offline.reason = error instanceof Error ? error.message : String(error);
@@ -1253,7 +1254,7 @@ async function syncOffline(manual = false) {
     drawOffline();
   }
 }
-// Another window of the site (the browser tab that installed it, say) may finish the download: show it here too.
+// Another window of the site may finish the download: show it here too.
 window.addEventListener("storage", e => { if (e.key === OFFLINE_KEY) drawOffline(); });
 
 /** Space the stored timetable takes on this device, as stored (gzipped). */
@@ -1270,24 +1271,20 @@ async function timetableBytes() {
 async function drawOffline() {
   const box = document.getElementById("offline");
   if (!box) return;
-  if (!installed()) {
-    box.innerHTML = `<p class="small">Les arrêts et lignes consultés restent disponibles sans réseau. Installez le site pour avoir tous les horaires hors ligne : ils se téléchargent alors tout seuls (environ 2 Mo).</p>`;
-    return;
-  }
   const v = await version().then(x => x.v, () => "");
   if (!box.isConnected) return;
   if (offline.running) {
     const share = offline.total ? offline.done / offline.total : 0;
-    box.innerHTML = `<p class="small">Téléchargement de tous les horaires… ${Math.round(share * 100)} %</p><progress max="1" value="${share}"></progress>`;
+    box.innerHTML = `<p class="small">Téléchargement des horaires…${share ? ` ${Math.round(share * 100)} %` : ""}</p><progress max="1"${share ? ` value="${share}"` : ""}></progress>`;
   } else if (v && stored<string>(OFFLINE_KEY) === v) {
     const bytes = await timetableBytes();
     if (!box.isConnected) return;
-    box.innerHTML = `<p class="small">${icon("star")} Tous les horaires sont disponibles hors ligne${bytes ? ` (${megabytes(bytes)} sur cet appareil)` : ""}. Ils se mettent à jour tout seuls.</p>`;
+    box.innerHTML = `<p class="small">${icon("star")} Tous les horaires sont disponibles hors ligne${bytes ? ` (${megabytes(bytes)} sur cet appareil)` : ""}. Ensuite, seules les lignes modifiées sont téléchargées.</p>`;
   } else if (offline.failed) {
     box.innerHTML = `<p class="small">Le téléchargement des horaires n’a pas abouti${offline.reason ? ` (${esc(offline.reason)})` : ""}.</p><button id="dl" class="wide">${icon("download")} Réessayer</button>`;
     $("#dl").addEventListener("click", () => syncOffline(true));
   } else {
-    box.innerHTML = `<p class="small">Tous les horaires seront téléchargés automatiquement (environ 2 Mo).</p><button id="dl" class="wide">${icon("download")} Télécharger maintenant</button>`;
+    box.innerHTML = `<p class="small">${saveData() ? "L’économiseur de données est actif : seuls les arrêts et lignes consultés restent disponibles sans réseau." : "Les arrêts et lignes consultés restent disponibles sans réseau."} Tous les horaires pèsent environ 1 Mo.</p><button id="dl" class="wide">${icon("download")} Télécharger maintenant</button>`;
     $("#dl").addEventListener("click", () => syncOffline(true));
   }
 }
@@ -1472,7 +1469,7 @@ async function linePatternView(routeIndex: number, chosenPattern: number | "a" |
   const chosen = trips.find(x => x.t.id === tripId) ?? upcoming ?? trips[trips.length - 1];
   const shownPattern = chosen?.p ?? way?.main ?? mains[0]?.main;
   const trip = chosen?.t;
-  selectedTrip = trip ? fullTripId(m, trip) : undefined;
+  selectedTrip = trip ? fullTripId(m, r, trip) : undefined;
   const key = all ? "a" : String(patternIndex);
   const base = `#l/${r.index}/${key}`;
   const label = new Intl.DateTimeFormat("fr-BE", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`));
@@ -1526,7 +1523,7 @@ async function linePatternView(routeIndex: number, chosenPattern: number | "a" |
     if (left.aborted || !updates || !chips) return;
     const gone: { time: string; to: string }[] = [];
     for (const { t, p } of trips) {
-      if (!updates.get(updateKey(fullTripId(m, t), day))?.trip.canceled) continue;
+      if (!updates.get(updateKey(fullTripId(m, r, t), day))?.trip.canceled) continue;
       chips.querySelector(`[data-trip="${CSS.escape(t.id)}"]`)?.classList.add("cancelled");
       gone.push({ time: clock(t.times[0]), to: headsign(p) });
     }
@@ -1909,7 +1906,7 @@ function setupSearch() {
   /** Empty box: shortcuts, recent searches and favourites, as Google Maps does when the box is touched. */
   const options = (m: Meta, s: Stops) => {
     const recent = recents().map(r => {
-      if (r.kind === "l") { const route = m.routes.find(x => x.id === r.id); return route ? lineRow(route) : ""; }
+      if (r.kind === "l") { const route = lineById(m, r.id); return route ? lineRow(route) : ""; }
       const place = placeOfStopId(s, r.id);
       return place >= 0 ? searchPlaceRow(s, place, "clock") : "";
     }).filter(Boolean);
@@ -2172,7 +2169,7 @@ async function lineOf(arg: string | undefined, rest = ""): Promise<number> {
   const left = viewLeft();
   const { index, key } = keyed(arg);
   const m = await meta();
-  const line = key === undefined ? (m.routes[index] ? index : -1) : m.routes.findIndex(r => r.id === key);
+  const line = key === undefined ? (m.routes[index] ? index : -1) : lineById(m, key)?.index ?? -1;
   if (line >= 0 && !left.aborted) showKey("l", line, m.routes[line].id, rest);
   return line;
 }
@@ -2309,6 +2306,8 @@ async function start() {
   layout(location.hash.slice(1).split("/")[0]);
   setupSearch();
   setupPanel();
+  // Before any view shows them.
+  meta().then(m => renewFavouriteLines(id => lineById(m, id)?.id)).catch(() => {});
   // The gear opens the settings, and closes them when they are open (back to where the user was).
   $("#settings").addEventListener("click", e => {
     if (location.hash !== "#o") return;
@@ -2328,17 +2327,15 @@ async function start() {
   const s = await stops();
   appMap.showStops(s, new Set((await meta()).routes.filter(r => r.type === 1).map(r => r.index)));
   refreshVehicles();
-  // The lines around change with the map; showing the vehicles again places those without GPS at once.
-  const refresh = () => { refreshVehicles().catch(() => {}); };
-  appMap.map.on("moveend", refresh);
-  $("#vehicles-chip").addEventListener("click", refresh);
+  // Showing the vehicles again places those without GPS at once.
+  $("#vehicles-chip").addEventListener("click", () => { refreshVehicles().catch(() => {}); });
   // Every 10 s: estimated vehicles move smoothly; live positions are only fetched again once they are 20 s old.
   setInterval(() => { if (!document.hidden) refreshVehicles().catch(() => {}); }, 10_000);
   // Map buttons on phones ride just above the sheet, whatever its height (none on the bare map).
   const panel = $("#panel");
   new ResizeObserver(() => document.documentElement.style.setProperty("--sheet-height", `${panel.getBoundingClientRect().height}px`)).observe(panel);
   if ("serviceWorker" in navigator && import.meta.env.PROD) {
-    navigator.serviceWorker.register("sw.js").then(keepLoadedFiles, () => {});
+    offlineReady = navigator.serviceWorker.register("sw.js").then(registration => { keepLoadedFiles(); return !!registration && workerInCharge(); }).catch(() => false);
     // Installed before the app moved to /app/: have the old worker of the root replaced now (site/public/sw.js), it
     // hands over the timetables kept offline.
     if (location.pathname.startsWith("/app/")) navigator.serviceWorker.getRegistrations().then(all => {
@@ -2347,8 +2344,9 @@ async function start() {
   }
   appMap.map.on("moveend", () => drawLiveCaption());
   watchForUpdates();
-  // The installed site keeps the whole timetable offline, downloaded by itself in the background.
-  if (installed()) syncOffline();
+  // The rest of the timetable, once the map no longer needs the connection.
+  await Promise.race([new Promise(resolve => appMap.map.once("idle", resolve)), new Promise(resolve => setTimeout(resolve, 4000))]);
+  syncOffline();
 }
 
 start().catch(error => {

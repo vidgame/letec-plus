@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decodeFeed } from "./gtfsrt.ts";
-import { decodeRoute, departures, meta, routesOf, scheduledPositions, setDataBase, stops } from "./data.ts";
+import { departures, fullStopId, fullTripId, lineById, loadEveryRoute, meta, route, runs, searchPlaces, setDataBase, stops } from "./data.ts";
+import { DayTrips } from "./estimates.ts";
 import { gpsLive } from "./gps.ts";
 import { plan, planArriving } from "./planner.ts";
 import { liveTimes } from "./realtime.ts";
@@ -66,27 +67,105 @@ test("live times inherit the last known delay", () => {
   assert.equal(live[2]?.minutes, 623);
 });
 
-// ---- a two-route network served from memory ----
-const files: Record<string, unknown> = {
-  "version.json": { v: "test", published: "2026-12-07" },
-  "test/meta.json": { published: "2026-12-07", day0: "2026-12-07", tripPrefix: "gt:tec:", stopPrefix: "gs:tec:",
-    services: ["11"], routes: [["1", "A - C", "FFCD00", "000000", 3, "r1"], ["2", "D - E", "FFCD00", "000000", 3, "r2"]] },
-  // A(0) and B(1) one place, C(2) next to D(3) (about 70 m), E(4) far away.
-  "test/stops.json": { id: ["A", "B", "C", "D", "E"], names: ["A", "B", "C", "D", "E", "AB"], n: [0, 1, 2, 3, 4],
-    places: [5, 2, 3, 4], g: [0, 0, 1, 2, 3],
-    y: [5000000, 10, 990, 50, 1950], x: [400000, 10, 990, 60, 1940], r: [[0], [0], [0], [1], [1]] },
-  "test/r/0.json": { p: [{ s: [0, 2], h: "C", d: 0, t: [["t1", 0, 480, 10], ["t2", 0, 1435, 10]] }] },
-  "test/r/1.json": { p: [{ s: [3, 4], h: "E", d: 0, t: [["t3", 0, 492, 15], ["t4", 0, 500, 15]] }] },
+// ---- small networks served from memory, in the format of tools/build_data.py ----
+type Files = Record<string, unknown>;
+/** The hash of a part is only a name here: "s" + number for stops, the id of the line for lines. */
+const network = (id: string, day0: string, services: Record<string, string>, lines: Record<string, unknown>, stopParts: unknown[]): Files => {
+  const bundle = (parts: [string, unknown][]) => parts.map(([hash, part]) => `${hash}\t${JSON.stringify(part)}`).join("\n");
+  const list = Object.entries(lines), stopList = stopParts.map((p, i) => [`${id}s${i}`, p] as [string, unknown]);
+  return {
+    [`${id}/index-i.json`]: { trip: `gt:${id}:`, stop: `gs:${id}:`, route: `gr:${id}:`, edition: "-\\d+$", day0, services,
+      routes: list.map(([key], i) => [String(i + 1), "", "FFCD00", "000000", 3, key, key]), stops: stopList.map(x => x[0]), bundles: { routes: "b", stops: "b" } },
+    [`${id}/routes-b.txt`]: bundle(list), [`${id}/stops-b.txt`]: bundle(stopList),
+    ...Object.fromEntries([...list, ...stopList].map(([hash, part]) => [`${id}/${hash}.json`, part])),
+  };
 };
-globalThis.fetch = (async (url: string) => {
-  const body = files[String(url).replace("mem://", "")];
-  return body ? new Response(JSON.stringify(body)) : new Response("", { status: 404 });
-}) as typeof fetch;
-setDataBase("mem://");
+const versionFile = (v: string, ...ids: string[]) =>
+  ({ format: 2, v, published: "2026-12-07", networks: ids.map(id => ({ id, name: id.toUpperCase(), published: "2026-12-07", index: "i" })) });
+/** One trip each: [id, start, minutes to the next stop]. All in service "S". */
+const pattern = (s: number[], h: string, trips: [string, number, number][]) => ({
+  g: trips.map(t => [t[2]]), k: trips.map(t => ["S", t[0], 1]),
+  p: [{ h, d: 0, s: s.map((n, i) => n - (s[i - 1] ?? 0)), k: trips.flatMap((_, i) => [i, 1]), n: trips.map(() => 0),
+    t: trips.map((t, i) => t[1] - (trips[i - 1]?.[1] ?? 0)), g: trips.map((_, i) => i) }],
+});
 
-test("route files decode delta-encoded times", () => {
-  const r = decodeRoute(0, { p: [{ s: [0, 2], h: "C", d: 0, t: [["t1", 0, 480, 10, 5]] }] });
-  assert.deepEqual([...r.patterns[0].trips[0].times], [480, 490, 495]);
+let asked: string[] = [];
+const serve = (base: string, files: Files) => {
+  asked = [];
+  globalThis.fetch = (async (url: string) => {
+    const name = String(url).replace(base, ""), body = files[name];
+    asked.push(name);
+    return body ? new Response(typeof body === "string" ? body : JSON.stringify(body)) : new Response("", { status: 404 });
+  }) as typeof fetch;
+  setDataBase(base);
+};
+// A(0) and B(1) one place called "AB", C(2) next to D(3) (about 70 m), E(4) far away.
+const small: Files = {
+  "version.json": versionFile("test", "tec"),
+  ...network("tec", "2026-12-07", { S: "11" }, {
+    r1: pattern([0, 2], "C", [["t1", 480, 10], ["t2", 1435, 10]]),
+    r2: pattern([3, 4], "E", [["t3", 492, 15], ["t4", 500, 15]]),
+  }, [{ f: 0, id: ["A", "B", "C", "D", "E"], n: ["A", "B", "C", "D", "E"], g: [0, 1, 0, 0, 0], q: [[0, "AB"]],
+    y: [5000000, 10, 990, 50, 1950], x: [400000, 10, 990, 60, 1940], r: [0, 0, 0, 1, 1], l: [["r1"], ["r2"]] }]),
+};
+serve("mem://", small);
+
+test("a line's file: trips by service, times and stop numbers as differences", async () => {
+  serve("mem2://", { "version.json": versionFile("x", "tec"), ...network("tec", "2026-12-07", { "H-1": "1", "H-2": "01" }, { r1: {
+    g: [[10, 5], [12, 5]], k: ["H-1", ["H-2", "_x"], ["GONE", "-GONE"]],
+    p: [{ h: "C", d: 1, s: [1, 1, -2], k: [0, 2, 1, 1, 2, 1], n: [5000, 1, 7, 1], t: [480, 60, -30, 1], g: [0, 1, 0, 0] }],
+  } }, [{ f: 0, id: ["A", "B", "C"], n: ["GARE Nord", "5|Sud", 0], g: [0, 0, 1], q: [], y: [1, 1, 1], x: [1, 1, 1], r: [0, 0, 0], l: [["r1"]] }]) });
+  const [p] = (await route(0)).patterns, s = await stops();
+  assert.deepEqual([...p.stops], [1, 2, 0]);
+  assert.deepEqual(s.name, ["GARE Nord", "GARE Sud", "GARE Sud"]);
+  // Soonest first, whatever the service; the trip of a service that no longer runs is left out.
+  assert.deepEqual(p.trips.map(t => [t.id, t.service, ...t.times]),
+    [["5000-H-1", 0, 480, 490, 495], ["5008_x", 1, 510, 520, 525], ["5001-H-1", 0, 540, 552, 557]]);
+  serve("mem://", small);
+});
+
+test("two networks: one list of stops and lines, each with its own ids and calendar", async () => {
+  const stop = (id: string, name: string, line: string) => [{ f: 0, id: [id, "END"], n: [name, "FIN"], g: [0, 0], q: [], y: [5000000, 1000], x: [400000, 1000], r: [0, 0], l: [[line]] }];
+  serve("two://", { "version.json": versionFile("two", "tec", "stib"),
+    ...network("tec", "2026-12-07", { S: "11" }, { "r1-24": pattern([0, 1], "FIN", [["t1", 480, 10]]) }, stop("X1", "HALLE Gare", "r1")),
+    // The STIB calendar starts two days earlier, and its service has the same name as the TEC's.
+    ...network("stib", "2026-12-05", { S: "0001" }, { r1: pattern([0, 1], "FIN", [["t1", 600, 10]]) }, stop("X1", "MIDI", "r1")) });
+  const [m, s] = await Promise.all([meta(), stops()]);
+  assert.equal(m.day0, "2026-12-05");
+  assert.deepEqual(m.routes.map(r => [r.id, m.networks[r.network].name]), [["gr:tec:r1-24", "TEC"], ["gr:stib:r1", "STIB"]]);
+  assert.deepEqual(["gr:tec:r1-23", "gr:stib:r1-9", "gr:tec:r2-24", "gr:stib:r1"].map(id => lineById(m, id)?.index), [0, 1, undefined, 1], "new edition of a line");
+  assert.deepEqual(s.id, ["X1", "END", "stib:X1", "stib:END"]);
+  assert.deepEqual([fullStopId(m, s, 0), fullStopId(m, s, 2)], ["gs:tec:X1", "gs:stib:X1"]);
+  assert.deepEqual(searchPlaces(s, "midi").map(p => s.placeStops[p]), [[2]]);
+  const [a, b] = await Promise.all([route(0), route(1)]);
+  assert.deepEqual([...b.patterns[0].stops], [2, 3]);
+  assert.equal(fullTripId(m, m.routes[1], b.patterns[0].trips[0]), "gt:stib:t1");
+  const days = (service: number) => ["2026-12-05", "2026-12-07", "2026-12-08", "2026-12-09"].map(d => runs(m, service, d));
+  assert.deepEqual(days(a.patterns[0].trips[0].service), [false, true, true, false]);
+  assert.deepEqual(days(b.patterns[0].trips[0].service), [false, false, true, false]);
+  assert.deepEqual((await departures([0, 2], "2026-12-08", 0, 1440)).map(d => d.route.id), ["gr:tec:r1-24", "gr:stib:r1"]);
+  serve("mem://", small);
+});
+
+test("downloads: one file for the whole network, one part for one line", async () => {
+  const lines = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`l${i}`, pattern([0, 1], "B", [["t", 480 + i, 10]])]));
+  const many: Files = { "version.json": versionFile("many", "tec"), ...network("tec", "2026-12-07", { S: "1" }, lines,
+    [{ f: 0, id: ["A", "B"], n: ["A", "B"], g: [0, 0], q: [], y: [5000000, 1000], x: [400000, 1000], r: [0, 0], l: [Object.keys(lines)] }]) };
+  serve("many://", many);
+  await route(3);
+  assert.deepEqual(asked, ["version.json", "tec/index-i.json", "tec/tecs0.json", "tec/l3.json"]);
+  asked = [];
+  await loadEveryRoute();
+  assert.deepEqual(asked, ["tec/routes-b.txt"]);
+  asked = [];
+  assert.equal((await route(9)).patterns[0].trips[0].times[0], 489);
+  assert.deepEqual(asked, []);
+  // The single file missing from the site: the parts one by one still do.
+  delete many["tec/routes-b.txt"];
+  serve("many2://", Object.fromEntries(Object.entries(many)));
+  await loadEveryRoute();
+  assert.equal((await route(9)).patterns[0].trips[0].times[0], 489);
+  serve("mem://", small);
 });
 
 test("departures include trips after midnight from the previous service day", async () => {
@@ -100,16 +179,22 @@ test("departures include trips after midnight from the previous service day", as
 });
 
 test("timetable positions place a running trip between its two stops", async () => {
-  const [m, s, timetables] = await Promise.all([meta(), stops(), routesOf([0])]);
-  const positions = (date: string, seconds: number) => scheduledPositions(m, s, timetables, date, seconds);
+  const [m, s] = await Promise.all([meta(), stops()]);
+  await loadEveryRoute();
+  const positions = async (date: string, seconds: number) => {
+    const day = new DayTrips(m, date);
+    await Promise.all([day.add([0]), day.add([0])]);
+    assert.equal(day.size, 1, "read once");
+    return day.at(s, seconds);
+  };
   // t1 leaves A at 08:00 and reaches C at 08:10: at 08:05 it is halfway; t2 (23:55) is not running yet.
-  const [half] = positions("2026-12-07", (8 * 60 + 5) * 60);
-  assert.equal(half.trip.id, "t1");
+  const [half] = await positions("2026-12-07", (8 * 60 + 5) * 60);
+  assert.equal(half.tripId, "gt:tec:t1");
   assert.equal(half.position, 0);
   assert.ok(Math.abs(half.lat - 50.005) < 1e-9 && Math.abs(half.lon - 4.005) < 1e-9);
-  assert.equal(positions("2026-12-07", 9 * 3600).length, 0);
+  assert.equal((await positions("2026-12-07", 9 * 3600)).length, 0);
   // After midnight, the previous service day's 23:55 trip is still on its way (24:00 = 00:00).
-  assert.equal(positions("2026-12-08", 60).map(p => p.trip.id).join(), "t2");
+  assert.deepEqual((await positions("2026-12-08", 60)).map(p => [p.trip, p.date]), [["t2", "2026-12-07"]]);
 });
 
 test("planner finds a journey with one change and a short walk", async () => {
@@ -121,6 +206,19 @@ test("planner finds a journey with one change and a short walk", async () => {
   assert.equal(first.arrive, 507);
   assert.equal(first.transferWalk, 1);
   assert.deepEqual(first.transfers.map(t => [t.walk, t.wait]), [[1, 1]]);
+});
+
+test("stops where one may not get on, or off: no departure there, and no journey through them", async () => {
+  // A line A → B → C → D: getting off only at B, getting on only at C.
+  const line = { ...pattern([0, 1, 2, 3], "D", []), g: [[10, 10, 10]], k: ["S"] };
+  line.p = [{ ...line.p[0], k: [0, 1], n: [7], t: [480], g: [0], a: [1, 1, 2, 2] } as typeof line.p[0]];
+  serve("access://", { "version.json": versionFile("access", "tec"), ...network("tec", "2026-12-07", { S: "1" }, { r1: line },
+    [{ f: 0, id: ["A", "B", "C", "D"], n: ["A", "B", "C", "D"], g: [0, 0, 0, 0], q: [], y: [5000000, 0, 0, 0], x: [400000, 7000, 7000, 7000], r: [0, 0, 0, 0], l: [["r1"]] }]) });
+  const seen = await departures([0, 1, 2], "2026-12-07", 0, 1440);
+  assert.deepEqual(seen.map(d => d.stop), [0, 2]);
+  const legs = async (from: number, to: number) => (await plan({ label: "", stops: [{ stop: from, walk: 0 }] }, { label: "", stops: [{ stop: to, walk: 0 }] }, "2026-12-07", 420)).length;
+  assert.deepEqual([await legs(0, 1), await legs(0, 2), await legs(1, 3), await legs(2, 3), await legs(0, 3)], [1, 0, 0, 1, 1]);
+  serve("mem://", small);
 });
 
 test("planner arriving by a time keeps journeys that arrive in time", async () => {
@@ -148,31 +246,18 @@ test("GPS estimate: the bus's place on its route against the timetable gives its
 
 test("planner chains several changes", async () => {
   // A line of four routes, each meeting the next at a shared stop: three changes from P0 to P4.
-  const many: Record<string, unknown> = {
-    "version.json": { v: "chain", published: "2026-12-07" },
-    "chain/meta.json": { published: "2026-12-07", day0: "2026-12-07", tripPrefix: "", stopPrefix: "", services: ["1"],
-      routes: [0, 1, 2, 3].map(i => [String(i + 1), "", "FFCD00", "000000", 3, `c${i}`]) },
+  const lines = { c0: pattern([0, 1], "P1", [["a", 480, 10]]), c1: pattern([1, 2], "P2", [["b", 495, 10]]),
+    c2: pattern([2, 3], "P3", [["c", 510, 10]]), c3: pattern([3, 4], "P4", [["d", 525, 10]]) };
+  serve("chain://", { "version.json": versionFile("chain", "tec"), ...network("tec", "2026-12-07", { S: "1" }, lines,
     // Stops 0..4 every 5 km eastwards: nobody walks between them.
-    "chain/stops.json": { id: ["P0", "P1", "P2", "P3", "P4"], names: ["P0", "P1", "P2", "P3", "P4"], n: [0, 1, 2, 3, 4], places: [0, 1, 2, 3, 4],
-      g: [0, 1, 2, 3, 4], y: [5000000, 0, 0, 0, 0], x: [400000, 7000, 7000, 7000, 7000], r: [[0], [0, 1], [1, 2], [2, 3], [3]] },
-    "chain/r/0.json": { p: [{ s: [0, 1], h: "P1", d: 0, t: [["a", 0, 480, 10]] }] },
-    "chain/r/1.json": { p: [{ s: [1, 2], h: "P2", d: 0, t: [["b", 0, 495, 10]] }] },
-    "chain/r/2.json": { p: [{ s: [2, 3], h: "P3", d: 0, t: [["c", 0, 510, 10]] }] },
-    "chain/r/3.json": { p: [{ s: [3, 4], h: "P4", d: 0, t: [["d", 0, 525, 10]] }] },
-  };
-  const previous = globalThis.fetch;
-  globalThis.fetch = (async (url: string) => {
-    const body = many[String(url).replace("chain://", "")];
-    return body ? new Response(JSON.stringify(body)) : new Response("", { status: 404 });
-  }) as typeof fetch;
+    [{ f: 0, id: ["P0", "P1", "P2", "P3", "P4"], n: ["P0", "P1", "P2", "P3", "P4"], g: [0, 0, 0, 0, 0], q: [],
+      y: [5000000, 0, 0, 0, 0], x: [400000, 7000, 7000, 7000, 7000], r: [0, 1, 2, 3, 4], l: [["c0"], ["c0", "c1"], ["c1", "c2"], ["c2", "c3"], ["c3"]] }]) });
   try {
-    setDataBase("chain://");
     const [j] = await plan({ label: "P0", stops: [{ stop: 0, walk: 0 }] }, { label: "P4", stops: [{ stop: 4, walk: 0 }] }, "2026-12-07", 7 * 60);
     assert.deepEqual(j.legs.map(l => l.trip.id), ["a", "b", "c", "d"]);
     assert.equal(j.transfers.length, 3);
     assert.equal(j.arrive, 535);
   } finally {
-    globalThis.fetch = previous;
-    setDataBase("mem://");
+    serve("mem://", small);
   }
 });

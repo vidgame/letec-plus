@@ -30,6 +30,12 @@ export function toggleFavouriteLine(line: FavouriteLine): boolean {
   return !on;
 }
 
+/** Keeps favourite lines when their timetable has a new edition: `current` gives the id of a line now, if any. */
+export function renewFavouriteLines(current: (id: string) => string | undefined) {
+  const list = favouriteLines(), renewed = list.map(f => ({ ...f, routeId: current(f.routeId) ?? f.routeId }));
+  if (renewed.some((f, i) => f.routeId !== list[i].routeId)) write("letec.favLines", renewed.filter((f, i) => renewed.findIndex(x => x.routeId === f.routeId) === i));
+}
+
 export const favouriteJourneys = () => read<FavouriteJourney>("letec.favTrips",
   f => typeof f?.from?.label === "string" && typeof f?.to?.label === "string" && validRef(f.from.ref) && validRef(f.to.ref));
 const sameRef = (a: PlaceRef, b: PlaceRef) => a.kind === "stop"

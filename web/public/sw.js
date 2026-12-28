@@ -1,12 +1,13 @@
 // Service worker: the site works offline once visited. No build step: plain JS.
 //  - pages: network first, cached copy when offline (the app; any other page is kept under its own address)
-//  - hashed assets and timetable files (data/<version>/…): cache first, they never change
-//  - data/version.json: network first, and on a new version the old timetable files are dropped (not for
-//    "version.json?check", the page's question whether a newer one is out: straight to the network)
+//  - hashed assets and timetable files (data/<network>/…-<hash>): cache first, they never change. The page removes those
+//    of past timetables (tidy() in src/files.ts)
+//  - data/version.json: network first; the copy for offline visits is written by the page, once it has the files that
+//    go with it (keepVersion() in src/files.ts)
 //  - map tiles: cached as they are seen, capped
 //  - live data (relay): never cached here, it is only useful fresh
 const SHELL = "letec-shell-v1";
-// v2: timetable files are stored gzipped (about 2.2 MB for the whole network instead of 23 MB); v1 is dropped.
+// v2: timetable files are stored gzipped.
 const DATA = "letec-data-v2";
 const TILES = "letec-tiles-v1";
 const MAX_TILES = 4000;
@@ -54,8 +55,8 @@ async function cacheFirst(request, cacheName) {
   return response;
 }
 
-// Timetable files are kept gzipped by this worker: the browser stores what it downloads decompressed (JSON is ten
-// times larger than its gzip), so the whole network would take 23 MB instead of about 2.2 MB.
+// Timetable files are kept gzipped by this worker: the browser stores what it downloads decompressed, 5 MB instead of 1
+// for the whole network.
 const PACKED = "X-Letec-Packed";
 const canPack = typeof CompressionStream === "function" && typeof DecompressionStream === "function";
 
@@ -86,20 +87,19 @@ async function storePacked(cache, request, body, type) {
   try { await cache.put(request, store); } catch { /* answered anyway */ }
 }
 
-// The files the page loaded before this worker controlled it (first visit): build files, the timetable version and
-// the timetable files already read. Without them the site would only work offline after a second visit. Only files of
+// The files the page loaded before this worker controlled it (first visit): build files and timetable files. Without them the site would only work offline after a second visit. Only files of
 // this site's assets/ and data/ folders are taken.
 async function keep(url) {
   const scope = self.registration.scope;
   const path = url.slice(scope.length);
   const assets = path.startsWith("assets/");
-  if (!assets && path !== "data/version.json" && !/^data\/[0-9a-f]{12}\//.test(path)) return;
+  if (!assets && !/^data\/[a-z]+\/([a-z]+-)?[0-9a-f]{12}\.(json|txt)$/.test(path)) return;
   const cache = await caches.open(assets ? SHELL : DATA);
-  if (path !== "data/version.json" && await cache.match(url, { ignoreVary: true })) return;
+  if (await cache.match(url, { ignoreVary: true })) return;
   try {
-    const response = await fetch(url, path === "data/version.json" ? { cache: "no-cache" } : {});
+    const response = await fetch(url);
     if (!response.ok) return;
-    if (assets || path === "data/version.json") await cache.put(url, response);
+    if (assets) await cache.put(url, response);
     else await storePacked(cache, url, await response.arrayBuffer(), response.headers.get("Content-Type") || "application/json");
   } catch { /* offline again: kept at the next visit */ }
 }
@@ -140,16 +140,11 @@ async function tile(event) {
 }
 
 async function dataVersion(request) {
-  const response = await networkFirst(request, DATA);
   try {
-    const { v } = await response.clone().json();
-    const cache = await caches.open(DATA);
-    for (const key of await cache.keys()) {
-      const path = new URL(key.url).pathname;
-      if (/\/data\/[0-9a-f]{12}\//.test(path) && !path.includes(`/data/${v}/`)) cache.delete(key);
-    }
-  } catch { /* keep going with what we have */ }
-  return response;
+    const response = await fetch(request, { cache: "no-cache" });
+    if (response.ok) return response;
+  } catch { /* offline */ }
+  return await (await caches.open(DATA)).match(request, { ignoreVary: true }) ?? Response.error();
 }
 
 self.addEventListener("fetch", event => {
@@ -162,7 +157,7 @@ self.addEventListener("fetch", event => {
     // Live feeds served from this same site (a relay behind the same host): straight to the network, never stored.
     if (path.startsWith("v1/")) return;
     if (request.mode === "navigate") event.respondWith(networkFirst(request, SHELL, path === "" || path === "index.html" ? "./" : undefined));
-    // "?check": the page asks whether a newer timetable is out; it still runs on its own, so nothing is dropped.
+    // "?check": the page asks whether a newer timetable is out: only the network knows.
     else if (path === "data/version.json") event.respondWith(url.searchParams.has("check") ? fetch(request) : dataVersion(request));
     else if (path.startsWith("data/")) event.respondWith(packed(event));
     else if (path.startsWith("assets/")) event.respondWith(cacheFirst(request, SHELL));

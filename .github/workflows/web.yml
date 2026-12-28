@@ -53,7 +53,10 @@ jobs:
           name: e2e-results
           path: web/test-results
           retention-days: 7
-      - run: python tools/build_data.py --output public/data
+      # What is online now: lines and stops that did not change keep their files, so that nobody downloads them again.
+      - run: >-
+          python tools/build_data.py --output public/data
+          --previous https://halte.norlide.com/app/data --previous https://vidgame.github.io/letec-plus/data
       - run: npm run build
         env:
           VITE_LETEC_API_BASE_URL: ${{ vars.LETEC_API_BASE_URL }}

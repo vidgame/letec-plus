@@ -99,6 +99,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0 0; }
 .timeline .at { grid-column: 1; grid-row: 1; color: var(--primary); font-weight: 700; font-variant-numeric: tabular-nums; }
 .timeline .at small { display: block; font-size: 12px; font-weight: 600; }
 .timeline .name { grid-column: 3; grid-row: 1; font-size: 17px; overflow-wrap: anywhere; }
+.timeline .name small { display: block; font-size: 12.5px; color: var(--muted); }
 .timeline .i { grid-column: 4; grid-row: 1; color: var(--muted); width: 22px; height: 22px; }
 .timeline li.past { opacity: .45; }
 .timeline li.here::before { width: 13px; height: 13px; background: var(--primary); }
