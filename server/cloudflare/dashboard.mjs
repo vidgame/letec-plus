@@ -2,7 +2,7 @@ import { MAX_HISTORY_DAYS } from "./delay-history.mjs";
 
 // Displayed name of the app, provisional. Printable ASCII only: it is also sent in the WWW-Authenticate header.
 // Same name in server/__init__.py for the Python relay.
-export const APP_NAME = "Interligne";
+export const APP_NAME = "Halte";
 // Same drawing as web/public/icon.svg.
 const logo = `<svg class="logo" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="#3154C9"/><g transform="translate(256 256) scale(1.2) translate(-256 -256)" stroke="#fff" fill="#3154C9"><path d="M118 306 306 118M206 394 394 206" stroke-width="40" stroke-linecap="round"/><circle cx="256" cy="168" r="38" stroke-width="28"/><circle cx="256" cy="344" r="38" stroke-width="28"/></g></svg>`;
 

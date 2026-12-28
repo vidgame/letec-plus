@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 # Same name as server/__init__.py, repeated here: this file runs on its own in the letec-horaires repository.
-APP_NAME = "Interligne"
+APP_NAME = "Halte"
 
 root = Path("publication")
 with (root / "schedule/v2/manifest.json").open(encoding="utf-8") as source:

@@ -1,4 +1,4 @@
-# Relais API Interligne
+# Relais API Halte
 
 Le serveur relaie les positions et les prévisions TEC de Belgian Mobility. Il partage le cache et le quota entre tous les téléphones. La carte et la recherche d’adresses restent directes. Les horaires fixes sont publiés par blocs sur GitHub Pages.
 
@@ -16,7 +16,7 @@ Les blocs des trajets sont regroupés par service, pour qu’un service terminé
 
 Les fichiers de publication sont dans `server/github-pages/`. Le dépôt public utilise aussi `server/publish_schedule.py`, `server/schedule_v2.py` et leurs tests. Pour générer les fichiers du site localement, utilise `python -m server.publish_schedule --output publication --previous https://vidgame.github.io/letec-horaires --signing-key %USERPROFILE%\.letec\schedule-signing.pem` (ou `--unsigned` pour un essai), puis `python server/github-pages/attribution.py`.
 
-Source des horaires traités par Interligne : LETEC – Open Data – date indiquée dans le catalogue, sous [CC BY 4.0](https://data.belgianmobility.io/en/terms.html).
+Source des horaires traités par Halte : LETEC – Open Data – date indiquée dans le catalogue, sous [CC BY 4.0](https://data.belgianmobility.io/en/terms.html).
 
 ## Démarrer en local
 
