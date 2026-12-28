@@ -1,6 +1,7 @@
 // The app's public name, defined here only: index.html and the manifest are filled in from this file at build time
-// (appIdentity in vite.config.ts), the logo is public/icon.svg. The name is provisional: write texts so that any name
-// fits ("X : nouvelle version", never "version de X" or "d’X").
+// (appIdentity in vite.config.ts), the icon is public/icon.svg, and the headers of index.html and
+// site/index.html spell the name in drawn letters: to redraw with a new name (the browser tests check it).
+// The name is provisional: write texts so that any name fits ("X : nouvelle version", never "version de X" or "d’X").
 // Not tied to it, never rename: the "letec.*" storage keys and "letec-*" caches (favourites and offline timetables
 // would be lost), the relay address, the "letec" Worker.
 export const APP_NAME: string = "Halte";

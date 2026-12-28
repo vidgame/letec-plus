@@ -39,42 +39,54 @@
 </head>
 <body>
   <div id="map" role="region" aria-label="Carte"></div>
-  <!-- Google Maps-like: the map fills the window; search and shortcuts float over it; a panel opens when needed
-       (a side bar on computers, a sheet that slides up on phones). -->
-  <main id="panel" aria-label="Détails">
+  <!-- Same layout as the Android app. Phones: logo and search on top, the map, three shortcuts at the bottom; what is
+       opened covers the page (search, favourites, settings) or comes up as a sheet under the map (stop, timetable).
+       Computers: a search pill over the side panel, the shortcuts spread over the map, the settings in the right corner. -->
+  <header id="top">
+    <div class="brand">
+      <h1 class="sr-only">%APP_TITLE%</h1>
+      <a href="#" class="logo" title="%APP_NAME% · %APP_TAGLINE%"><svg data-name="halte" viewBox="129 75 1113 358" aria-hidden="true"><path d="M158 104V404M158 292a88 88 0 0 1 176 0V302"/><circle class="stop" cx="334" cy="366" r="45"/><ellipse cx="553" cy="304" rx="88" ry="100"/><path d="M641 204V404M757 104V404M893 134V344a60 60 0 0 0 60 60M843 204H953M1037 304H1213A88 100 0 1 0 1187 375"/></svg><span class="sr-only">%APP_NAME%, accueil</span></a>
+      <a href="#a" class="stage" title="Version candidate 1.1 : dernières vérifications avant la version finale">Bêta</a>
+      <small class="tagline" aria-hidden="true">%APP_TAGLINE%</small>
+      <a href="#f" id="fav-top" class="square" aria-label="Favoris" title="Favoris"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.8 2.9 5.9 6.6 1-4.8 4.6 1.1 6.6-5.8-3.1-5.8 3.1 1.1-6.6-4.8-4.6 6.6-1z"/></svg></a>
+      <a href="#o" id="settings" class="square" aria-label="Réglages" title="Réglages"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3h4l.6 2.4 1.6.9 2.4-.7 2 3.4-1.8 1.7v2.6l1.8 1.7-2 3.4-2.4-.7-1.6.9L14 21h-4l-.6-2.4-1.6-.9-2.4.7-2-3.4 1.8-1.7v-2.6L3.4 9l2-3.4 2.4.7 1.6-.9z"/><circle cx="12" cy="12" r="3"/></svg></a>
+    </div>
+    <div id="search" role="search">
+      <svg class="i lens" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="M14.5 14.5 20 20"/></svg>
+      <input id="q" type="search" placeholder="Arrêt, ligne ou itinéraire" autocomplete="off" aria-label="Rechercher un arrêt, une ligne ou un itinéraire" aria-controls="results">
+      <button id="q-clear" class="icon-btn" aria-label="Effacer" title="Effacer" hidden>
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+      <a href="#j" class="directions" aria-label="Itinéraire" title="Itinéraire">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 21.5 12 12 21.5 2.5 12z"/><path d="M9 14v-2.5a1.5 1.5 0 0 1 1.5-1.5H15m-2-2 2 2-2 2"/></svg>
+      </a>
+    </div>
+    <nav id="nav" aria-label="Raccourcis">
+      <a href="#n"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 0 1 14 0z"/><circle cx="12" cy="10" r="2.5"/></svg>Arrêts proches</a>
+      <a href="#ln"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 8h8M8 12h8M8 16h4"/></svg>Horaires</a>
+      <a href="#f"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.8 2.9 5.9 6.6 1-4.8 4.6 1.1 6.6-5.8-3.1-5.8 3.1 1.1-6.6-4.8-4.6 6.6-1z"/></svg>Favoris</a>
+      <a href="#i" class="wide-only"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/></svg>Infos trafic</a>
+    </nav>
+  </header>
+  <div id="results" role="region" aria-label="Résultats de la recherche" hidden></div>
+  <main>
+  <section id="map-tools" aria-label="Véhicules sur la carte">
+    <button id="vehicles-chip" class="chip-btn" aria-pressed="true">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10a3 3 0 0 1 3 3v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a3 3 0 0 1 3-3zM4 11h16M8 15h.1M16 15h.1M7 18v2M17 18v2"/></svg>
+      <span id="vehicles-label">Véhicules</span>
+    </button>
+    <p id="live"></p>
+    <button id="map-size" class="square" aria-label="Agrandir la carte" title="Agrandir la carte"></button>
+  </section>
+  <section id="panel" aria-label="Détails">
     <button id="handle" aria-label="Agrandir ou réduire le panneau"><span></span></button>
     <div id="announce" class="sr-only" aria-live="polite"></div>
     <div id="view"></div>
+  </section>
   </main>
   <button id="panel-toggle" aria-label="Masquer le panneau" title="Masquer le panneau">
     <svg class="i" width="20" height="20" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg>
   </button>
-  <div id="search" role="search">
-    <h1 class="sr-only">%APP_TITLE%</h1>
-    <a href="#" class="logo" title="%APP_NAME% · %APP_TAGLINE%"><img src="icon.svg" alt="" width="30" height="30"><span class="sr-only">%APP_NAME%, accueil</span></a>
-    <a href="#a" class="stage" title="Version candidate 1.0 : dernières vérifications avant la version finale">Bêta</a>
-    <input id="q" type="search" placeholder="Arrêt, ligne ou itinéraire" autocomplete="off" aria-label="Rechercher un arrêt, une ligne ou un itinéraire" aria-controls="results">
-    <button id="q-clear" class="icon-btn" aria-label="Effacer" title="Effacer" hidden>
-      <svg class="i" width="22" height="22" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
-    </button>
-    <a href="#j" class="directions" aria-label="Itinéraire" title="Itinéraire">
-      <svg class="i" width="22" height="22" viewBox="0 0 24 24"><path d="M12 2.5 21.5 12 12 21.5 2.5 12z"/><path d="M9 14v-2.5a1.5 1.5 0 0 1 1.5-1.5H15m-2-2 2 2-2 2"/></svg>
-    </a>
-  </div>
-  <div id="results" role="region" aria-label="Résultats de la recherche" hidden></div>
-  <nav id="chips" aria-label="Raccourcis">
-    <button id="vehicles-chip" class="chip-btn" aria-pressed="true">
-      <svg class="i" width="18" height="18" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="15" rx="3"/><path d="M5 11h14M8 18v2M16 18v2"/></svg>
-      Véhicules <span id="live"></span>
-    </button>
-    <a href="#n" class="chip-btn"><svg class="i" width="18" height="18" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>À proximité</a>
-    <a href="#ln" class="chip-btn"><svg class="i" width="18" height="18" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Lignes</a>
-    <a href="#i" class="chip-btn"><svg class="i" width="18" height="18" viewBox="0 0 24 24"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/></svg>Infos trafic</a>
-    <a href="#f" class="chip-btn"><svg class="i" width="18" height="18" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>Favoris</a>
-  </nav>
-  <nav aria-label="Réglages"><a href="#o" id="settings" aria-label="Réglages" title="Réglages">
-    <svg class="i" width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
-  </a></nav>
   <noscript>
     <p>%APP_NAME% a besoin de JavaScript pour afficher la carte et les horaires. <a href="%SITE_URL%">Découvrir ce que fait le site</a></p>
   </noscript>

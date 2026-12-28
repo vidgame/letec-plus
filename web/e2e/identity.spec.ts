@@ -8,7 +8,9 @@ test("name, tagline and logo in the page and the manifest", async ({ page }) => 
   await expect(page).toHaveTitle(APP_TITLE);
   const logo = page.getByRole("link", { name: `${APP_NAME}, accueil` });
   await expect(logo).toHaveAttribute("title", `${APP_NAME} · ${APP_TAGLINE}`);
-  expect(await logo.locator("img").evaluate((img: HTMLImageElement) => img.decode().then(() => img.naturalWidth))).toBeGreaterThan(0);
+  await expect(logo.locator("svg")).toBeVisible();
+  // Drawn letters: a new name needs a new drawing.
+  await expect(logo.locator("svg")).toHaveAttribute("data-name", APP_NAME.toLowerCase());
   const manifest = await (await page.request.get("manifest.webmanifest")).json();
   expect(manifest).toMatchObject({ id: "./", name: APP_NAME, short_name: APP_NAME, description: APP_TAGLINE });
   expect(await page.content()).not.toContain("%APP_");
