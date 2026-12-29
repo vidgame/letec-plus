@@ -106,7 +106,7 @@ function timeCell(date: string, scheduled: number, live: Live | undefined, showC
   const actual = live ? live.minutes : scheduled;
   const until = minutesUntil(date, actual);
   const delay = live ? Math.round(live.delay / 60) : 0;
-  const liveTag = live ? `<small class="${delayClass(delay)}"${live.gps ? GPS_TITLE : ""}>${live.gps ? "≈ " : ""}${delay > 0 ? `+${delay} min` : delay < 0 ? `${delay} min` : "à l’heure"}</small>` : "";
+  const liveTag = live ? `<small class="${delayClass(delay)}"${estimateTitle(live)}>${live.gps || live.carried ? "≈ " : ""}${delay > 0 ? `+${delay} min` : delay < 0 ? `${delay} min` : "à l’heure"}</small>` : "";
   const countdown = showCountdown && until >= 0 && until < 60 ? `<b class="${live ? "live" : ""}">${until <= 0 ? "maint." : `${until} min`}</b>` : "";
   const shown = live && Math.abs(delay) >= 1 ? `<s class="old">${clock(scheduled)}</s> ${clock(actual)}` : clock(actual);
   return `<span class="time">${countdown || shown}${countdown ? `<small>${shown}</small>` : ""}${liveTag}</span>`;
@@ -117,9 +117,11 @@ function atCell(scheduled: number, live?: Live) {
   if (live?.cancelled || live?.skipped) return `<span class="at"><s>${clock(scheduled)}</s><small class="late">${live.cancelled ? "Supprimé" : "Non desservi"}</small></span>`;
   if (!live) return `<span class="at">${clock(scheduled)}</span>`;
   const delay = Math.round(live.delay / 60);
-  return `<span class="at ${delayClass(delay)}"${live.gps ? GPS_TITLE : ""}>${clock(live.minutes)}<small>${live.gps ? "≈ " : ""}${delay > 0 ? `+${delay} min` : delay < 0 ? `${delay} min` : "à l’heure"}</small></span>`;
+  return `<span class="at ${delayClass(delay)}"${estimateTitle(live)}>${clock(live.minutes)}<small>${live.gps || live.carried ? "≈ " : ""}${delay > 0 ? `+${delay} min` : delay < 0 ? `${delay} min` : "à l’heure"}</small></span>`;
 }
-const GPS_TITLE = ` title="Estim. GPS : d’après la position du bus, le TEC ne publie pas de prévision pour cette course"`;
+/** Where an estimated ("≈") delay comes from. */
+const estimateTitle = (live: Live) => live.gps ? ` title="Estim. GPS : d’après la position du bus, le TEC ne publie pas de prévision pour cette course"`
+  : live.carried ? ` title="Estimation : retard du bus à son dernier arrêt desservi, le TEC ne publie pas de prévision pour cet arrêt"` : "";
 
 /** Live vehicles by full trip id, for the GPS estimates. */
 const busesByTrip = (list: Vehicle[]) => new Map(list.map(v => [v.trip.tripId, v]));
@@ -1108,7 +1110,7 @@ function renderJourneys(m: Meta, s: Stops, updates?: Map<string, TripUpdate>, bu
       }
       const ride = l.arrive - l.depart, count = l.to - l.from;
       steps.push(`<li class="board ${color}">${atCell(l.depart, live.dep)}<span class="name">Monter à ${stopName(boardStop)}</span></li>`);
-      steps.push(`<li class="leg ${color}"><span class="at"></span><a class="name" href="#t/${l.route.index}/${l.pattern.index}/${encodeURIComponent(l.trip.id)}/${l.date}/${l.from}">${badge(l.route, "mini")}<span>Direction ${esc(l.pattern.headsign || s.name[l.pattern.stops[l.pattern.stops.length - 1]])}<small>${count} arrêt${count > 1 ? "s" : ""} · ${duration(ride)}${(live.dep ?? live.arr)?.gps ? " · estim. GPS" : live.dep || live.arr ? " · direct" : " · prévu"}</small></span></a>${icon("chevron")}</li>`);
+      steps.push(`<li class="leg ${color}"><span class="at"></span><a class="name" href="#t/${l.route.index}/${l.pattern.index}/${encodeURIComponent(l.trip.id)}/${l.date}/${l.from}">${badge(l.route, "mini")}<span>Direction ${esc(l.pattern.headsign || s.name[l.pattern.stops[l.pattern.stops.length - 1]])}<small>${count} arrêt${count > 1 ? "s" : ""} · ${duration(ride)}${(live.dep ?? live.arr)?.gps ? " · estim. GPS" : (live.dep ?? live.arr)?.carried ? " · estimation" : live.dep || live.arr ? " · direct" : " · prévu"}</small></span></a>${icon("chevron")}</li>`);
       steps.push(`<li class="alight ${color}">${atCell(l.arrive, live.arr)}<span class="name">Descendre à ${stopName(alightStop)}</span></li>`);
     });
     if (j.legs.length && j.walkEnd > 0) steps.push(`<li class="walk"><span class="at">${clock(arriveLive ?? j.arrive)}</span><span class="name">À pied jusqu’à ${esc(to?.label ?? "la destination")}<small>env. ${j.walkEnd} min</small></span></li>`);
@@ -1185,7 +1187,7 @@ async function infoView() {
 const versionLabel = (v: string) => v.replace(/^(\d+\.\d+)\.0/, "$1").replace(/-rc\.(\d+)$/, " RC $1").replace(/-beta\.(\d+)$/, " bêta $1");
 const VERSION = versionLabel(__APP_VERSION__);
 
-/** What the "Bêta" tag next to the logo means. */
+/** What "bêta" means, opened from the version in the settings. */
 function stageView() {
   selectedTrip = undefined;
   appMap.route([]);
@@ -1349,7 +1351,7 @@ async function optionsView() {
       <p class="note">Le suivi marche tant que cette page reste ouverte : l’écran reste allumé pendant le trajet. L’application Android, elle, suit aussi le trajet écran éteint.</p>
       <h3>À propos</h3>
       <p class="small"><b>${esc(APP_NAME)}</b> · ${esc(APP_TAGLINE)}.<br>
-      Version ${esc(VERSION)}. Horaires du ${esc(m.published)} (jeu ${esc(v.v)}), ${m.routes.length} lignes.<br>
+      <a class="link" href="#a">Version ${esc(VERSION)}</a>. Horaires du ${esc(m.published)} (jeu ${esc(v.v)}), ${m.routes.length} lignes.<br>
       Source : LETEC – Open Data, CC BY 4.0. Carte © OpenStreetMap, OpenFreeMap.<br>
       Projet indépendant, non affilié au TEC. <a class="link" href="${esc(SITE_URL)}">Présentation du site</a> · <a class="link" href="${esc(PRIVACY_URL)}">Confidentialité</a></p>
       <a class="github" href="${GITHUB_URL}" target="_blank" rel="noopener noreferrer">
@@ -1783,7 +1785,7 @@ function stepText(f: Follower, step: Step, m: Meta, s: Stops): { icon: keyof typ
     const l = j.legs[step.leg], live = legLive(m, s, l, followUpdates, followBuses).dep;
     const leave = live && !live.cancelled ? live.minutes : l.depart;
     const lines = [`${lineName(l.route)} · direction ${l.pattern.headsign || s.name[l.pattern.stops[l.pattern.stops.length - 1]]}`,
-      `Départ à ${at(leave)}${live ? ` (${live.cancelled ? "course supprimée" : `${live.gps ? "estim. GPS, " : ""}${delayText(Math.round(live.delay / 60))}`})` : " · horaire prévu"}${until(f.at(step.leg, "from", leave))}`];
+      `Départ à ${at(leave)}${live ? ` (${live.cancelled ? "course supprimée" : `${live.gps ? "estim. GPS, " : live.carried ? "estimation, " : ""}${delayText(Math.round(live.delay / 60))}`})` : " · horaire prévu"}${until(f.at(step.leg, "from", leave))}`];
     return { icon: "bus", title: `Montez à ${s.name[l.pattern.stops[l.from]]}`, lines, action: "Je suis à bord", color: legClass(step.leg) };
   }
   if (step.kind === "ride") {
@@ -1797,7 +1799,7 @@ function stepText(f: Follower, step: Step, m: Meta, s: Stops): { icon: keyof typ
     for (let i = l.from + 1; i <= l.to; i++) if (l.trip.times[i] - l.shift + delay >= nowMinutes) left++;
     const title = f.approach === "here" ? `Descendez ici · ${name}` : f.approach === "prepare" ? `Préparez-vous à descendre à ${name}` : `Descendez à ${name}`;
     return { icon: "flag", title, color: legClass(step.leg), action: "Je suis descendu",
-      lines: [`${name} · arrivée prévue à ${at(arrive)}${live ? ` (${live.gps ? "estim. GPS, " : ""}${delayText(Math.round(live.delay / 60))})` : ""}`, left ? `${left} arrêt${left > 1 ? "s" : ""} restant${left > 1 ? "s" : ""}` : "Prochain arrêt"] };
+      lines: [`${name} · arrivée prévue à ${at(arrive)}${live ? ` (${live.gps ? "estim. GPS, " : live.carried ? "estimation, " : ""}${delayText(Math.round(live.delay / 60))})` : ""}`, left ? `${left} arrêt${left > 1 ? "s" : ""} restant${left > 1 ? "s" : ""}` : "Prochain arrêt"] };
   }
   return { icon: "check", title: "Arrivée à destination", lines: [`${f.state.to.label} · itinéraire terminé`], action: "Terminer" };
 }

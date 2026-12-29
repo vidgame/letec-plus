@@ -1,5 +1,10 @@
 # Notes de version — Halte, site web
 
+## Version 1.2.1 bêta 2
+
+- Les prochains départs montrent bien plus de retards. Le TEC ne donne souvent aucune donnée pour les arrêts qu’un bus n’a pas encore desservis : l’app affiche alors le retard qu’il avait à son dernier arrêt, précédé de « ≈ », tant qu’il date de moins de 10 minutes. Les itinéraires et le suivi en profitent aussi.
+- L’étiquette « Bêta » n’est plus à côté du logo : la version se lit dans les réglages, et s’ouvre pour savoir ce qu’elle veut dire.
+
 ## Version 1.2.1 bêta 1
 
 - Sur la carte, le métro et le tram passent toujours avant les bus. De loin, ils ont leur icône en premier, même face à une ligne de bus plus fréquente ou en direct ; de près, ils sont dessinés au-dessus.

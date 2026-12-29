@@ -86,13 +86,24 @@ export interface Live {
   minutes: number; delay: number; cancelled: boolean; skipped: boolean;
   /** Estimated from the bus's GPS position against its timetable, when the TEC publishes no forecast ("Estim. GPS"). */
   gps?: boolean;
+  /** Estimated from the delay the bus had at the last stop it served, when the TEC has no data for this one. */
+  carried?: boolean;
 }
 
 /**
- * Predicted time at each stop of a trip, from its update. A stop without its own prediction inherits the last
- * delay seen before it, like the Android app does.
+ * How long the delay at the last stop served still says something about the stops ahead. Compared with the GPS of
+ * 570 buses (29 December 2026), it was within 2 minutes for 9 in 10 or more up to 10 minutes, and unreliable beyond.
  */
-export function liveTimes(update: TripUpdate | undefined, stopIds: string[], times: ArrayLike<number>, date: string): (Live | undefined)[] {
+const CARRY_MINUTES = 10;
+/** A bus running early usually waits: as for the GPS estimates, no more than 2 minutes are carried over. */
+const CARRY_EARLIEST = -120;
+
+/**
+ * Predicted time at each stop of a trip, from its update. A stop without its own prediction inherits the last
+ * delay seen before it, like the Android app does. The TEC marks most stops ahead of a bus "no data": they get the
+ * delay of the last stop served as an estimate (`carried`), while it is recent.
+ */
+export function liveTimes(update: TripUpdate | undefined, stopIds: string[], times: ArrayLike<number>, date: string, now = Date.now()): (Live | undefined)[] {
   if (!update) return stopIds.map(() => undefined);
   if (update.trip.canceled) return stopIds.map((_, i) => ({ minutes: times[i], delay: 0, cancelled: true, skipped: false }));
   const counts = new Map<string, number>();
@@ -100,15 +111,22 @@ export function liveTimes(update: TripUpdate | undefined, stopIds: string[], tim
   const bySequence = new Map(update.stops.filter(s => s.sequence !== undefined).map(s => [s.sequence!, s]));
   const byId = new Map(update.stops.filter(s => counts.get(s.stopId) === 1).map(s => [s.stopId, s]));
   let delay: number | undefined = update.delay;
+  const minute = (now - epochOf(date, 0)) / 60_000;
+  let carried: number | undefined; // seconds, from the last stop with a time of its own
   return stopIds.map((id, i) => {
     const candidate = bySequence.get(i + 1);
     const p = candidate && (!candidate.stopId || candidate.stopId === id) ? candidate : byId.get(id);
     if (p?.skipped) return { minutes: times[i], delay: 0, cancelled: false, skipped: true };
-    if (p?.noData) { delay = undefined; return undefined; }
+    if (p?.noData) {
+      delay = undefined;
+      return carried === undefined ? undefined
+        : { minutes: times[i] + carried / 60, delay: carried, cancelled: false, skipped: false, carried: true };
+    }
     const e = p?.departure ?? p?.arrival;
     if (e?.delay !== undefined) delay = e.delay;
     else if (e?.time) delay = e.time - epochOf(date, times[i]) / 1000;
     if (delay === undefined) return undefined;
+    if (e) carried = minute - (times[i] + delay / 60) <= CARRY_MINUTES ? Math.max(delay, CARRY_EARLIEST) : undefined;
     return { minutes: times[i] + delay / 60, delay, cancelled: false, skipped: false };
   });
 }
