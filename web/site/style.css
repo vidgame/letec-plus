@@ -31,12 +31,13 @@ p { margin: 0; text-wrap: pretty; }
 .brand svg { display: block; height: 28px; width: auto; fill: none; stroke: currentColor; stroke-width: 58; stroke-linecap: round; stroke-linejoin: round; }
 .brand .terminus { stroke-width: 34; }
 .open-small { display: inline-flex; align-items: center; min-height: 44px; padding: 3px 18px 0; border-radius: 22px; background: #191e2b; color: #fff; font-size: 17px; font-weight: 700; text-decoration: none; }
+.lang { display: inline-flex; align-items: center; min-height: 44px; margin: 0 10px 0 auto; padding: 3px 18px 0; border-radius: 22px; background: #fff; color: #191e2b; font-size: 17px; font-weight: 700; text-decoration: none; }
 .pitch { position: relative; z-index: 2; width: min(47%, 640px); margin-left: var(--gutter); padding: clamp(40px, 8vh, 90px) 0 clamp(64px, 12vh, 130px); }
 .pitch h1 { font-size: clamp(46px, 6.3vw, 98px); font-weight: 900; line-height: .98; letter-spacing: -.035em; }
 .pitch p { max-width: 32em; margin-top: 26px; font-size: clamp(19px, 1.5vw, 22px); line-height: 1.45; }
 .button { display: inline-flex; align-items: center; min-height: 58px; margin-top: 32px; padding: 4px 28px 0; border-radius: 29px; background: #fff; color: #233f9f; font-size: 20px; font-weight: 800; text-decoration: none; }
 .button.blue { background: var(--blue); color: #fff; }
-.button:hover, .open-small:hover { text-decoration: underline; text-decoration-thickness: 2px; }
+.button:hover, .open-small:hover, .lang:hover { text-decoration: underline; text-decoration-thickness: 2px; }
 .pitch .independent { margin-top: 20px; font-size: 16px; }
 /* The map starts along a slope, like the two lines of the logo. */
 .view, .edge { position: absolute; top: 0; right: 0; bottom: 0; width: 56%; }
@@ -151,6 +152,8 @@ footer { display: grid; gap: 10px; padding: 34px var(--gutter) 44px; color: var(
   .phones { height: 480px; }
 }
 @media (max-width: 600px) {
+  .lang { margin-right: 0; padding-inline: 10px; background: none; color: #fff; text-decoration: underline; }
+  .open-small { padding-inline: 14px; white-space: nowrap; }
   .scene { padding: 20px 16px; border-radius: 24px; }
   .pair, .phones { padding-bottom: 0; }
   .pair { padding-left: 28%; }
@@ -159,7 +162,8 @@ footer { display: grid; gap: 10px; padding: 34px var(--gutter) 44px; color: var(
   .board li { grid-template-columns: 44px 1fr auto; gap: 11px; padding: 12px 14px 9px; }
   .board > p { padding-inline: 14px; }
 }
+@media (max-width: 359px) { .lang, .open-small { padding-inline: 8px; font-size: 15px; } .open-small { padding-inline: 12px; } }
 @media (prefers-reduced-motion: reduce) { .rider { position: static; } .board * { transition: none !important; } }
-@media (forced-colors: active) { .stop::before { background: CanvasText; } .button, .open-small { border: 2px solid; } }
+@media (forced-colors: active) { .stop::before { background: CanvasText; } .button, .open-small, .lang { border: 2px solid; } }
 /* Clear of the slope. */
 @media (min-width: 861px) { .pitch p { max-width: min(32em, 40vw); } }

@@ -23,7 +23,7 @@ C’est la **version candidate 1.2** (`1.2.0-rc.3`) : tout ce qui est décrit ic
 
 | Adresse | Contenu | Source |
 | --- | --- | --- |
-| `halte.norlide.com/` | Page de présentation, sans dépendance ni suivi | `site/` |
+| `halte.norlide.com/` | Page de présentation, sans dépendance ni suivi (`/en/` : en anglais) | `site/`, `site/en/` |
 | `halte.norlide.com/confidentialite/`, `/en/privacy/` | Confidentialité, en français (qui prévaut) et en anglais | `site/confidentialite/`, `site/en/privacy/` |
 | `halte.norlide.com/app/` | L’app (PWA) | `index.html`, `src/`, `public/` |
 | `vidgame.github.io/letec-plus/` | L’app seule, ancienne adresse | la même |
@@ -31,6 +31,8 @@ C’est la **version candidate 1.2** (`1.2.0-rc.3`) : tout ce qui est décrit ic
 `npm run build` construit les deux et les assemble dans `dist-site/` (Cloudflare) ; `dist/` ne contient que l’app (GitHub Pages).
 
 Les deux pages de confidentialité décrivent ce que l’app garde sur l’appareil, ce qu’elle fait de la position et les services qu’elle contacte. À relire, avec leur date, dès que l’un des trois change : nouvelle clé `letec.*`, nouvelle adresse dans la `connect-src` de `vite.config.ts`, nouveau journal dans le relais.
+
+L’app n’existe qu’en français. L’accueil et la confidentialité ont chacun leur version anglaise : toute modification se fait dans les deux. `site/public/langue.js` ouvre l’anglais quand le navigateur n’est pas en français et retient un choix fait par un clic (`data-lang`), dans le cookie `norlide_lang` commun à norlide.com. C’est le même fichier que sur norlide.com, Track et le portfolio : ne pas le modifier ici seulement.
 
 L’app était à la racine jusqu’en décembre 2026. À garder tant que des appareils l’ont encore installée à cette adresse : la redirection des liens `#…` et de l’app installée en tête de `site/index.html`, `site/public/_redirects`, et `site/public/sw.js`, qui transmet les horaires hors ligne à `/app/` puis se retire.
 
@@ -54,7 +56,7 @@ Sans accès au GTFS TEC, `npm run data:fixture` écrit dans `public/data` un pet
 
 1. `src/app.ts` : `APP_NAME`, `APP_TAGLINE` et `APP_TITLE` (titre de l’onglet et de Google), et `SITE_URL` si l’adresse change (balises `canonical`, `robots.txt`, `sitemap.xml`). Le titre, le manifest et tous les textes affichés suivent au build ; les tests lisent la même constante.
 2. `public/icon.svg` : le logo, aussi affiché dans la page. `icon-192.png` et `icon-512.png` sont le même dessin sans coins arrondis.
-3. `site/public/img/partage.png` : l’image de partage, où le nom est dessiné.
+3. `site/public/img/partage.png` et `partage-en.png` : les images de partage, où le nom est dessiné.
 4. Ce README et le titre de `CHANGELOG.md`.
 
 `ANDROID_APP_NAME`, dans le même fichier, est le nom de l’app Android réellement publiée. S’il diffère de `APP_NAME`, la carte « Installez l’application Android » le signale.
@@ -76,7 +78,7 @@ Ne pas renommer : les clés `letec.*` du stockage local et les caches `letec-*` 
 | `offline.spec.ts` | un arrêt ouvert une seule fois marche hors ligne (service worker) |
 | `nomap*.spec.ts` | le site marche sans WebGL2 et sans la bibliothèque de carte |
 | `identity.spec.ts` | nom, sous-titre et logo de l’app dans la page et le manifest, carte de l’app Android, adresse pour les moteurs de recherche |
-| `site.spec.ts` | page de présentation : textes, accessibilité, bus animés (arrêt, animations réduites), tableau sans réseau, confidentialité (français, anglais, liens), anciens liens menés à l’app, relève de l’ancien service worker |
+| `site.spec.ts` | page de présentation : textes, langue du visiteur, accessibilité, bus animés (arrêt, animations réduites), tableau sans réseau, confidentialité (français, anglais, liens), anciens liens menés à l’app, relève de l’ancien service worker |
 | `deploy.spec.ts` | l’app ouverte pendant une mise en ligne, un fichier manquant quelques secondes : elle se répare seule |
 | `update.spec.ts` | nouveaux horaires ou nouvelle version publiés pendant que la page reste ouverte ; seule la ligne modifiée est téléchargée ; connexion perdue pendant une mise à jour |
 | `edge.spec.ts` | nuit sans bus, horaires arrivés à leur fin, adresses d’arrêt et de ligne gardées d’un ancien horaire, course supprimée, lien de trajet partagé, fiche horaire par jour, adresses inconnues |

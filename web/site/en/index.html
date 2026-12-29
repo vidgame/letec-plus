@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>TEC bus times, live and offline | %APP_NAME%</title>
+  <meta name="description" content="Next TEC bus departures in Wallonia, live delays, vehicles on the map, journeys and offline timetables. Free, no account. Unofficial app, in French.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#3154c9">
+  <meta name="referrer" content="same-origin">
+  <link rel="canonical" href="%SITE_URL%en/">
+  <link rel="alternate" hreflang="fr" href="%SITE_URL%">
+  <link rel="alternate" hreflang="en" href="%SITE_URL%en/">
+  <link rel="alternate" hreflang="x-default" href="%SITE_URL%">
+  <script src="/langue.js"></script>
+  <script>
+    // The app was at this address before /app/: its links (#p/…, #t/…) and its installed copies go on to the app.
+    // This page uses no "#" address of its own, except "#contenu" and the "#fr" of langue.js. After langue.js: the last
+    // address asked for wins, so an old link opens the app whatever the language.
+    if ((location.hash.length > 1 && !["#contenu", "#fr"].includes(location.hash)) || matchMedia("(display-mode: standalone)").matches || navigator.standalone === true)
+      location.replace("/app/" + location.hash);
+  </script>
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="%APP_NAME%">
+  <meta property="og:title" content="Where is your TEC bus?">
+  <meta property="og:description" content="Next departures, live delays, vehicles on the map and offline timetables, all over Wallonia.">
+  <meta property="og:url" content="%SITE_URL%en/">
+  <meta property="og:image" content="%SITE_URL%img/partage-en.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="preload" href="/fonts/overpass.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"%APP_NAME%","url":"%SITE_URL%en/","inLanguage":"en"}</script>
+</head>
+<body>
+  <a class="skip" href="#contenu">Skip to content</a>
+  <div class="hero">
+    <header>
+      <a class="brand" href="/en/"><svg data-name="halte" viewBox="157 75 1085 358" role="img" aria-label="%APP_NAME%"><path d="M186 104V404M186 292a88 88 0 0 1 176 0V302"/><circle class="terminus" cx="362" cy="366" r="45"/><ellipse cx="553" cy="304" rx="88" ry="100"/><path d="M641 204V404M757 104V404M893 134V344a60 60 0 0 0 60 60M843 204H953M1037 304H1213A88 100 0 1 0 1187 375"/></svg></a>
+      <a class="lang" href="/" hreflang="fr" lang="fr" data-lang="fr">Français</a>
+      <a class="open-small" href="/app/">Open the app</a>
+    </header>
+    <section aria-labelledby="titre">
+    <div class="pitch">
+      <h1 id="titre">Where is your TEC bus?</h1>
+      <p>%APP_NAME% shows the next departures, the delays and the buses on the map, all over Wallonia, in southern Belgium. It is free, needs no account, and the timetables still work offline.</p>
+      <a class="button" href="/app/">See the buses live</a>
+      <p class="independent">The app is in French. Independent, not affiliated with TEC.</p>
+    </div>
+    <div class="view">
+      <svg id="carte" viewBox="0 0 1200 900" preserveAspectRatio="xMaxYMid slice" role="img" aria-label="Animated map of Namur in %APP_NAME%: buses drive along the streets with their line number.">
+        <defs>
+          <g id="bus"><circle r="15"/><path transform="translate(-9.6 -9.6) scale(.8)" d="M4,16c0,0.88 0.39,1.67 1,2.22V20c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1h8v1c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1.78c0.61,-0.55 1,-1.34 1,-2.22V6c0,-3.5 -3.58,-4 -8,-4s-8,0.5 -8,4v10zM7.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5S6.67,14 7.5,14s1.5,0.67 1.5,1.5S8.33,17 7.5,17zM16.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5zM18,11H6V6h12v5z"/></g>
+          <path id="rue-A" d="M1210 397L1184 406L1168 416L1138 436L1122 449L1019 526L1008 530L998 530L994 532L989 540L990 536L985 518L906 400L902 391L902 384L888 373L881 361L877 358L859 332L846 305L781 213L777 216L781 213L777 209L746 191L606 151L536 125L527 124L367 141L345 142L345 144L351 148L352 153L348 161L342 162L332 159L313 147L290 159L250 186L243 191L242 193L184 230L176 233L174 231L170 231L167 234L168 239L164 245L158 249L40 327L25 334L17 334L14 335L12 338L12 345"/>
+          <path id="rue-B" d="M463 901L484 839L503 804L494 801L490 798L488 796L485 787L487 775L496 763L508 737L521 719L598 623L671 547L677 532L678 522L682 524L687 524L700 528L706 532L713 540L714 542L712 548L648 607L608 636L584 657L572 675L536 739L572 675L584 657L608 636L648 607L712 548L714 542L713 540L709 535L700 528L692 519L692 514L700 506L707 501L715 499L732 499L740 497L743 495L745 489L746 464L754 459L759 457L773 458L773 452L778 449L790 453L806 454L818 452L831 446L856 424L886 392L890 385L879 364L877 358L859 332L846 305L781 213L777 216L781 213L768 203L746 191L606 151L536 125L527 124L500 127"/>
+          <path id="rue-C" d="M1057 886L1036 880L872 823L851 813L844 809L776 749L729 711L717 708L699 712L664 708L650 704L584 657L608 636L648 607L712 548L714 542L713 540L709 535L700 528L692 519L692 514L700 506L707 501L715 499L732 499L740 497L743 495L745 489L746 464L756 458L773 458L773 452L778 449L790 453L806 454L818 452L831 446L856 424L886 392L890 385L879 364L877 358L859 332L846 305L781 213L777 216L781 213L768 203L746 191L606 151L536 125L527 124L500 127"/>
+          <path id="rue-E" d="M735 1L721 28L864 90L905 107L930 116L991 125L1035 130L1194 113"/>
+        </defs>
+        <image href="/img/namur.webp" width="1200" height="900"/>
+        <g class="bus"><g><use href="#bus"/><text y="31">50</text></g><animateMotion dur="70s" begin="-22s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1;0" keyTimes="0;.03;.5;.53;1"><mpath href="#rue-E"/></animateMotion></g>
+        <g class="bus"><g><use href="#bus"/><text y="31">34</text></g><animateMotion dur="190s" begin="-24s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1;0" keyTimes="0;.03;.5;.53;1"><mpath href="#rue-B"/></animateMotion></g>
+        <g class="bus"><g><use href="#bus"/><text y="31">89</text></g><animateMotion dur="170s" begin="-21s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1;0" keyTimes="0;.03;.5;.53;1"><mpath href="#rue-C"/></animateMotion></g>
+        <g class="bus"><g><use href="#bus"/><text y="31">5</text></g><animateMotion dur="160s" begin="-14s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1;0" keyTimes="0;.03;.5;.53;1"><mpath href="#rue-A"/></animateMotion></g>
+        <g class="bus"><g><use href="#bus"/><text y="31">5</text></g><animateMotion dur="160s" begin="-122s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1;0" keyTimes="0;.03;.5;.53;1"><mpath href="#rue-A"/></animateMotion></g>
+      </svg>
+      <button id="pause" class="pause" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="if-on" d="M8 5v14M16 5v14"/><path class="if-off" d="M8 5l11 7-11 7z"/></svg><span></span></button>
+    </div>
+    <svg class="edge" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M100 0 0 100"/></svg>
+    </section>
+  </div>
+
+  <main id="contenu">
+    <div class="line">
+    <div class="track" aria-hidden="true"><svg class="rider" viewBox="-17 -17 34 34"><circle r="15"/><path transform="translate(-9.6 -9.6) scale(.8)" d="M4,16c0,0.88 0.39,1.67 1,2.22V20c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1h8v1c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1.78c0.61,-0.55 1,-1.34 1,-2.22V6c0,-3.5 -3.58,-4 -8,-4s-8,0.5 -8,4v10zM7.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5S6.67,14 7.5,14s1.5,0.67 1.5,1.5S8.33,17 7.5,17zM16.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5zM18,11H6V6h12v5z"/></svg></div>
+    <section class="stop">
+      <div class="text">
+        <h2>Before you leave</h2>
+        <p>Type a start and a destination: an address, a shop or a stop. %APP_NAME% compares bus journeys with up to four changes, to leave now or arrive by the time you choose.</p>
+        <p>Here, Dinant to Namur on line 433, along the river Meuse.</p>
+      </div>
+      <div class="scene pair">
+        <img class="tall" src="/img/meuse.webp" width="780" height="1414" loading="lazy" alt="The journey from Dinant to Namur drawn in blue on the map, along the Meuse.">
+        <img class="over" src="/img/trajets.webp" width="716" height="790" loading="lazy" alt="Five journeys from Dinant to Namur, including the direct 433 at 13:20, arriving at 14:12.">
+      </div>
+    </section>
+
+    <section class="stop">
+      <div class="text">
+        <h2>At the stop</h2>
+        <p>Search for a stop or show the ones around you. Departures for the next three hours appear with their platform, and with the live delay when TEC publishes it.</p>
+        <p>Tap a departure to see every stop of that bus, or a line for its full timetable.</p>
+      </div>
+      <div class="scene phones deep">
+        <div class="phone back"><img src="/img/arret.webp" width="780" height="1688" loading="lazy" alt="Next departures at Namur bus station, with the platform and the wait in minutes."></div>
+        <div class="phone"><img src="/img/course.webp" width="780" height="1688" loading="lazy" alt="A line 23 bus to Spy: its route on the map and its time at each stop."></div>
+      </div>
+    </section>
+
+    <section class="stop">
+      <div class="text">
+        <h2>On the bus</h2>
+        <p>Step-by-step guidance warns you when your stop is near, as long as the page stays open. You know where to get off, even on a line you have never taken.</p>
+      </div>
+      <div class="scene phones">
+        <div class="phone"><img src="/img/suivi.webp" width="780" height="1688" loading="lazy" alt="Following a journey from Namur to Spy: the stop to get off at, the expected time and the number of stops left."></div>
+      </div>
+    </section>
+    </div>
+
+    <section class="stop last">
+      <div class="text">
+        <h2>Where there is no signal</h2>
+        <p>All TEC timetables fit in about 1&nbsp;MB. They download by themselves on your first visit, then only the lines that changed are updated.</p>
+        <dl>
+          <dt>On Android and on a computer</dt><dd>Open the app in Chrome or Edge, then choose “Install” in the menu.</dd>
+          <dt>On iPhone</dt><dd>Open the app in Safari, then Share and “Add to Home Screen”.</dd>
+        </dl>
+      </div>
+      <div class="scene">
+        <div class="board" id="board">
+          <div class="board-head"><span>Namur, bus station</span><button type="button" role="switch" aria-checked="true" id="network" hidden><span>Network</span><i aria-hidden="true"></i></button></div>
+          <ul>
+            <li><b>4</b><span>Mont<small>Platform 7</small></span><em><span class="live">6 min<small>2 min late</small></span><span class="plan">19:58<small>horaire prévu</small></span></em></li>
+            <li><b>23</b><span>Spy<small>Platform 3</small></span><em><span class="live">7 min<small>on time</small></span><span class="plan">20:01<small>horaire prévu</small></span></em></li>
+            <li><b>E5</b><span>Nivelles<small>Platform 4</small></span><em><span class="live">20 min<small>1 min late</small></span><span class="plan">20:13<small>horaire prévu</small></span></em></li>
+          </ul>
+          <p id="status" aria-live="polite" data-on="Live delays" data-off="Offline: the timetable is still there">Live delays</p>
+        </div>
+        <p class="try" id="try" hidden>An example: turn the network off to see.</p>
+      </div>
+    </section>
+
+    <section class="questions">
+      <h2>Good to know</h2>
+      <div>
+        <details><summary>Is this the official TEC app?</summary><p>No. %APP_NAME% is an independent project with no link to TEC. It uses the timetables and the live feed that TEC publishes as open data.</p></details>
+        <details><summary>Which transport is covered?</summary><p>The whole TEC network in Wallonia: buses, the Charleroi metro and the Liège tram. Trains, STIB (Brussels) and De Lijn (Flanders) are not included.</p></details>
+        <details><summary>Is the app available in English?</summary><p>Not yet: this page is in English, but the app is in French. Stop names and service alerts appear as TEC publishes them.</p></details>
+        <details><summary>Are the delays always right?</summary><p>They come from TEC and are not published for every bus. Without live information, %APP_NAME% shows the scheduled time.</p></details>
+        <details><summary>What do you do with my location?</summary><p>It stays on your device. So do your favourites. When you search for an address, only the text you type is sent to the Photon search service. The map service sees the area shown on the screen. <a href="/en/privacy/">Full details</a>.</p></details>
+        <details><summary>Is there an Android version to download?</summary><p>Yes, there is an Android app, in French and still under the former name, %ANDROID_APP_NAME%. You can download it <a href="https://github.com/vidgame/letec-plus/releases/latest">from GitHub</a>.</p></details>
+      </div>
+    </section>
+  </main>
+
+  <section class="end" aria-labelledby="fin">
+    <h2 id="fin">The next bus is already on its way.</h2>
+    <a class="button" href="/app/">Open the app</a>
+    <svg viewBox="0 0 400 60" preserveAspectRatio="none" aria-hidden="true"><path d="M0 60 400 0"/></svg>
+  </section>
+
+  <footer>
+    <p>A <a href="https://norlide.com/en/">Norlide</a> app, in beta. The <a href="https://github.com/vidgame/letec-plus">code is public</a>, and you can <a href="https://github.com/vidgame/letec-plus/issues">report a problem</a> there.</p>
+    <p>Cloudflare, which hosts this site, counts its visits without any added cookie or script. <a href="https://norlide.com/en/legal/">Legal notice and privacy</a>.</p>
+    <p><a href="/en/privacy/">App privacy</a></p>
+    <p>Timetables: LETEC – Open Data, CC BY 4.0. Maps: OpenFreeMap, © OpenMapTiles, data © OpenStreetMap. Screenshots from 28 December 2026. The buses on the opening map are an animation, not their real position.</p>
+  </footer>
+  <script>
+    (() => {
+      const map = document.getElementById("carte"), pause = document.getElementById("pause"), network = document.getElementById("network");
+      // The buses of the opening map: stopped by the button, by the system's reduced motion, and once out of sight.
+      let wanted = !matchMedia("(prefers-reduced-motion: reduce)").matches, seen = true;
+      const apply = () => {
+        if (wanted && seen) map.unpauseAnimations(); else map.pauseAnimations();
+        pause.classList.toggle("off", !wanted);
+        pause.lastElementChild.textContent = wanted ? "Stop the buses" : "Start the buses";
+      };
+      pause.hidden = false;
+      pause.addEventListener("click", () => { wanted = !wanted; apply(); });
+      new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; apply(); }).observe(map);
+      apply();
+      // The board: with the network the wait and the delay, without it the timetable.
+      const board = document.getElementById("board"), status = document.getElementById("status");
+      network.hidden = document.getElementById("try").hidden = false;
+      network.addEventListener("click", () => {
+        const on = network.getAttribute("aria-checked") !== "true";
+        network.setAttribute("aria-checked", String(on));
+        board.classList.toggle("offline", !on);
+        status.textContent = on ? status.dataset.on : status.dataset.off;
+      });
+    })();
+  </script>
+</body>
+</html>
