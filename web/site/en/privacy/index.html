@@ -11,7 +11,8 @@
   <link rel="canonical" href="%SITE_URL%en/privacy/">
   <link rel="alternate" hreflang="fr" href="%SITE_URL%confidentialite/">
   <link rel="alternate" hreflang="en" href="%SITE_URL%en/privacy/">
-  <link rel="alternate" hreflang="x-default" href="%SITE_URL%en/privacy/">
+  <link rel="alternate" hreflang="x-default" href="%SITE_URL%confidentialite/">
+  <script src="/langue.js"></script>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="preload" href="/fonts/overpass.woff2" as="font" type="font/woff2" crossorigin>
@@ -21,16 +22,16 @@
   <a class="skip" href="#contenu">Skip to content</a>
   <div class="hero plain">
     <header>
-      <a class="brand" href="/"><svg data-name="halte" viewBox="157 75 1085 358" role="img" aria-label="%APP_NAME%"><path d="M186 104V404M186 292a88 88 0 0 1 176 0V302"/><circle class="terminus" cx="362" cy="366" r="45"/><ellipse cx="553" cy="304" rx="88" ry="100"/><path d="M641 204V404M757 104V404M893 134V344a60 60 0 0 0 60 60M843 204H953M1037 304H1213A88 100 0 1 0 1187 375"/></svg></a>
+      <a class="brand" href="/en/"><svg data-name="halte" viewBox="157 75 1085 358" role="img" aria-label="%APP_NAME%"><path d="M186 104V404M186 292a88 88 0 0 1 176 0V302"/><circle class="terminus" cx="362" cy="366" r="45"/><ellipse cx="553" cy="304" rx="88" ry="100"/><path d="M641 204V404M757 104V404M893 134V344a60 60 0 0 0 60 60M843 204H953M1037 304H1213A88 100 0 1 0 1187 375"/></svg></a>
       <a class="open-small" href="/app/">Open the app</a>
     </header>
     <section aria-labelledby="titre"><h1 id="titre">Privacy</h1></section>
   </div>
   <main id="contenu" class="legal">
-    <p class="meta">Last updated: 29 December 2026. <a href="/confidentialite/" hreflang="fr" lang="fr">Lire cette page en français</a></p>
+    <p class="meta">Last updated: 29 December 2026. <a href="/confidentialite/" hreflang="fr" lang="fr" data-lang="fr">Lire cette page en français</a></p>
     <h2>In short</h2>
     <ul>
-      <li>No account, no advertising, no cookies set by this site, no analytics scripts.</li>
+      <li>No account, no advertising, no tracking cookies, no analytics scripts.</li>
       <li>Your favourites, recent searches and settings stay in your browser.</li>
       <li>The app does not send your location coordinates. The map service only sees the area shown on the screen.</li>
       <li>The text you type in a search is sent to Photon, a service that finds addresses.</li>
@@ -54,7 +55,10 @@
       <li><b>Technical markers</b>: the version of the downloaded timetables and, until the tab is closed, the time of the last automatic reload.</li>
     </ul>
     <p>To erase everything, delete this site’s data in your browser settings. Your browser history may also contain the pages opened in the app, including the places you chose.</p>
-    <p>The app does not set or read any cookies. If you chose a language on another norlide.com site, your browser also sends halte.norlide.com the “norlide_lang” cookie that remembers this choice. It is not used here.</p>
+    <h3>Language and cookie</h3>
+    <p>The app itself does not set or read any cookies. The home page and this page exist in French and English: when opened in French, they read the languages set in your browser. If English comes before French, or if neither is listed, the English version opens. This happens in your browser and is not recorded.</p>
+    <p>If you choose the language yourself, a cookie named “norlide_lang” remembers your choice until the end of the session, normally when you close your browser. The site then offers to always use that language: if you accept, the cookie is kept for six months. It only contains the language and what you chose to remember.</p>
+    <p>This cookie is shared with the norlide.com sites, including Track and the portfolio: a choice made there applies here, and your browser also sends it to their hosts (Cloudflare, Google and GitHub). It only exists if you change the language, and it has no other use. You can delete it in your browser settings.</p>
 
     <h2>Your location</h2>
     <p>The app can only read your location if you allow it in your browser. It uses it to:</p>
@@ -99,7 +103,7 @@
     <p>This page exists in French and English. If they differ, the French version prevails. If the app changes, this page is updated, with the date at the top.</p>
   </main>
   <footer>
-    <p><a href="/">Home (in French)</a> · <a href="/app/">Open the app</a></p>
+    <p><a href="/en/">Home</a> · <a href="/app/">Open the app</a></p>
   </footer>
 </body>
 </html>

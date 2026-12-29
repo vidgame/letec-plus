@@ -22,8 +22,8 @@ function contentSecurityPolicy(relay?: string): Plugin {
         const hashes = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
           // Browsers hash the script as parsed, with line breaks turned into "\n" (a Windows checkout has "\r\n").
           .map(([, code]) => `'sha256-${createHash("sha256").update(code.replace(/\r\n?/g, "\n")).digest("base64")}'`);
-        // Without a relay: the presentation page, which loads nothing but its own files.
-        const policy = !relay ? ["default-src 'none'", `script-src ${hashes.join(" ") || "'none'"}`, "style-src 'self'", "img-src 'self'", "font-src 'self'",
+        // Without a relay: the presentation page, which loads nothing but its own files (langue.js).
+        const policy = !relay ? ["default-src 'none'", `script-src ${["'self'", ...hashes].join(" ")}`, "style-src 'self'", "img-src 'self'", "font-src 'self'",
           "worker-src 'self'", "base-uri 'none'", "form-action 'none'"].join("; ") : [
           "default-src 'self'",
           `script-src 'self' ${hashes.join(" ")}`,
@@ -78,14 +78,14 @@ function appIdentity(files: Record<string, string>, publicDir: string): Plugin {
   };
 }
 
-// `vite build --mode site`: the presentation page and the privacy pages (site/), at the root of the address.
+// `vite build --mode site`: the presentation and privacy pages, in French and in English (site/), at the root of the address.
 // tools/assemble_site.mjs adds the app.
 const site: UserConfig = {
   root: "site",
   plugins: [appIdentity(SITE_FILES, join("site", "public")), contentSecurityPolicy()],
   // Not "assets": that name still leads old pages to the files of the app (site/public/_redirects).
   build: { outDir: "../dist-site", emptyOutDir: true, target: "es2022", assetsDir: "page",
-    rolldownOptions: { input: ["index.html", "confidentialite/index.html", "en/privacy/index.html"].map(page => join("site", page)) } },
+    rolldownOptions: { input: ["index.html", "en/index.html", "confidentialite/index.html", "en/privacy/index.html"].map(page => join("site", page)) } },
 };
 
 // Relative base: the same build works under /app/ or under /letec-plus/ on GitHub Pages.

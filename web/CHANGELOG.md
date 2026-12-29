@@ -3,6 +3,7 @@
 ## Version 1.2 RC 3 (version candidate)
 
 - Une page de confidentialité, en français et en anglais, dit ce que l’app garde sur l’appareil, ce qu’elle fait de la position et quels services elle contacte. Elle s’ouvre depuis l’accueil et les réglages.
+- L’accueil existe aussi en anglais. Il s’ouvre dans la langue du navigateur, et un lien en haut permet d’en changer. L’app reste en français.
 - De loin, tous les bus apparaissent maintenant à la même distance : ceux qui n’ont pas la place d’avoir leur icône sont un petit point, qui devient une icône avec son numéro quand on zoome.
 - Quand la place manque, les lignes qui ont le plus de courses dans la journée ont leur icône en premier, métro compris. Un bus sans GPS ne prend jamais la place d’un bus en direct ; son point est blanc.
 - La place libre est mieux utilisée : les icônes sortent plus tôt quand on zoome.

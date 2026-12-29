@@ -16,7 +16,7 @@ test("presents the app to people and to search engines", async ({ page }) => {
   expect(await page.content()).not.toMatch(/%[A-Z_]+%/);
   const text = async (name: string) => (await page.request.get(name)).text();
   expect(await text("/robots.txt")).toContain(`Sitemap: ${SITE_URL}sitemap.xml`);
-  expect([...(await text("/sitemap.xml")).matchAll(/<loc>(.*?)<\/loc>/g)].map(([, address]) => address)).toEqual([SITE_URL, APP_URL, PRIVACY_URL, `${SITE_URL}en/privacy/`]);
+  expect([...(await text("/sitemap.xml")).matchAll(/<loc>(.*?)<\/loc>/g)].map(([, address]) => address)).toEqual([SITE_URL, `${SITE_URL}en/`, APP_URL, PRIVACY_URL, `${SITE_URL}en/privacy/`]);
   await page.getByRole("link", { name: "Voir les bus en direct" }).click();
   await expect(page).toHaveURL(/\/app\/$/);
 });
@@ -36,12 +36,68 @@ test("the privacy page opens from the presentation, in French and in English", a
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Confidentialité");
 });
 
-for (const path of ["/confidentialite/", "/en/privacy/"]) for (const colorScheme of ["light", "dark"] as const) test(`accessibility of ${path}, ${colorScheme}`, async ({ page }) => {
+for (const path of ["/en/", "/confidentialite/", "/en/privacy/"]) for (const colorScheme of ["light", "dark"] as const) test(`accessibility of ${path}, ${colorScheme}`, async ({ page }) => {
   await page.emulateMedia({ colorScheme });
   await page.goto(path);
+  for (const question of await page.locator("summary").all()) await question.click();
   expect(await page.content()).not.toMatch(/%[A-Z_]+%/);
   expect((await new AxeBuilder({ page }).analyze()).violations.map(v => `${v.id}: ${v.help}`)).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
+test("the English home page says the same as the French one, plus the language of the app", async ({ page }) => {
+  const parts = (selector: string) => page.locator("body").evaluate((body, s) => [...body.querySelectorAll(s)].map(e => e.tagName).join(), selector);
+  const same = "h1, h2, dt, dd, img, .stop p, .board li, footer p, footer a";
+  await page.goto("/");
+  const french = await parts(same), questions = await page.locator("summary").count();
+  await page.goto("/en/");
+  expect(await parts(same)).toBe(french);
+  await expect(page.locator("summary")).toHaveCount(questions + 1);
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(page.locator("link[rel=canonical]")).toHaveAttribute("href", `${SITE_URL}en/`);
+  await page.getByRole("button", { name: "Stop the buses" }).click();
+  await page.getByRole("switch", { name: "Network" }).click();
+  await expect(page.locator("#status")).toContainText("Offline");
+  await expect(page.getByRole("link", { name: "App privacy" })).toHaveAttribute("href", "/en/privacy/");
+  await page.getByRole("link", { name: "See the buses live" }).click();
+  await expect(page).toHaveURL(/\/app\/$/);
+});
+
+for (const locale of ["en-US", "de-DE"]) test.describe(`a browser in ${locale}`, () => {
+  test.use({ locale });
+  test("opens the English pages, and French on request", async ({ page, context }) => {
+    await page.goto("/confidentialite/");
+    await expect(page).toHaveURL(/\/en\/privacy\/$/);
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/en\/$/);
+    expect(await context.cookies()).toEqual([]);
+    await page.getByRole("link", { name: "Français" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("Où est votre bus");
+    // For the session only, unless the visitor asks for more.
+    expect((await context.cookies()).map(c => [c.name, c.value, c.expires])).toEqual([["norlide_lang", "fr", -1]]);
+    await page.goto("/confidentialite/");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Confidentialité");
+  });
+  test("still follows the old links to the app", async ({ page }) => {
+    await page.goto("/#p/25~N501paa");
+    await expect(page).toHaveURL(/\/app\/#p\/25~N501paa$/);
+  });
+});
+
+test("the header fits the smallest phones", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 600 });
+  for (const path of ["/", "/en/"]) {
+    await page.goto(path);
+    const box = (await page.locator(".open-small").boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+    expect(box.height).toBeLessThan(50);
+  }
+});
+
+test("without cookies, French can still be chosen", async ({ page }) => {
+  await page.goto("/#fr");
+  await expect(page.locator("main")).toBeVisible();
+  await expect(page).toHaveURL(/\/#fr$/);
 });
 
 test("old links of the app go on to it, the page's own link does not", async ({ page }) => {

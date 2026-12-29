@@ -3,18 +3,23 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <script>
-    // The app was at this address before /app/: its links (#p/…, #t/…) and its installed copies go on to the app.
-    // This page uses no "#" address of its own, except "#contenu".
-    if ((location.hash.length > 1 && location.hash !== "#contenu") || matchMedia("(display-mode: standalone)").matches || navigator.standalone === true)
-      location.replace("/app/" + location.hash);
-  </script>
   <title>Horaires des bus TEC en direct et hors ligne | %APP_NAME%</title>
   <meta name="description" content="Prochains départs des bus TEC, retards en direct, véhicules sur la carte, itinéraires et horaires sans réseau. Gratuit, sans compte. Application non officielle.">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#3154c9">
   <meta name="referrer" content="same-origin">
   <link rel="canonical" href="%SITE_URL%">
+  <link rel="alternate" hreflang="fr" href="%SITE_URL%">
+  <link rel="alternate" hreflang="en" href="%SITE_URL%en/">
+  <link rel="alternate" hreflang="x-default" href="%SITE_URL%">
+  <script src="/langue.js"></script>
+  <script>
+    // The app was at this address before /app/: its links (#p/…, #t/…) and its installed copies go on to the app.
+    // This page uses no "#" address of its own, except "#contenu" and the "#fr" of langue.js. After langue.js: the last
+    // address asked for wins, so an old link opens the app whatever the language.
+    if ((location.hash.length > 1 && !["#contenu", "#fr"].includes(location.hash)) || matchMedia("(display-mode: standalone)").matches || navigator.standalone === true)
+      location.replace("/app/" + location.hash);
+  </script>
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="%APP_NAME%">
   <meta property="og:title" content="Où est votre bus TEC ?">
@@ -33,6 +38,7 @@
   <div class="hero">
     <header>
       <a class="brand" href="/"><svg data-name="halte" viewBox="157 75 1085 358" role="img" aria-label="%APP_NAME%"><path d="M186 104V404M186 292a88 88 0 0 1 176 0V302"/><circle class="terminus" cx="362" cy="366" r="45"/><ellipse cx="553" cy="304" rx="88" ry="100"/><path d="M641 204V404M757 104V404M893 134V344a60 60 0 0 0 60 60M843 204H953M1037 304H1213A88 100 0 1 0 1187 375"/></svg></a>
+      <a class="lang" href="/en/" hreflang="en" lang="en" data-lang="en">English</a>
       <a class="open-small" href="/app/">Ouvrir l’app</a>
     </header>
     <section aria-labelledby="titre">
@@ -146,7 +152,7 @@
   <footer>
     <p>Une application <a href="https://norlide.com/">Norlide</a>, en version bêta. Le <a href="https://github.com/vidgame/letec-plus">code est public</a>, et vous pouvez y <a href="https://github.com/vidgame/letec-plus/issues">signaler un problème</a>.</p>
     <p>Cloudflare, qui héberge ce site, en compte les visites sans cookie ni script ajouté. <a href="https://norlide.com/legal/">Mentions légales et confidentialité</a>.</p>
-    <p><a href="/confidentialite/">Confidentialité de l’app</a> · <a href="/en/privacy/" hreflang="en" lang="en">Privacy</a></p>
+    <p><a href="/confidentialite/">Confidentialité de l’app</a></p>
     <p>Horaires : LETEC – Open Data, CC BY 4.0. Cartes : OpenFreeMap, © OpenMapTiles, données © OpenStreetMap. Captures du 28 décembre 2026. Les bus de la carte d’accueil sont une animation, pas leur position réelle.</p>
   </footer>
   <script>
