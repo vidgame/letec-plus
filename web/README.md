@@ -99,6 +99,16 @@ Ne pas renommer : les clés `letec.*` du stockage local et les caches `letec-*` 
 
 Le relais temps réel par défaut est `https://letec-relay.zanoni-louis.workers.dev`. Pour en utiliser un autre : `VITE_LETEC_API_BASE_URL=https://mon-relais.example npm run build`. Sans relais joignable, le site affiche les horaires théoriques.
 
+## Post Instagram du matin (mode test)
+
+`npm run social` prépare le post des perturbations du jour dans `social-out/` : `image.jpg` (1080 × 1350), `legende.txt` et `selection.json`. **Rien n’est publié.** Le workflow « Instagram (test) » le fait chaque matin et garde le résultat 14 jours en artefact.
+
+- `social/select.ts` choisit : ce qui commence (hier ou aujourd’hui), les événements de 7 jours au plus et, pendant deux semaines, les grèves, intempéries et lignes à l’arrêt. Les chantiers ouverts depuis longtemps et les marchés hebdomadaires sont écartés. Les voyages annulés sont comptés par ligne.
+- Matin calme (moins de 20 voyages annulés et aucune perturbation sérieuse ou d’au moins 3 lignes) : l’image est faite, mais le résultat dit que rien ne serait publié.
+- Relais en panne, données de plus de 30 minutes ou flux incomplet : échec, sans image.
+- `npm run social -- --feed alert.pb --at 2026-12-30T05:00:00Z` rejoue un flux enregistré.
+- `social/check.ts` contrôle le secret GitHub `INSTAGRAM_TOKEN` en lecture seule : compte ouvert, droit de publier, posts restants.
+
 ## Mettre en ligne
 
 ### Relais : autoriser le site à lire le temps réel

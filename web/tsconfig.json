@@ -19,7 +19,8 @@
     ]
   },
   "include": [
-    "src"
+    "src",
+    "social/select.ts"
   ],
   "exclude": [
     "src/**/*.test.ts"
