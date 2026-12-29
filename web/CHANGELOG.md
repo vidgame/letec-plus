@@ -2,6 +2,7 @@
 
 ## Version 1.2 RC 3 (version candidate)
 
+- Sur écran tactile, le départ choisi dans la fiche horaire est de nouveau surligné.
 - Chaque ligne a une adresse courte et lisible, comme `halte.norlide.com/tec/liege/8`. Un bouton de la fiche horaire la partage, et les messageries affichent le nom de la ligne. Sans la région (`/tec/25`), l’app demande de quelle ligne il s’agit. Les anciens liens marchent toujours.
 - Une page de confidentialité, en français et en anglais, dit ce que l’app garde sur l’appareil, ce qu’elle fait de la position et quels services elle contacte. Elle s’ouvre depuis l’accueil et les réglages.
 - L’accueil existe aussi en anglais. Il s’ouvre dans la langue du navigateur, et un lien en haut permet d’en changer. L’app reste en français.
