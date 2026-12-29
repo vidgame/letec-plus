@@ -9,7 +9,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build && vite build --mode site && node --experimental-strip-types tools/assemble_site.mjs",
     "preview": "vite preview",
-    "test": "node --test --experimental-strip-types src/*.test.ts && python3 -m unittest discover -s tools -p 'test_*.py'",
+    "test": "node --test --experimental-strip-types src/*.test.ts social/*.test.ts && python3 -m unittest discover -s tools -p 'test_*.py'",
+    "social": "node --experimental-strip-types social/morning.ts",
     "test:e2e": "playwright test"
   },
   "dependencies": {
