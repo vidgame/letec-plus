@@ -1,4 +1,5 @@
 // Minimal GTFS-Realtime decoder: only the fields the site shows. No protobuf library, about 3 kB once minified.
+import { LANG } from "./i18n.ts";
 
 class Reader {
   pos = 0;
@@ -135,9 +136,9 @@ function vehicle(id: string, buf: Uint8Array): Vehicle {
   return v;
 }
 
-/** Picks the French translation, else the first one. */
+/** Picks the text in the language of the app, else in French, else the first one. */
 function translated(buf: Uint8Array): string {
-  let first = "", french = "";
+  let first = "", french = "", own = "";
   each(buf, (f, w, r) => {
     if (f !== 1 || w !== 2) return false;
     let value = "", language = "";
@@ -148,9 +149,10 @@ function translated(buf: Uint8Array): string {
     });
     if (!first) first = value;
     if (language.toLowerCase().startsWith("fr") && !french) french = value;
+    if (language.toLowerCase().startsWith(LANG) && !own) own = value;
     return true;
   });
-  return french || first;
+  return own || french || first;
 }
 
 function alert(id: string, buf: Uint8Array): Alert {

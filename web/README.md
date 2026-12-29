@@ -23,17 +23,25 @@ C’est la **version 1.2.1 bêta 2** (`1.2.1-beta.2`) : tout ce qui est décrit 
 
 | Adresse | Contenu | Source |
 | --- | --- | --- |
-| `halte.norlide.com/` | Page de présentation, sans dépendance ni suivi (`/en/` : en anglais) | `site/`, `site/en/` |
-| `halte.norlide.com/confidentialite/`, `/en/privacy/` | Confidentialité, en français (qui prévaut) et en anglais | `site/confidentialite/`, `site/en/privacy/` |
+| `halte.norlide.com/` | Page de présentation, sans dépendance ni suivi (`/en/`, `/nl/` : en anglais, en néerlandais) | `site/`, `site/en/`, `site/nl/` |
+| `halte.norlide.com/confidentialite/`, `/en/privacy/`, `/nl/privacy/` | Confidentialité, en français (qui prévaut), en anglais et en néerlandais | `site/confidentialite/`, `site/en/privacy/`, `site/nl/privacy/` |
 | `halte.norlide.com/app/` | L’app (PWA) | `index.html`, `src/`, `public/` |
 | `vidgame.github.io/letec-plus/` | L’app seule, ancienne adresse | la même |
 | `halte.norlide.com/tec/liege/8` | Adresse courte d’une ligne : une petite page qui la nomme (aperçu des messageries) et ouvre l’app | `src/lines.ts`, `tools/assemble_site.mjs` |
 
 `npm run build` construit les deux et les assemble dans `dist-site/` (Cloudflare) ; `dist/` ne contient que l’app (GitHub Pages).
 
-Les deux pages de confidentialité décrivent ce que l’app garde sur l’appareil, ce qu’elle fait de la position et les services qu’elle contacte. À relire, avec leur date, dès que l’un des trois change : nouvelle clé `letec.*`, nouvelle adresse dans la `connect-src` de `vite.config.ts`, nouveau journal dans le relais.
+Les trois pages de confidentialité décrivent ce que l’app garde sur l’appareil, ce qu’elle fait de la position et les services qu’elle contacte. À relire, avec leur date, dès que l’un des trois change : nouvelle clé `letec.*`, nouvelle adresse dans la `connect-src` de `vite.config.ts`, nouveau journal dans le relais.
 
-L’app n’existe qu’en français. L’accueil et la confidentialité ont chacun leur version anglaise : toute modification se fait dans les deux. `site/public/langue.js` ouvre l’anglais quand le navigateur n’est pas en français et retient un choix fait par un clic (`data-lang`), dans le cookie `norlide_lang` commun à norlide.com. C’est le même fichier que sur norlide.com, Track et le portfolio : ne pas le modifier ici seulement.
+### Langues
+
+Le site et l’app existent en français, en anglais et en néerlandais. Les noms des arrêts, des lignes et des destinations, et les infos trafic, restent ceux du TEC.
+
+- **App** : le texte français est écrit dans le code, `tr("Retour")`, et sert de clé à ses deux traductions dans `src/words.ts`. Un texte sans traduction ne compile pas ; un test signale celles qui ne servent plus. `{0}`, `{1}`… reçoivent les valeurs, et `trn` choisit le singulier ou le pluriel. `index.html` reste en français et `translatePage` (`src/i18n.ts`) le traduit au démarrage. La langue est celle choisie dans les réglages (`letec.lang`), sinon celle du navigateur, sinon l’anglais. `?lang=nl` la choisit aussi : les pages de présentation ouvrent l’app ainsi.
+- **Accueil et confidentialité** : une page par langue ; toute modification se fait dans les trois.
+- Les petites pages des adresses courtes (`/tec/liege/8`), dont les messageries affichent le titre, sont en français ; l’app qu’elles ouvrent est dans la langue du visiteur.
+
+`site/public/langue.js` ouvre la page dans la langue du navigateur (l’anglais s’il n’en a aucune des trois) et retient un choix fait par un clic (`data-lang`), dans le cookie `norlide_lang` commun à norlide.com. C’est le même fichier que sur norlide.com, Track et le portfolio : ne pas le modifier ici seulement.
 
 L’app était à la racine jusqu’en décembre 2026. À garder tant que des appareils l’ont encore installée à cette adresse : la redirection des liens `#…` et de l’app installée en tête de `site/index.html`, `site/public/_redirects`, et `site/public/sw.js`, qui transmet les horaires hors ligne à `/app/` puis se retire.
 
@@ -63,9 +71,9 @@ Sans accès au GTFS TEC, `npm run data:fixture` écrit dans `public/data` un pet
 
 ## Changer le nom de l’app
 
-1. `src/app.ts` : `APP_NAME`, `APP_TAGLINE` et `APP_TITLE` (titre de l’onglet et de Google), et `SITE_URL` si l’adresse change (balises `canonical`, `robots.txt`, `sitemap.xml`). Le titre, le manifest et tous les textes affichés suivent au build ; les tests lisent la même constante.
+1. `src/app.ts` : `APP_NAME`, `APP_TAGLINE` et `APP_TITLE` (titre de l’onglet et de Google), leurs traductions, et `SITE_URL` si l’adresse change (balises `canonical`, `robots.txt`, `sitemap.xml`). Le titre, le manifest et tous les textes affichés suivent au build ; les tests lisent la même constante.
 2. `public/icon.svg` : le logo, aussi affiché dans la page. `icon-192.png` et `icon-512.png` sont le même dessin sans coins arrondis.
-3. `site/public/img/partage.png` et `partage-en.png` : les images de partage, où le nom est dessiné.
+3. `site/public/img/partage.png`, `partage-en.png` et `partage-nl.png` : les images de partage, où le nom est dessiné.
 4. Ce README et le titre de `CHANGELOG.md`.
 
 `ANDROID_APP_NAME`, dans le même fichier, est le nom de l’app Android réellement publiée. S’il diffère de `APP_NAME`, la carte « Installez l’application Android » le signale.
@@ -87,7 +95,8 @@ Ne pas renommer : les clés `letec.*` du stockage local et les caches `letec-*` 
 | `offline.spec.ts` | un arrêt ouvert une seule fois marche hors ligne (service worker) |
 | `nomap*.spec.ts` | le site marche sans WebGL2 et sans la bibliothèque de carte |
 | `identity.spec.ts` | nom, sous-titre et logo de l’app dans la page et le manifest, carte de l’app Android, adresse pour les moteurs de recherche |
-| `site.spec.ts` | page de présentation : textes, langue du visiteur, accessibilité, bus animés (arrêt, animations réduites), tableau sans réseau, confidentialité (français, anglais, liens), anciens liens menés à l’app, relève de l’ancien service worker |
+| `languages.spec.ts` | l’app en anglais et en néerlandais : aucun texte français oublié, noms des arrêts et des lignes intacts, choix dans les réglages, manifest |
+| `site.spec.ts` | page de présentation : textes, langue du visiteur, accessibilité, bus animés (arrêt, animations réduites), tableau sans réseau, confidentialité (trois langues, liens), anciens liens menés à l’app, relève de l’ancien service worker |
 | `deploy.spec.ts` | l’app ouverte pendant une mise en ligne, un fichier manquant quelques secondes : elle se répare seule |
 | `update.spec.ts` | nouveaux horaires ou nouvelle version publiés pendant que la page reste ouverte ; seule la ligne modifiée est téléchargée ; connexion perdue pendant une mise à jour |
 | `edge.spec.ts` | nuit sans bus, horaires arrivés à leur fin, adresses d’arrêt et de ligne gardées d’un ancien horaire, course supprimée, lien de trajet partagé, fiche horaire par jour, adresses inconnues |

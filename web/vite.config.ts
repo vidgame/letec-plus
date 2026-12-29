@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { defineConfig, loadEnv, type Plugin, type UserConfig } from "vite";
-import { ANDROID_APP_NAME, APP_NAME, APP_TAGLINE, APP_TITLE, APP_URL, SITE_URL } from "./src/app.ts";
+import { ANDROID_APP_NAME, APP_NAME, APP_TAGLINE, APP_TAGLINES, APP_TITLE, APP_URL, SITE_URL } from "./src/app.ts";
 import { RELAY } from "./src/relay.ts";
+import { WORDS } from "./src/words.ts";
 
 const TILES = "https://tiles.openfreemap.org";
 
@@ -48,6 +49,26 @@ function contentSecurityPolicy(relay?: string): Plugin {
 
 const MANIFEST = "manifest.webmanifest";
 
+/** The manifest in English and Dutch, written beside the French one: same app ("id"), so an installed one keeps its place. */
+function translatedManifests(): Plugin {
+  const translate = (lang: "en" | "nl") => {
+    const manifest = JSON.parse(readFileSync(join("public", MANIFEST), "utf8").replaceAll("%APP_NAME%", APP_NAME));
+    const say = (text: string) => WORDS[text as keyof typeof WORDS][lang === "en" ? 0 : 1];
+    for (const shortcut of manifest.shortcuts) shortcut.name = shortcut.short_name = say(shortcut.name);
+    return JSON.stringify({ ...manifest, lang, description: APP_TAGLINES[lang] }, null, 2);
+  };
+  return {
+    name: "translated-manifests",
+    writeBundle({ dir }) { for (const lang of ["en", "nl"] as const) writeFileSync(join(dir!, `manifest.${lang}.webmanifest`), translate(lang)); },
+    configureServer(server) {
+      for (const lang of ["en", "nl"] as const) server.middlewares.use(`/manifest.${lang}.webmanifest`, (_request, response) => {
+        response.setHeader("Content-Type", "application/manifest+json");
+        response.end(translate(lang));
+      });
+    },
+  };
+}
+
 /** Files of public/ that name the app or its address: the app's, and the presentation page's. */
 const APP_FILES = { [MANIFEST]: "application/manifest+json" };
 const SITE_FILES = { "robots.txt": "text/plain", "sitemap.xml": "application/xml" };
@@ -78,21 +99,21 @@ function appIdentity(files: Record<string, string>, publicDir: string): Plugin {
   };
 }
 
-// `vite build --mode site`: the presentation and privacy pages, in French and in English (site/), at the root of the address.
+// `vite build --mode site`: the presentation and privacy pages, in French, English and Dutch (site/), at the root of the address.
 // tools/assemble_site.mjs adds the app.
 const site: UserConfig = {
   root: "site",
   plugins: [appIdentity(SITE_FILES, join("site", "public")), contentSecurityPolicy()],
   // Not "assets": that name still leads old pages to the files of the app (site/public/_redirects).
   build: { outDir: "../dist-site", emptyOutDir: true, target: "es2022", assetsDir: "page",
-    rolldownOptions: { input: ["index.html", "en/index.html", "confidentialite/index.html", "en/privacy/index.html"].map(page => join("site", page)) } },
+    rolldownOptions: { input: ["index.html", "en/index.html", "nl/index.html", "confidentialite/index.html", "en/privacy/index.html", "nl/privacy/index.html"].map(page => join("site", page)) } },
 };
 
 // Relative base: the same build works under /app/ or under /letec-plus/ on GitHub Pages.
 export default defineConfig(({ mode }) => mode === "site" ? site : ({
   base: "./",
   define: { __APP_VERSION__: JSON.stringify(JSON.parse(readFileSync("package.json", "utf8")).version) },
-  plugins: [appIdentity(APP_FILES, "public"), contentSecurityPolicy(loadEnv(mode, process.cwd(), "VITE_").VITE_LETEC_API_BASE_URL || RELAY)],
+  plugins: [appIdentity(APP_FILES, "public"), translatedManifests(), contentSecurityPolicy(loadEnv(mode, process.cwd(), "VITE_").VITE_LETEC_API_BASE_URL || RELAY)],
   build: {
     target: "es2022",
     chunkSizeWarningLimit: 1200,

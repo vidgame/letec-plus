@@ -4,13 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>TEC bus times, live and offline | %APP_NAME%</title>
-  <meta name="description" content="Next TEC bus departures in Wallonia, live delays, vehicles on the map, journeys and offline timetables. Free, no account. Unofficial app, in French.">
+  <meta name="description" content="Next TEC bus departures in Wallonia, live delays, vehicles on the map, journeys and offline timetables. Free, no account. Unofficial app.">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#3154c9">
   <meta name="referrer" content="same-origin">
   <link rel="canonical" href="%SITE_URL%en/">
   <link rel="alternate" hreflang="fr" href="%SITE_URL%">
   <link rel="alternate" hreflang="en" href="%SITE_URL%en/">
+  <link rel="alternate" hreflang="nl" href="%SITE_URL%nl/">
   <link rel="alternate" hreflang="x-default" href="%SITE_URL%">
   <script src="/langue.js"></script>
   <script>
@@ -38,15 +39,15 @@
   <div class="hero">
     <header>
       <a class="brand" href="/en/"><svg data-name="halte" viewBox="157 75 1085 358" role="img" aria-label="%APP_NAME%"><path d="M186 104V404M186 292a88 88 0 0 1 176 0V302"/><circle class="terminus" cx="362" cy="366" r="45"/><ellipse cx="553" cy="304" rx="88" ry="100"/><path d="M641 204V404M757 104V404M893 134V344a60 60 0 0 0 60 60M843 204H953M1037 304H1213A88 100 0 1 0 1187 375"/></svg></a>
-      <a class="lang" href="/" hreflang="fr" lang="fr" data-lang="fr">Français</a>
-      <a class="open-small" href="/app/">Open the app</a>
+      <nav class="langs" aria-label="Language"><a class="lang" href="/" hreflang="fr" lang="fr" data-lang="fr" aria-label="FR, Français">FR</a><a class="lang" href="/nl/" hreflang="nl" lang="nl" data-lang="nl" aria-label="NL, Nederlands">NL</a></nav>
+      <a class="open-small" href="/app/?lang=en">Open the app</a>
     </header>
     <section aria-labelledby="titre">
     <div class="pitch">
       <h1 id="titre">Where is your TEC bus?</h1>
       <p>%APP_NAME% shows the next departures, the delays and the buses on the map, all over Wallonia, in southern Belgium. It is free, needs no account, and the timetables still work offline.</p>
-      <a class="button" href="/app/">See the buses live</a>
-      <p class="independent">The app is in French. Independent, not affiliated with TEC.</p>
+      <a class="button" href="/app/?lang=en">See the buses live</a>
+      <p class="independent">Independent app, not affiliated with TEC.</p>
     </div>
     <div class="view">
       <svg id="carte" viewBox="0 0 1200 900" preserveAspectRatio="xMaxYMid slice" role="img" aria-label="Animated map of Namur in %APP_NAME%: buses drive along the streets with their line number.">
@@ -119,11 +120,11 @@
       </div>
       <div class="scene">
         <div class="board" id="board">
-          <div class="board-head"><span>Namur, bus station</span><button type="button" role="switch" aria-checked="true" id="network" hidden><span>Network</span><i aria-hidden="true"></i></button></div>
+          <div class="board-head"><span lang="fr">Namur, gare des bus</span><button type="button" role="switch" aria-checked="true" id="network" hidden><span>Network</span><i aria-hidden="true"></i></button></div>
           <ul>
-            <li><b>4</b><span>Mont<small>Platform 7</small></span><em><span class="live">6 min<small>2 min late</small></span><span class="plan">19:58<small>horaire prévu</small></span></em></li>
-            <li><b>23</b><span>Spy<small>Platform 3</small></span><em><span class="live">7 min<small>on time</small></span><span class="plan">20:01<small>horaire prévu</small></span></em></li>
-            <li><b>E5</b><span>Nivelles<small>Platform 4</small></span><em><span class="live">20 min<small>1 min late</small></span><span class="plan">20:13<small>horaire prévu</small></span></em></li>
+            <li><b>4</b><span>Mont<small>Platform 7</small></span><em><span class="live">6 min<small>2 min late</small></span><span class="plan">19:58<small>scheduled</small></span></em></li>
+            <li><b>23</b><span>Spy<small>Platform 3</small></span><em><span class="live">7 min<small>on time</small></span><span class="plan">20:01<small>scheduled</small></span></em></li>
+            <li><b>E5</b><span>Nivelles<small>Platform 4</small></span><em><span class="live">20 min<small>1 min late</small></span><span class="plan">20:13<small>scheduled</small></span></em></li>
           </ul>
           <p id="status" aria-live="polite" data-on="Live delays" data-off="Offline: the timetable is still there">Live delays</p>
         </div>
@@ -136,7 +137,7 @@
       <div>
         <details><summary>Is this the official TEC app?</summary><p>No. %APP_NAME% is an independent project with no link to TEC. It uses the timetables and the live feed that TEC publishes as open data.</p></details>
         <details><summary>Which transport is covered?</summary><p>The whole TEC network in Wallonia: buses, the Charleroi metro and the Liège tram. Trains, STIB (Brussels) and De Lijn (Flanders) are not included.</p></details>
-        <details><summary>Is the app available in English?</summary><p>Not yet: this page is in English, but the app is in French. Stop names and service alerts appear as TEC publishes them.</p></details>
+        <details><summary>Is the app available in English?</summary><p>Yes, and in French and Dutch. It opens in the language of this page, and you can change it in its settings. Stop names, line names and service alerts appear as TEC publishes them.</p></details>
         <details><summary>Are the delays always right?</summary><p>They come from TEC and are not published for every bus. Without live information, %APP_NAME% shows the scheduled time.</p></details>
         <details><summary>What do you do with my location?</summary><p>It stays on your device. So do your favourites. When you search for an address, only the text you type is sent to the Photon search service. The map service sees the area shown on the screen. <a href="/en/privacy/">Full details</a>.</p></details>
         <details><summary>Is there an Android version to download?</summary><p>Yes, there is an Android app, in French and still under the former name, %ANDROID_APP_NAME%. You can download it <a href="https://github.com/vidgame/letec-plus/releases/latest">from GitHub</a>.</p></details>
@@ -146,7 +147,7 @@
 
   <section class="end" aria-labelledby="fin">
     <h2 id="fin">The next bus is already on its way.</h2>
-    <a class="button" href="/app/">Open the app</a>
+    <a class="button" href="/app/?lang=en">Open the app</a>
     <svg viewBox="0 0 400 60" preserveAspectRatio="none" aria-hidden="true"><path d="M0 60 400 0"/></svg>
   </section>
 
@@ -154,7 +155,7 @@
     <p>A <a href="https://norlide.com/en/">Norlide</a> app, in beta. The <a href="https://github.com/vidgame/letec-plus">code is public</a>, and you can <a href="https://github.com/vidgame/letec-plus/issues">report a problem</a> there.</p>
     <p>Cloudflare, which hosts this site, counts its visits without any added cookie or script. <a href="https://norlide.com/en/legal/">Legal notice and privacy</a>.</p>
     <p><a href="/en/privacy/">App privacy</a></p>
-    <p>Timetables: LETEC – Open Data, CC BY 4.0. Maps: OpenFreeMap, © OpenMapTiles, data © OpenStreetMap. Screenshots from 28 December 2026. The buses on the opening map are an animation, not their real position.</p>
+    <p>Timetables: LETEC – Open Data, CC BY 4.0. Maps: OpenFreeMap, © OpenMapTiles, data © OpenStreetMap. Screenshots of the French version, from 28 December 2026. The buses on the opening map are an animation, not their real position.</p>
   </footer>
   <script>
     (() => {

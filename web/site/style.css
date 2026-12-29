@@ -31,7 +31,8 @@ p { margin: 0; text-wrap: pretty; }
 .brand svg { display: block; height: 28px; width: auto; fill: none; stroke: currentColor; stroke-width: 58; stroke-linecap: round; stroke-linejoin: round; }
 .brand .terminus { stroke-width: 34; }
 .open-small { display: inline-flex; align-items: center; min-height: 44px; padding: 3px 18px 0; border-radius: 22px; background: #191e2b; color: #fff; font-size: 17px; font-weight: 700; text-decoration: none; }
-.lang { display: inline-flex; align-items: center; min-height: 44px; margin: 0 10px 0 auto; padding: 3px 18px 0; border-radius: 22px; background: #fff; color: #191e2b; font-size: 17px; font-weight: 700; text-decoration: none; }
+.langs { display: flex; gap: 6px; margin: 0 10px 0 auto; }
+.lang { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 3px 14px 0; border-radius: 22px; background: #fff; color: #191e2b; font-size: 17px; font-weight: 700; text-decoration: none; }
 .pitch { position: relative; z-index: 2; width: min(47%, 640px); margin-left: var(--gutter); padding: clamp(40px, 8vh, 90px) 0 clamp(64px, 12vh, 130px); }
 .pitch h1 { font-size: clamp(46px, 6.3vw, 98px); font-weight: 900; line-height: .98; letter-spacing: -.035em; }
 .pitch p { max-width: 32em; margin-top: 26px; font-size: clamp(19px, 1.5vw, 22px); line-height: 1.45; }
@@ -152,7 +153,8 @@ footer { display: grid; gap: 10px; padding: 34px var(--gutter) 44px; color: var(
   .phones { height: 480px; }
 }
 @media (max-width: 600px) {
-  .lang { margin-right: 0; padding-inline: 10px; background: none; color: #fff; text-decoration: underline; }
+  .langs { gap: 0; margin-right: 4px; }
+  .lang { padding-inline: 10px; background: none; color: #fff; text-decoration: underline; }
   .open-small { padding-inline: 14px; white-space: nowrap; }
   .scene { padding: 20px 16px; border-radius: 24px; }
   .pair, .phones { padding-bottom: 0; }

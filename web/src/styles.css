@@ -21,6 +21,8 @@ button, input, select { font: inherit; color: inherit; }
 /* No blue flash over what a finger touches (the browser's own): it dims while pressed. Hover styles are for a mouse only,
    they stay on after a tap. */
 html { -webkit-tap-highlight-color: transparent; }
+/* index.html is written in French: in another language its texts show once translated (translatePage in src/i18n.ts). */
+html[data-untranslated] body > :not(#map, noscript) { visibility: hidden; }
 @media (hover: none) { :is(button, summary, a):active { opacity: .6; } }
 svg.i { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 input { width: 100%; min-height: 50px; padding: 12px 14px; border: 0; border-radius: 15px; background: var(--soft); font-size: 16px; color: var(--ink); }

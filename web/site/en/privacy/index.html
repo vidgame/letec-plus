@@ -11,6 +11,7 @@
   <link rel="canonical" href="%SITE_URL%en/privacy/">
   <link rel="alternate" hreflang="fr" href="%SITE_URL%confidentialite/">
   <link rel="alternate" hreflang="en" href="%SITE_URL%en/privacy/">
+  <link rel="alternate" hreflang="nl" href="%SITE_URL%nl/privacy/">
   <link rel="alternate" hreflang="x-default" href="%SITE_URL%confidentialite/">
   <script src="/langue.js"></script>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -23,12 +24,12 @@
   <div class="hero plain">
     <header>
       <a class="brand" href="/en/"><svg data-name="halte" viewBox="157 75 1085 358" role="img" aria-label="%APP_NAME%"><path d="M186 104V404M186 292a88 88 0 0 1 176 0V302"/><circle class="terminus" cx="362" cy="366" r="45"/><ellipse cx="553" cy="304" rx="88" ry="100"/><path d="M641 204V404M757 104V404M893 134V344a60 60 0 0 0 60 60M843 204H953M1037 304H1213A88 100 0 1 0 1187 375"/></svg></a>
-      <a class="open-small" href="/app/">Open the app</a>
+      <a class="open-small" href="/app/?lang=en">Open the app</a>
     </header>
     <section aria-labelledby="titre"><h1 id="titre">Privacy</h1></section>
   </div>
   <main id="contenu" class="legal">
-    <p class="meta">Last updated: 29 December 2026. <a href="/confidentialite/" hreflang="fr" lang="fr" data-lang="fr">Lire cette page en français</a></p>
+    <p class="meta">Last updated: 29 December 2026. <a href="/confidentialite/" hreflang="fr" lang="fr" data-lang="fr">Lire cette page en français</a> · <a href="/nl/privacy/" hreflang="nl" lang="nl" data-lang="nl">Lees deze pagina in het Nederlands</a></p>
     <h2>In short</h2>
     <ul>
       <li>No account, no advertising, no tracking cookies, no analytics scripts.</li>
@@ -36,7 +37,6 @@
       <li>The app does not send your location coordinates. The map service only sees the area shown on the screen.</li>
       <li>The text you type in a search is sent to Photon, a service that finds addresses.</li>
     </ul>
-    <p>The app itself is only available in French.</p>
 
     <h2>Who is responsible</h2>
     <p>%APP_NAME% is a Norlide app. Norlide is the personal project of Louis Zanoni, a private individual in Belgium, responsible for the data described here.</p>
@@ -50,14 +50,15 @@
       <li><b>The last six searches</b> you opened, stops and lines only. The oldest are replaced.</li>
       <li><b>The journey you are following</b>: start, destination, buses and current step, to find it again if the page reloads. It is deleted when you stop following it or, if you do not, when the app is opened more than an hour after arrival.</li>
       <li><b>The last map area shown</b> and its zoom. If the map was centred on you, this area is where you were. It is replaced as soon as the map moves.</li>
-      <li><b>Your settings</b>: base map, vehicles shown, options for following a journey.</li>
+      <li><b>Your settings</b>: language, base map, vehicles shown, options for following a journey.</li>
       <li><b>What is needed to work offline</b>: the app, the timetables and at most about 4,000 pieces of map already shown.</li>
       <li><b>Technical markers</b>: the version of the downloaded timetables and, until the tab is closed, the time of the last automatic reload.</li>
     </ul>
     <p>To erase everything, delete this site’s data in your browser settings. Your browser history may also contain the pages opened in the app, including the places you chose.</p>
     <h3>Language and cookie</h3>
-    <p>The app itself does not set or read any cookies. The home page and this page exist in French and English: when opened in French, they read the languages set in your browser. If English comes before French, or if neither is listed, the English version opens. This happens in your browser and is not recorded.</p>
-    <p>If you choose the language yourself, a cookie named “norlide_lang” remembers your choice until the end of the session, normally when you close your browser. The site then offers to always use that language: if you accept, the cookie is kept for six months. It only contains the language and what you chose to remember.</p>
+    <p>The app itself does not set or read any cookies. The site and the app exist in French, English and Dutch. When opened in French, the home page and this page read the languages set in your browser and open the version for the first of the three, or English if none is listed. This happens in your browser and is not recorded.</p>
+    <p>The app does the same, unless you open it from one of these pages, whose language it takes, or choose one in its settings. That language is then kept in your browser, without a cookie.</p>
+    <p>If you choose the language of the home page or of this page yourself, a cookie named “norlide_lang” remembers your choice until the end of the session, normally when you close your browser. The site then offers to always use that language: if you accept, the cookie is kept for six months. It only contains the language and what you chose to remember.</p>
     <p>This cookie is shared with the norlide.com sites, including Track and the portfolio: a choice made there applies here, and your browser also sends it to their hosts (Cloudflare, Google and GitHub). It only exists if you change the language, and it has no other use. You can delete it in your browser settings.</p>
 
     <h2>Your location</h2>
@@ -70,7 +71,7 @@
     <p>These calculations are made on your device. The successive locations read while following a journey are not recorded. Your location is only kept in the cases mentioned above: a favourite journey, a followed journey that ends there, and the map area.</p>
     <p>To locate you, your device or browser may use its own service, under its own rules. You can withdraw permission at any time in your browser settings: the app works without it.</p>
     <p>If you share a journey, the link contains the start, the destination and the chosen time. A location in it is rounded to about ten metres. Anyone who receives the link can read this information.</p>
-    <p>The “Votre arrêt approche” (your stop is near) notifications are created on your device, if you allow them. No server sends them.</p>
+    <p>The “Your stop is near” notifications are created on your device, if you allow them. No server sends them.</p>
 
     <h2>Services contacted</h2>
     <p>To respond, each service receives technical connection data: your IP address, type of browser, the time and what is requested. The following is added to that.</p>
@@ -100,10 +101,10 @@
     <p>You can also lodge a complaint with the <a href="https://www.dataprotectionauthority.be/citizen">Data Protection Authority</a> in Belgium, or with the authority of the country where you live.</p>
 
     <h2>Language and changes</h2>
-    <p>This page exists in French and English. If they differ, the French version prevails. If the app changes, this page is updated, with the date at the top.</p>
+    <p>This page exists in French, English and Dutch. If they differ, the French version prevails. If the app changes, this page is updated, with the date at the top.</p>
   </main>
   <footer>
-    <p><a href="/en/">Home</a> · <a href="/app/">Open the app</a></p>
+    <p><a href="/en/">Home</a> · <a href="/app/?lang=en">Open the app</a></p>
   </footer>
 </body>
 </html>

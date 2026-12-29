@@ -1,6 +1,7 @@
 // Live TEC data through the app's relay (the Cloudflare Worker in server/cloudflare). The relay shares one cache and
 // one Belgian Mobility quota between every user, so the website adds no infrastructure of its own.
 import { decodeFeed, type Alert, type Feed, type TripUpdate, type Vehicle } from "./gtfsrt.ts";
+import { tr } from "./i18n.ts";
 import { RELAY } from "./relay.ts";
 import { compactDate, epochOf } from "./time.ts";
 
@@ -33,7 +34,7 @@ export async function feed(endpoint: Endpoint): Promise<Feed | undefined> {
       if (!response.ok) {
         const retry = Number(response.headers.get("Retry-After")) || 30;
         entry.retryAt = Date.now() + retry * 1000;
-        entry.error = response.status === 429 ? "Temps réel très demandé : nouvel essai dans un instant" : `Relais indisponible (${response.status})`;
+        entry.error = response.status === 429 ? tr("Temps réel très demandé : nouvel essai dans un instant") : tr("Relais indisponible ({0})", response.status);
         return entry.feed;
       }
       entry.feed = decodeFeed(new Uint8Array(await response.arrayBuffer()));
@@ -42,7 +43,7 @@ export async function feed(endpoint: Endpoint): Promise<Feed | undefined> {
       return entry.feed;
     } catch {
       entry.retryAt = Date.now() + 30_000;
-      entry.error = navigator.onLine ? "Temps réel injoignable" : "Hors ligne";
+      entry.error = navigator.onLine ? tr("Temps réel injoignable") : tr("Hors ligne");
       return entry.feed;
     } finally {
       entry.pending = undefined;
@@ -54,7 +55,7 @@ export async function feed(endpoint: Endpoint): Promise<Feed | undefined> {
 /** Past ten minutes, the TEC's last reading is too old to show as live (the relay may be stuck on an old copy). */
 const STALE_SECONDS = 600;
 const isStale = (f: Feed | undefined) => !!f?.timestamp && Date.now() / 1000 - f.timestamp > STALE_SECONDS;
-export const STALE = "Le dernier relevé TEC est trop ancien";
+export const STALE = tr("Le dernier relevé TEC est trop ancien");
 
 export const status = (endpoint: Endpoint) => {
   const entry = cache.get(endpoint);

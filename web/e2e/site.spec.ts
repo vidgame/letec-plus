@@ -16,12 +16,12 @@ test("presents the app to people and to search engines", async ({ page }) => {
   expect(await page.content()).not.toMatch(/%[A-Z_]+%/);
   const text = async (name: string) => (await page.request.get(name)).text();
   expect(await text("/robots.txt")).toContain(`Sitemap: ${SITE_URL}sitemap.xml`);
-  expect([...(await text("/sitemap.xml")).matchAll(/<loc>(.*?)<\/loc>/g)].map(([, address]) => address)).toEqual([SITE_URL, `${SITE_URL}en/`, APP_URL, PRIVACY_URL, `${SITE_URL}en/privacy/`]);
+  expect([...(await text("/sitemap.xml")).matchAll(/<loc>(.*?)<\/loc>/g)].map(([, address]) => address)).toEqual([SITE_URL, `${SITE_URL}en/`, `${SITE_URL}nl/`, APP_URL, PRIVACY_URL, `${SITE_URL}en/privacy/`, `${SITE_URL}nl/privacy/`]);
   await page.getByRole("link", { name: "Voir les bus en direct" }).click();
-  await expect(page).toHaveURL(/\/app\/$/);
+  await expect(page).toHaveURL(/\/app\/\?lang=fr$/);
 });
 
-test("the privacy page opens from the presentation, in French and in English", async ({ page }) => {
+test("the privacy page opens from the presentation, in each language", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Confidentialité de l’app" }).click();
   await expect(page).toHaveURL(new URL(PRIVACY_URL).pathname);
@@ -32,11 +32,15 @@ test("the privacy page opens from the presentation, in French and in English", a
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Privacy");
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   expect(await sections()).toBe(french);
+  await page.getByRole("link", { name: "Lees deze pagina in het Nederlands" }).click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "nl");
+  await expect(page.locator("link[rel=canonical]")).toHaveAttribute("href", `${SITE_URL}nl/privacy/`);
+  expect(await sections()).toBe(french);
   await page.getByRole("link", { name: "Lire cette page en français" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Confidentialité");
 });
 
-for (const path of ["/en/", "/confidentialite/", "/en/privacy/"]) for (const colorScheme of ["light", "dark"] as const) test(`accessibility of ${path}, ${colorScheme}`, async ({ page }) => {
+for (const path of ["/en/", "/nl/", "/confidentialite/", "/en/privacy/", "/nl/privacy/"]) for (const colorScheme of ["light", "dark"] as const) test(`accessibility of ${path}, ${colorScheme}`, async ({ page }) => {
   await page.emulateMedia({ colorScheme });
   await page.goto(path);
   for (const question of await page.locator("summary").all()) await question.click();
@@ -45,22 +49,49 @@ for (const path of ["/en/", "/confidentialite/", "/en/privacy/"]) for (const col
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
 
-test("the English home page says the same as the French one, plus the language of the app", async ({ page }) => {
+for (const { lang, stop, network, privacy, live } of [
+  { lang: "en", stop: "Stop the buses", network: "Network", privacy: "App privacy", live: "See the buses live" },
+  { lang: "nl", stop: "Bussen stoppen", network: "Netwerk", privacy: "Privacy van de app", live: "Bekijk de bussen live" },
+]) test(`the home page in "${lang}" says the same as the French one, plus the languages of the app`, async ({ page }) => {
   const parts = (selector: string) => page.locator("body").evaluate((body, s) => [...body.querySelectorAll(s)].map(e => e.tagName).join(), selector);
-  const same = "h1, h2, dt, dd, img, .stop p, .board li, footer p, footer a";
+  // Stops, lines and destinations keep their official names.
+  const names = () => page.locator(".board-head > span, .board li b, .board li > span").evaluateAll(all => all.map(e => e.firstChild!.textContent));
+  const same = "h1, h2, dt, dd, img, .stop p, .board li, footer p, footer a, .lang";
   await page.goto("/");
-  const french = await parts(same), questions = await page.locator("summary").count();
-  await page.goto("/en/");
+  const french = await parts(same), official = await names(), questions = await page.locator("summary").count();
+  expect(official).toContain("Namur, gare des bus");
+  await page.goto(`/${lang}/`);
   expect(await parts(same)).toBe(french);
+  expect(await names()).toEqual(official);
   await expect(page.locator("summary")).toHaveCount(questions + 1);
-  await expect(page.locator("html")).toHaveAttribute("lang", "en");
-  await expect(page.locator("link[rel=canonical]")).toHaveAttribute("href", `${SITE_URL}en/`);
-  await page.getByRole("button", { name: "Stop the buses" }).click();
-  await page.getByRole("switch", { name: "Network" }).click();
+  await expect(page.locator("html")).toHaveAttribute("lang", lang);
+  await expect(page.locator("link[rel=canonical]")).toHaveAttribute("href", `${SITE_URL}${lang}/`);
+  const picture = await page.locator("meta[property='og:image']").getAttribute("content");
+  expect((await page.request.get(new URL(picture!).pathname)).headers()["content-type"]).toBe("image/png");
+  await page.getByRole("button", { name: stop }).click();
+  await page.getByRole("switch", { name: network }).click();
   await expect(page.locator("#status")).toContainText("Offline");
-  await expect(page.getByRole("link", { name: "App privacy" })).toHaveAttribute("href", "/en/privacy/");
-  await page.getByRole("link", { name: "See the buses live" }).click();
-  await expect(page).toHaveURL(/\/app\/$/);
+  await expect(page.getByRole("link", { name: privacy })).toHaveAttribute("href", `/${lang}/privacy/`);
+  await page.getByRole("link", { name: live }).click();
+  await expect(page).toHaveURL(new RegExp(`/app/\\?lang=${lang}$`));
+});
+
+test.describe("a browser in Dutch", () => {
+  test.use({ locale: "nl-BE" });
+  test("opens the Dutch pages, and remembers another choice", async ({ page, context }) => {
+    await page.goto("/confidentialite/");
+    await expect(page).toHaveURL(/\/nl\/privacy\/$/);
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/nl\/$/);
+    expect(await context.cookies()).toEqual([]);
+    await page.getByRole("link", { name: "English" }).click();
+    await expect(page).toHaveURL(/\/en\/$/);
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/en\/$/);
+    await page.getByRole("link", { name: "Nederlands" }).click();
+    await expect(page.getByRole("status")).toContainText("Altijd Nederlands gebruiken");
+    expect((await context.cookies()).map(c => [c.name, c.value, c.expires])).toEqual([["norlide_lang", "nl", -1]]);
+  });
 });
 
 for (const locale of ["en-US", "de-DE"]) test.describe(`a browser in ${locale}`, () => {
@@ -86,7 +117,7 @@ for (const locale of ["en-US", "de-DE"]) test.describe(`a browser in ${locale}`,
 
 test("the header fits the smallest phones", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 600 });
-  for (const path of ["/", "/en/"]) {
+  for (const path of ["/", "/en/", "/nl/"]) {
     await page.goto(path);
     const box = (await page.locator(".open-small").boundingBox())!;
     expect(box.x + box.width).toBeLessThanOrEqual(320);

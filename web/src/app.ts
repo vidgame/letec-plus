@@ -8,11 +8,15 @@ export const APP_NAME: string = "Halte";
 export const APP_TAGLINE: string = "Horaires de bus en Wallonie, application non officielle";
 /** Title of the home page: browser tab and search results. */
 export const APP_TITLE: string = `${APP_NAME} : horaires de bus TEC en Wallonie`;
+/** The languages of the site and the app; French first: its texts are the ones above. */
+export type Lang = "fr" | "en" | "nl";
+export const APP_TAGLINES: Record<Lang, string> = { fr: APP_TAGLINE, en: "Bus times in Wallonia, unofficial app", nl: "Bustijden in Wallonië, niet-officiële app" };
+export const APP_TITLES: Record<Lang, string> = { fr: APP_TITLE, en: `${APP_NAME}: TEC bus times in Wallonia`, nl: `${APP_NAME}: bustijden van TEC in Wallonië` };
 /** The public address, with its final "/": the presentation page (site/), and the one search engines keep. */
 export const SITE_URL: string = "https://halte.norlide.com/";
 /** The app itself, below the presentation page. The same build is also published alone on GitHub Pages. */
 export const APP_URL: string = `${SITE_URL}app/`;
-/** What the app keeps and sends (site/confidentialite/, in English in site/en/privacy/): update both when that changes. */
+/** What the app keeps and sends (site/confidentialite/, translated in site/en/privacy/ and site/nl/privacy/): update all three when that changes. */
 export const PRIVACY_URL: string = `${SITE_URL}confidentialite/`;
 /** Name of the Android app as published today; set it to APP_NAME once the renamed app is released. */
 export const ANDROID_APP_NAME: string = "LETEC+";

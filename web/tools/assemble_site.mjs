@@ -64,7 +64,7 @@ else {
     routes: published.flatMap((n, network) => n.raw.routes.map(r => ({ network, short: r[0], long: r[1], id: n.raw.route + r[5] }))),
   };
   for (const { id } of published) {
-    if (["app", "en", "page", "fonts", "img", "confidentialite"].includes(id)) throw new Error(`network "${id}": this address is taken`);
+    if (["app", "en", "nl", "page", "fonts", "img", "confidentialite"].includes(id)) throw new Error(`network "${id}": this address is taken`);
     rmSync(`${site}/${id}`, { recursive: true, force: true });
     write(`${id}/open.js`, OPEN);
     write(`${id}/sw.js`, WORKER);
