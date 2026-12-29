@@ -1,0 +1,18 @@
+# Morning Instagram post: 6:00 signal and public address of the picture. See web/README.md.
+name = "halte-post"
+main = "worker.mjs"
+compatibility_date = "2026-10-01"
+workers_dev = true
+preview_urls = false
+
+# 6:00 in Belgium is 4:00 UTC in summer and 5:00 UTC in winter: the Worker keeps the right one.
+[triggers]
+crons = ["0 4,5 * * *"]
+
+[[durable_objects.bindings]]
+name = "IMAGES"
+class_name = "PostImages"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PostImages"]
