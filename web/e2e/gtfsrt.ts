@@ -22,7 +22,7 @@ const float = (field: number, value: number) => {
   return [...key(field, 5), ...b];
 };
 
-export interface TripUpdateSpec { tripId: string; startDate: string; routeId?: string; delay?: number; canceled?: boolean; stops?: { sequence: number; stopId: string; delay: number }[] }
+export interface TripUpdateSpec { tripId: string; startDate: string; routeId?: string; delay?: number; canceled?: boolean; stops?: { sequence: number; stopId: string; delay?: number }[] }
 export interface VehicleSpec { id: string; label: string; tripId: string; startDate: string; routeId?: string; lat: number; lon: number; sequence?: number }
 export interface AlertSpec { id: string; header: string; description: string; routes?: string[]; stops?: string[]; start?: number; end?: number }
 
@@ -34,7 +34,9 @@ export function encodeFeed(timestamp: number, entities: { trips?: TripUpdateSpec
   const out: number[] = [...bytes(1, [...text(1, "2.0"), ...int(3, timestamp)])];
   for (const t of entities.trips ?? []) {
     const body = [...tripDescriptor(t), ...int(4, timestamp), ...(t.delay !== undefined ? int(5, t.delay) : [])];
-    for (const s of t.stops ?? []) body.push(...bytes(2, [...int(1, s.sequence), ...bytes(2, int(1, s.delay)), ...bytes(3, int(1, s.delay)), ...text(4, s.stopId)]));
+    // Without a delay, the stop is marked NO_DATA, as the TEC does for most stops ahead of a bus.
+    for (const s of t.stops ?? []) body.push(...bytes(2, [...int(1, s.sequence),
+      ...(s.delay === undefined ? [] : [...bytes(2, int(1, s.delay)), ...bytes(3, int(1, s.delay))]), ...text(4, s.stopId), ...(s.delay === undefined ? int(5, 2) : [])]));
     out.push(...bytes(2, [...text(1, `tu-${t.tripId}`), ...bytes(3, body)]));
   }
   for (const v of entities.vehicles ?? []) {

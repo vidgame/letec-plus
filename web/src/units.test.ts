@@ -271,6 +271,23 @@ test("live times: no update, cancelled trip, skipped stop and missing data", () 
   assert.equal(live[2], undefined);
 });
 
+test("live times: the delay at the last stop served is carried over the stops without data, while recent", () => {
+  const ids = ["a", "b", "c", "d"], times = [600, 610, 620, 630], date = "2026-12-07";
+  const update = (delay: number) => ({ trip, delay: -600, stops: [
+    { sequence: 1, stopId: "a", skipped: false, noData: true },
+    { sequence: 2, stopId: "b", skipped: false, noData: false, departure: { delay } },
+    { sequence: 3, stopId: "c", skipped: true, noData: false },
+    { sequence: 4, stopId: "d", skipped: false, noData: true },
+  ] });
+  const live = liveTimes(update(360), ids, times, date, epochOf(date, 626)); // served at 616, 10 minutes ago
+  assert.equal(live[0], undefined, "nothing known before the first stop served");
+  assert.deepEqual(live[1], { minutes: 616, delay: 360, cancelled: false, skipped: false });
+  assert.equal(live[2]?.skipped, true);
+  assert.deepEqual(live[3], { minutes: 636, delay: 360, cancelled: false, skipped: false, carried: true });
+  assert.equal(liveTimes(update(360), ids, times, date, epochOf(date, 627))[3], undefined, "too old to say anything");
+  assert.equal(liveTimes(update(-300), ids, times, date, epochOf(date, 610))[3]?.delay, -120, "an early bus waits");
+});
+
 test("live times: absolute times become delays, and the trip-wide delay fills gaps", () => {
   const date = "2026-12-07", times = [600, 610];
   const at = epochOf(date, 610) / 1000 - 30;

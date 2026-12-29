@@ -30,6 +30,28 @@ test("a departure opens its trip, with every stop and the live delay", async ({ 
   await expect(page.locator("#view")).toContainText("10:21");
 });
 
+test("a stop the TEC has no data for shows the delay the bus had at its last stop, as an estimate", async ({ page }) => {
+  const ids = ["CGS1", "CVH1", "JUM1", "GOS1"];
+  await open(page, "#p/0", { trips: [{ tripId: "gt:tec:1-1-1000-W", startDate: TODAY, routeId: "gr:tec:1",
+    stops: ids.map((id, i) => ({ sequence: i + 1, stopId: `gs:tec:${id}`, delay: i ? undefined : 240 })) }] });
+  const first = page.locator("#deps a.dep", { hasText: "GOSSELIES" }).first();
+  await expect(first).toContainText("+4 min");
+  await expect(first).not.toContainText("≈");
+  await first.click();
+  const last = page.locator("#view li", { hasText: "GOSSELIES Place" }).last();
+  await expect(last).toContainText("10:21");
+  await expect(last).toContainText("≈ +4 min");
+});
+
+test("the beta is mentioned in the settings only", async ({ page }) => {
+  await open(page, "");
+  await expect(page.locator("#settings")).toBeVisible();
+  await expect(page.locator("#top")).not.toContainText(/bêta/i);
+  await page.locator("#settings").click();
+  await page.locator("#view").getByRole("link", { name: /^Version .*bêta/ }).click();
+  await expect(page.locator("#view h2")).toContainText("Version");
+});
+
 test("relay down: theoretical times, and the reason said plainly", async ({ page }) => {
   await open(page, "#p/0", { status: 500 });
   await expect(page.locator("#deps a.dep").first()).toContainText("10:00");
