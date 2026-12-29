@@ -99,15 +99,25 @@ Ne pas renommer : les clés `letec.*` du stockage local et les caches `letec-*` 
 
 Le relais temps réel par défaut est `https://letec-relay.zanoni-louis.workers.dev`. Pour en utiliser un autre : `VITE_LETEC_API_BASE_URL=https://mon-relais.example npm run build`. Sans relais joignable, le site affiche les horaires théoriques.
 
-## Post Instagram du matin (mode test)
+## Post Instagram du matin
 
-`npm run social` prépare le post des perturbations du jour dans `social-out/` : `image.jpg` (1080 × 1350), `legende.txt` et `selection.json`. **Rien n’est publié.** Le workflow « Instagram (test) » le fait chaque matin et garde le résultat 14 jours en artefact.
+`npm run social` prépare le post des perturbations du jour dans `social-out/` : `image.jpg` (1080 × 1350), `legende.txt` et `selection.json`. Cette commande ne publie rien. Le workflow « Instagram » la lance chaque matin, garde le résultat 14 jours en artefact, puis publie **seulement si la variable GitHub `INSTAGRAM_PUBLISH` vaut `true`**.
 
-- `social/select.ts` choisit : ce qui commence (hier ou aujourd’hui), les événements de 7 jours au plus et, pendant deux semaines, les grèves, intempéries et lignes à l’arrêt. Les chantiers ouverts depuis longtemps et les marchés hebdomadaires sont écartés. Les voyages annulés sont comptés par ligne.
+- `social/select.ts` choisit : ce qui commence (hier ou aujourd’hui), les événements de 7 jours au plus et, pendant deux semaines, les grèves, intempéries et lignes à l’arrêt. Les chantiers ouverts depuis longtemps et les marchés hebdomadaires sont écartés, les chantiers annoncés ligne par ligne sont réunis. Un seul post pour toute la Wallonie : fin décembre 2026, chaque région n’avait que 0 à 3 nouveautés par jour. Les voyages annulés sont comptés par ligne.
 - Matin calme (moins de 20 voyages annulés et aucune perturbation sérieuse ou d’au moins 3 lignes) : l’image est faite, mais le résultat dit que rien ne serait publié.
 - Relais en panne, données de plus de 30 minutes ou flux incomplet : échec, sans image.
 - `npm run social -- --feed alert.pb --at 2026-12-30T05:00:00Z` rejoue un flux enregistré.
 - `social/check.ts` contrôle le secret GitHub `INSTAGRAM_TOKEN` en lecture seule : compte ouvert, droit de publier, posts restants.
+- `social/publish.ts` publie, une fois par jour au plus : il cherche d’abord le post du jour sur le compte. Sans réponse claire d’Instagram, il ne renvoie jamais le post et demande de vérifier.
+- `server/social/` est un Worker à part, `halte-post` : il lance le workflow à 6h en Belgique, été comme hiver, et garde l’image à une adresse publique pour qu’Instagram vienne la chercher. Le planning de GitHub (6h30 l’hiver, 7h30 l’été) sert de secours.
+
+### Activer la publication
+
+1. Mettre le Worker en ligne : `npx wrangler deploy --config server/social/wrangler.toml`.
+2. Sur GitHub, créer un jeton à accès limité (« fine-grained ») pour ce seul dépôt, avec la permission **Actions : Read and write**. Le donner au Worker : `npx wrangler secret put GITHUB_DISPATCH_TOKEN --config server/social/wrangler.toml`. Sans lui, pas de signal à 6h ; noter sa date d’expiration.
+3. Quand le post convient, **Settings → Secrets and variables → Actions → Variables** : `INSTAGRAM_PUBLISH` = `true`.
+
+Pour tout arrêter : supprimer cette variable. Un lancement à la main ne publie que si la case « Publier » est cochée.
 
 ## Mettre en ligne
 

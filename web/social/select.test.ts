@@ -43,6 +43,24 @@ test("strikes come first for two weeks, weekly markets never, a festival in the 
   assert.equal(places([strike], AT + 10 * 86_400_000).length, 0);
 });
 
+test("a market held every Thursday is left out, roadworks on given Thursdays are not", () => {
+  assert.deepEqual(places([
+    alert("Bertrix | Marché | Lignes 8 et 40", "2026-12-30T04:00:00Z", "2026-12-30T13:00:00Z", 12, "Déviation les jeudis de 6h00 à 15h00 sur les lignes 8 et 40."),
+    alert("Verlaine | Travaux | Lignes 86 et 245", "2026-12-30T08:00:00Z", "2026-12-30T16:00:00Z", 2, "Déviés les jeudis 24 et 31 décembre de 9h à 17h."),
+  ]), ["Verlaine"]);
+});
+
+test("roadworks announced line by line are one disruption, and what does not fit is counted", () => {
+  const found = selectMorning([
+    alert("Gembloux | Travaux | Lignes 77, 831 et 832", "2026-12-29T23:01:00Z", FOREVER, 3),
+    { ...alert("Gembloux | Travaux | Ligne 71", "2026-12-29T23:01:00Z", FOREVER), routes: ["gr:tec:C0071-1"] },
+    ...Array.from({ length: 6 }, (_, i) => alert(`Lieu ${i} | Travaux | Ligne 1`, "2026-12-29T23:01:00Z", FOREVER)),
+  ], AT);
+  assert.deepEqual([found.items[0].place, found.items[0].area, found.items[0].lines, found.items[0].lineCount], ["Gembloux", "Charleroi", "Lignes 77, 831, 832, 71", 4]);
+  assert.equal(found.items.length, 5);
+  assert.equal(found.more, 2);
+});
+
 test("cancelled trips: once each, by line and area", () => {
   const { cancelled } = selectMorning([
     cancel("22", "gr:tec:C0001-21650", "1"), cancel("22", "gr:tec:C0001-21651", "1"), cancel("23 et 24", "gr:tec:C0001-21650", "1"),

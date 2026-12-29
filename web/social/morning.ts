@@ -1,4 +1,4 @@
-// Morning Instagram post, in test mode: draws the picture and writes the caption, and publishes nothing.
+// Morning Instagram post: draws the picture and writes the caption. Publishes nothing: that is publish.ts.
 //   node --experimental-strip-types social/morning.ts [--output social-out] [--feed alert.pb] [--at 2026-12-30T05:00:00Z]
 // Fails without writing anything when the relay is down or its data too old: a wrong post is worse than none.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -8,7 +8,7 @@ import { chromium } from "@playwright/test";
 import { APP_NAME, SITE_URL } from "../src/app.ts";
 import { decodeFeed } from "../src/gtfsrt.ts";
 import { RELAY } from "../src/relay.ts";
-import { caption, dateText, hourText, selectMorning, tripsText, type Morning } from "./select.ts";
+import { caption, dateText, hourText, moreText, selectMorning, tripsText, type Morning } from "./select.ts";
 
 const { values: options } = parseArgs({ options: { output: { type: "string", default: "social-out" }, feed: { type: "string" }, at: { type: "string" } } });
 const MAX_AGE = 30 * 60_000;
@@ -37,7 +37,7 @@ function page(m: Morning) {
   const font = asset("../site/public/fonts/overpass.woff2").toString("base64");
   // The name in drawn letters, from the presentation page: a new name is redrawn in one place.
   const logo = /<a class="brand"[^>]*>(<svg.*?<\/svg>)/s.exec(asset("../site/index.html").toString())?.[1].replaceAll("%APP_NAME%", APP_NAME) ?? esc(APP_NAME);
-  const items = m.items.map(i => `<li class="${i.serious ? "serious" : ""}"><h2>${esc(i.place)}</h2>
+  const items = m.items.map(i => `<li class="${i.serious ? "serious" : ""}"><h2>${esc(i.place)}${i.area ? ` <small>${esc(i.area)}</small>` : ""}</h2>
     <p>${esc([i.reason, i.lines].filter(Boolean).join(" : "))}</p><p class="when">${esc(i.when)}</p></li>`).join("");
   const cancelled = m.cancelled.total ? `<section><h2>${tripsText(m.cancelled.total)}${m.cancelled.lines.length > 6 ? ", surtout sur ces lignes" : " aujourd’hui"}</h2><div>${m.cancelled.lines.slice(0, 6)
     .map(l => `<span><b>${esc(l.line)}</b>${esc(l.area)}<i>${l.trips}</i></span>`).join("")}</div></section>` : "";
@@ -58,6 +58,8 @@ function page(m: Morning) {
   li.serious::before { border-color: #a12636; }
   li h2 { font-size: 38px; font-weight: 800; line-height: 1.1; }
   li p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
+  li small { font-size: 27px; font-weight: 600; color: #3154c9; }
+  .more { margin-top: 14px; font-size: 27px; font-weight: 700; color: #3154c9; }
   .when { color: #4a5366; font-size: 27px; }
   section { background: #e7edff; border-radius: 28px; padding: 26px 34px 22px; }
   section h2 { font-size: 38px; font-weight: 800; line-height: 1.1; }
@@ -68,7 +70,7 @@ function page(m: Morning) {
   footer { padding: 24px 72px 34px; border-top: 2px solid #dde1e9; color: #4a5366; font-size: 26px; line-height: 1.35; }
   footer b { color: #3154c9; font-weight: 800; }
   </style><header>${logo}<h1>Perturbations TEC</h1><p>${esc(dateText(m.at).replace(/^./, c => c.toUpperCase()))}</p></header>
-  <main>${items ? `<ul>${items}</ul>` : ""}${cancelled}</main>
+  <main>${items ? `<div><ul>${items}</ul>${m.more ? `<p class="more">${moreText(m.more)}</p>` : ""}</div>` : ""}${cancelled}</main>
   <footer>Relevé à ${hourText(m.at)}. La suite en direct sur <b>${esc(SITE)}</b><br>Compte non officiel, sans lien avec le TEC</footer></html>`;
 }
 
@@ -77,7 +79,7 @@ async function draw(m: Morning): Promise<{ image: Buffer; shown: Morning }> {
   const browser = await chromium.launch();
   try {
     const tab = await browser.newPage({ viewport: { width: 1080, height: 1350 } });
-    for (let shown = m; ; shown = { ...shown, items: shown.items.slice(0, -1) }) {
+    for (let shown = m; ; shown = { ...shown, items: shown.items.slice(0, -1), more: shown.more + 1 }) {
       await tab.setContent(page(shown));
       await tab.evaluate(() => document.fonts.ready);
       const fits = await tab.evaluate(() => {
@@ -107,6 +109,7 @@ writeFileSync(join(options.output, "selection.json"), JSON.stringify(morning, nu
 
 const verdict = morning.publish ? "Ce matin, un post serait publié." : "Matin calme : rien ne serait publié.";
 console.log(`${verdict}\n\n${text}`);
+if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `publish=${morning.publish}\n`);
 if (process.env.GITHUB_STEP_SUMMARY) {
-  appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## ${verdict}\n\nMode test : rien n’est envoyé à Instagram. L’image est dans l’artefact ci-dessous.\n\n~~~text\n${text}\n~~~\n`);
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## ${verdict}\n\nL’image est dans l’artefact ci-dessous.\n\n~~~text\n${text}\n~~~\n`);
 }
