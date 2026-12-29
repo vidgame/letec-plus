@@ -185,7 +185,7 @@ async function refreshVehicles() {
   // A newer call (view changed, timetables arrived) draws instead.
   if (run !== vehiclesRun) return;
   // The lines whose vehicles are placed from the timetable: those of the journey or line looked at, else all of them
-  // (syncOffline brings them). The metro, which has no GPS at all, does not wait: four lines, a few KB.
+  // (syncOffline brings them). The metro, often without GPS, does not wait: four lines, a few KB.
   const hidden = document.body.classList.contains("no-map") || $("#vehicles-chip").getAttribute("aria-pressed") !== "true";
   const wanted = selectedTrips ? [...new Set(selectedTripRoutes)]
     : selectedRoute ? m.routes.filter(r => r.id === selectedRoute).map(r => r.index)
@@ -1195,7 +1195,7 @@ function stageView() {
       <h3>Ce qui marche</h3>
       <p class="small">Recherche d’arrêts, de lignes et d’adresses, prochains départs avec retards en direct, véhicules sur la carte, fiches horaires, infos trafic, favoris (arrêts, lignes, trajets), itinéraires jusqu’à ${MAX_TRANSFERS} correspondances avec suivi pas à pas, et horaires hors ligne.</p>
       <h3>Limites connues</h3>
-      <p class="small">Itinéraires calculés sur les horaires théoriques, les retards en direct s’affichent à côté. Le suivi d’itinéraire s’arrête si la page est fermée. Le métro de Charleroi n’envoie pas sa position : ses rames sont placées d’après l’horaire.</p>
+      <p class="small">Itinéraires calculés sur les horaires théoriques, les retards en direct s’affichent à côté. Le suivi d’itinéraire s’arrête si la page est fermée. Certains véhicules n’envoient pas leur position, surtout dans le métro de Charleroi : ils sont placés d’après l’horaire, avec une petite horloge sur leur icône.</p>
       <p class="small muted">Projet indépendant, non affilié au TEC.</p>
     </div>`;
 }
