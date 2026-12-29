@@ -4,6 +4,7 @@
 
 - Sur la carte, le métro et le tram passent toujours avant les bus. De loin, ils ont leur icône en premier, même face à une ligne de bus plus fréquente ou en direct ; de près, ils sont dessinés au-dessus.
 - Le tram de Liège a sa couleur, le vert, pour ses véhicules et son tracé : il ne se confond plus avec les bus.
+- La page « Bêta » ne dit plus que le métro de Charleroi n’envoie jamais sa position : une partie des rames sont maintenant en direct.
 
 ## Version 1.2 RC 3
 
