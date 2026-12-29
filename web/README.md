@@ -27,6 +27,7 @@ C’est la **version candidate 1.2** (`1.2.0-rc.3`) : tout ce qui est décrit ic
 | `halte.norlide.com/confidentialite/`, `/en/privacy/` | Confidentialité, en français (qui prévaut) et en anglais | `site/confidentialite/`, `site/en/privacy/` |
 | `halte.norlide.com/app/` | L’app (PWA) | `index.html`, `src/`, `public/` |
 | `vidgame.github.io/letec-plus/` | L’app seule, ancienne adresse | la même |
+| `halte.norlide.com/tec/liege/8` | Adresse courte d’une ligne : une petite page qui la nomme (aperçu des messageries) et ouvre l’app | `src/lines.ts`, `tools/assemble_site.mjs` |
 
 `npm run build` construit les deux et les assemble dans `dist-site/` (Cloudflare) ; `dist/` ne contient que l’app (GitHub Pages).
 
@@ -35,6 +36,14 @@ Les deux pages de confidentialité décrivent ce que l’app garde sur l’appar
 L’app n’existe qu’en français. L’accueil et la confidentialité ont chacun leur version anglaise : toute modification se fait dans les deux. `site/public/langue.js` ouvre l’anglais quand le navigateur n’est pas en français et retient un choix fait par un clic (`data-lang`), dans le cookie `norlide_lang` commun à norlide.com. C’est le même fichier que sur norlide.com, Track et le portfolio : ne pas le modifier ici seulement.
 
 L’app était à la racine jusqu’en décembre 2026. À garder tant que des appareils l’ont encore installée à cette adresse : la redirection des liens `#…` et de l’app installée en tête de `site/index.html`, `site/public/_redirects`, et `site/public/sw.js`, qui transmet les horaires hors ligne à `/app/` puis se retire.
+
+### Adresses courtes des lignes
+
+`/<réseau>/<zone>/<numéro>`. La zone vient du code TEC de la ligne (`L0008` → `liege`), car un même numéro sert à plusieurs lignes ; `/tec/25` propose le choix. `10/2` s’écrit `10-2`, et `8/`, qui n’est pas la 8, `8-barre`. Deux lignes de même numéro dans une même zone passent par leur code (`/tec/l0008`). Ne pas renommer une zone : les liens déjà partagés ne marcheraient plus.
+
+Les pages sont écrites à chaque publication des horaires, sans code dans le Worker. `/tec/404.html` répond aux lignes disparues, et `/tec/sw.js` ouvre ces adresses sans réseau. L’app affiche l’adresse courte dans la barre (`src/address.ts`) ; toute adresse relative doit donc partir de `APP` (`src/base.ts`). Sur GitHub Pages et dans l’app installée, la ligne reste en `#tec/liege/8`, mais le bouton partage l’adresse courte.
+
+Un nouveau réseau a ses adresses sans rien faire (`/stib/71`). Si ses numéros se répètent d’une région à l’autre (De Lijn), ajouter ses zones dans `ZONES`.
 
 ## Développer
 
@@ -83,6 +92,7 @@ Ne pas renommer : les clés `letec.*` du stockage local et les caches `letec-*` 
 | `update.spec.ts` | nouveaux horaires ou nouvelle version publiés pendant que la page reste ouverte ; seule la ligne modifiée est téléchargée ; connexion perdue pendant une mise à jour |
 | `edge.spec.ts` | nuit sans bus, horaires arrivés à leur fin, adresses d’arrêt et de ligne gardées d’un ancien horaire, course supprimée, lien de trajet partagé, fiche horaire par jour, adresses inconnues |
 | `views.spec.ts` | une vue quittée avant l’arrivée de ses données ne remplace pas celle ouverte depuis |
+| `addresses.spec.ts` | adresses courtes des lignes : ouverture, retour, partage, ligne disparue, hors ligne |
 | `a11y.spec.ts` | axe-core sur toutes les vues, en clair et en sombre |
 
 `npm run data -- --archive tec=tec.zip` réutilise une archive déjà téléchargée.

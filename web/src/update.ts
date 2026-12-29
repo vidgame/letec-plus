@@ -1,6 +1,7 @@
 // New versions while the page stays open. GitHub Pages publishes new timetables every night and the site whenever it
 // changes; a tab, or an installed app brought back from the background, can keep the previous ones for days. A bar
 // offers to reload (never forced: the user may be in the middle of a journey).
+import { APP } from "./base.ts";
 import { APP_NAME } from "./app.ts";
 import { newerVersion } from "./data.ts";
 
@@ -28,7 +29,7 @@ export function showUpdate(kind: "site" | "data") {
 
 async function check() {
   lastCheck = Date.now();
-  navigator.serviceWorker?.getRegistration().then(r => r?.update()).catch(() => {});
+  navigator.serviceWorker?.getRegistration(APP).then(r => r?.update()).catch(() => {});
   if (await newerVersion()) showUpdate("data");
 }
 

@@ -7,7 +7,7 @@
     "data": "python3 tools/build_data.py --output public/data",
     "data:fixture": "python3 tools/fixture_gtfs.py --output public/data",
     "dev": "vite",
-    "build": "tsc --noEmit && vite build && vite build --mode site && node tools/assemble_site.mjs",
+    "build": "tsc --noEmit && vite build && vite build --mode site && node --experimental-strip-types tools/assemble_site.mjs",
     "preview": "vite preview",
     "test": "node --test --experimental-strip-types src/*.test.ts && python3 -m unittest discover -s tools -p 'test_*.py'",
     "test:e2e": "playwright test"

@@ -1,6 +1,7 @@
 // Step-by-step journey follow-up, as in the Android app: walk to the stop, board, get off, change, arrive. With the
 // position (while this page is open), steps move on by themselves and an alert comes before the stop to get off at.
 // The screen is kept on meanwhile: a browser stops following the position once the screen is off.
+import { APP } from "./base.ts";
 import { distanceMeters, type Stops } from "./data.ts";
 import { loadJourney, saveJourney, type Journey, type SavedJourney } from "./planner.ts";
 import { epochOf } from "./time.ts";
@@ -196,6 +197,6 @@ function alertStop(name: string) {
   if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
   const title = "Votre arrêt approche", options = { body: `Préparez-vous à descendre à ${name}`, tag: "letec-follow", icon: "icon-192.png", renotify: true } as NotificationOptions;
   // Android browsers only show notifications through the service worker.
-  navigator.serviceWorker?.getRegistration().then(reg => { if (reg) return reg.showNotification(title, options); new Notification(title, options); })
+  navigator.serviceWorker?.getRegistration(APP).then(reg => { if (reg) return reg.showNotification(title, options); new Notification(title, options); })
     .catch(() => { try { new Notification(title, options); } catch { /* not allowed here */ } });
 }

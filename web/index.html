@@ -24,6 +24,7 @@
     // name the previous build's files. The page would stay unstyled or without its map, and for good if the browser
     // kept the "404". So: ask for the file again past the browser's cache until it is there (or until the page itself
     // has changed), then reload. At most three reloads a minute: a real outage never turns into a reload loop.
+    const home = document.baseURI; // before a line changes the address shown (src/address.ts)
     let mending = false;
     async function mend(file) {
       if (mending) return;
@@ -32,7 +33,7 @@
         try {
           if (!file || (await fetch(file, { cache: "reload" })).ok) break;
           // Another version by now: its page names another main script (the page never names the map's files).
-          const page = await fetch("./", { cache: "reload" }), main = document.querySelector("script[src*='/assets/']")?.src ?? file;
+          const page = await fetch(home, { cache: "reload" }), main = document.querySelector("script[src*='/assets/']")?.src ?? file;
           if (page.ok && !(await page.text()).includes(main.split("/").pop())) break;
         } catch { /* offline: asked again */ }
         await new Promise(done => setTimeout(done, 1500));
