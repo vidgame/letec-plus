@@ -3,6 +3,7 @@
 // The screen is kept on meanwhile: a browser stops following the position once the screen is off.
 import { APP } from "./base.ts";
 import { distanceMeters, type Stops } from "./data.ts";
+import { tr } from "./i18n.ts";
 import { loadJourney, saveJourney, type Journey, type SavedJourney } from "./planner.ts";
 import { epochOf } from "./time.ts";
 
@@ -93,7 +94,7 @@ export class Follower {
         this.positionError = undefined;
         this.onFix({ lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy, at: Date.now() });
       }, e => {
-        this.positionError = e.code === e.PERMISSION_DENIED ? "Accès à la position refusé : validez les étapes vous-même." : "Position indisponible pour l’instant.";
+        this.positionError = e.code === e.PERMISSION_DENIED ? tr("Accès à la position refusé : validez les étapes vous-même.") : tr("Position indisponible pour l’instant.");
         this.changed();
       }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
     }
@@ -195,7 +196,7 @@ export class Follower {
 function alertStop(name: string) {
   try { navigator.vibrate?.([250, 120, 250, 120, 400]); } catch { /* no vibration */ }
   if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
-  const title = "Votre arrêt approche", options = { body: `Préparez-vous à descendre à ${name}`, tag: "letec-follow", icon: "icon-192.png", renotify: true } as NotificationOptions;
+  const title = tr("Votre arrêt approche"), options = { body: tr("Préparez-vous à descendre à {0}", name), tag: "letec-follow", icon: "icon-192.png", renotify: true } as NotificationOptions;
   // Android browsers only show notifications through the service worker.
   navigator.serviceWorker?.getRegistration(APP).then(reg => { if (reg) return reg.showNotification(title, options); new Notification(title, options); })
     .catch(() => { try { new Notification(title, options); } catch { /* not allowed here */ } });

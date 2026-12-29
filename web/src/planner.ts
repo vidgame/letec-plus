@@ -320,7 +320,7 @@ function raptor(ctx: Context, q: Search, after: number): Journey[] {
   });
 }
 
-export interface PlanOptions { maxTransfers?: number; onProgress?: (text: string) => void }
+export interface PlanOptions { maxTransfers?: number; /** how many lines are about to be loaded */ onProgress?: (lines: number) => void }
 
 /**
  * Journeys leaving after `after` (minutes on `date`): the fastest ones over the next hours, with fewer changes,
@@ -341,7 +341,7 @@ export async function plan(origin: Place, destination: Place, date: string, afte
 
   const chosen = candidateRoutes(s, m.routes.length, origin, destination, maxTransfers);
   if (chosen.length) {
-    options.onProgress?.(chosen.length > 20 ? `Chargement de ${chosen.length} lignes…` : "Calcul de l’itinéraire…");
+    options.onProgress?.(chosen.length);
     const timetables = await routesOf(chosen);
     const ctx = prepare(m, s, networkOf(s, m.routes.length), timetables, date);
     const ends = (place: Place, limit?: number) => {
@@ -415,10 +415,6 @@ export function dominantOnly(list: Journey[]): Journey[] {
 }
 
 export type Sort = "best" | "arrival" | "transfers" | "walk" | "margin";
-export const SORTS: [Sort, string][] = [
-  ["best", "Recommandé"], ["arrival", "Arrivée la plus tôt"], ["transfers", "Moins de correspondances"],
-  ["walk", "Moins de marche"], ["margin", "Plus de marge aux correspondances"],
-];
 /** "Recommandé": arrival first, each change worth 5 minutes, each minute on foot half a minute. */
 const score = (j: Journey) => j.arrive + 5 * j.transfers.length + 0.5 * journeyWalk(j) + (j.legs.length ? 0 : 1);
 /** "Arriver à": the later one leaves, the better ("Départ le plus tard" in place of "Arrivée la plus tôt"). */

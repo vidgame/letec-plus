@@ -20,6 +20,30 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
   <script>
+    // The language of the app, before anything is drawn: "?lang=" (the settings and the presentation pages), else the
+    // choice kept from an earlier visit, else the first language of the browser that the app speaks, else English.
+    // src/i18n.ts reads it on <html lang> and translates the page, whose header stays hidden until then (styles.css).
+    (() => {
+      const known = lang => ["fr", "en", "nl"].includes(lang) ? lang : undefined, address = new URL(location.href);
+      const asked = known(address.searchParams.get("lang"));
+      let kept;
+      try {
+        if (asked) localStorage.setItem("letec.lang", JSON.stringify(asked));
+        kept = known(JSON.parse(localStorage.getItem("letec.lang") ?? "null"));
+      } catch { /* storage blocked */ }
+      if (address.searchParams.has("lang")) {
+        address.searchParams.delete("lang");
+        history.replaceState(history.state, "", address);
+      }
+      const lang = asked ?? kept ?? (navigator.languages ?? [navigator.language]).map(tag => known(tag.toLowerCase().split("-")[0])).find(Boolean) ?? "en";
+      if (lang === "fr") return;
+      const page = document.documentElement;
+      page.lang = lang;
+      page.setAttribute("data-untranslated", "");
+      document.querySelector("link[rel=manifest]").setAttribute("href", `manifest.${lang}.webmanifest`);
+    })();
+  </script>
+  <script>
     // Right after a new version goes live, one of its files can be missing for a few seconds, or a cached page can still
     // name the previous build's files. The page would stay unstyled or without its map, and for good if the browser
     // kept the "404". So: ask for the file again past the browser's cache until it is there (or until the page itself

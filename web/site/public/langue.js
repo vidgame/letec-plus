@@ -2,24 +2,28 @@
 // Chargé dans <head>, avant l'affichage. Seule une page française redirige, et jamais les robots des moteurs de recherche,
 // qui se présentent en anglais : sinon les pages françaises disparaîtraient des résultats.
 //
-// Cookie norlide_lang, écrit seulement sur un clic : « fr.new » juste après FR / EN (la page suivante propose alors de s'en
+// Les langues d'une page sont celles de ses liens rel="alternate" : français et anglais partout, néerlandais là où il existe.
+// Un choix fait ailleurs dans une langue que la page n'a pas ne compte pas : celle du navigateur s'applique.
+//
+// Cookie norlide_lang, écrit seulement sur un clic : « fr.new » juste après un choix de langue (la page suivante propose alors de s'en
 // souvenir, une fois), puis « fr » jusqu'à la fin de la session, ou « fr.keep » pendant six mois si le visiteur le demande.
 // L'autorité belge dispense d'accord une langue retenue pour la session ; au-delà, il faut une demande expresse.
 (() => {
   const shared = /(^|\.)norlide\.com$/.test(location.hostname);   // le choix vaut pour tous les sous-domaines
   const page = document.documentElement.lang;
-  const read = () => document.cookie.match(/(?:^|; )norlide_lang=(fr|en)(?:\.(new|keep))?(?:;|$)/) ?? [];
+  const read = () => document.cookie.match(/(?:^|; )norlide_lang=(fr|en|nl)(?:\.(new|keep))?(?:;|$)/) ?? [];
   const write = (value, age = "") => {
     document.cookie = `norlide_lang=${value}; Path=/; SameSite=Lax${age}${location.protocol === "https:" ? "; Secure" : ""}${shared ? "; Domain=norlide.com" : ""}`;
   };
-  const detected = () => (navigator.languages ?? [navigator.language]).map(tag => tag.toLowerCase().split("-")[0]).find(tag => tag === "fr" || tag === "en") ?? "en";
+  const address = lang => document.querySelector(`link[rel="alternate"][hreflang="${CSS.escape(lang)}"]`)?.href;   // absente de la page d'erreur
+  const detected = () => (navigator.languages ?? [navigator.language]).map(tag => tag.toLowerCase().split("-")[0]).find(tag => tag === "fr" || address(tag)) ?? "en";
   const robot = /bot\b|crawl|spider|slurp|inspectiontool|lighthouse|facebookexternalhit|preview/i.test(navigator.userAgent);
-  const english = document.querySelector('link[rel="alternate"][hreflang="en"]');   // absente de la page d'erreur
   const [, chosen, state] = read();
 
-  // S'il refuse les cookies, « #fr » évite au visiteur d'être renvoyé vers l'anglais.
-  if (page === "fr" && english && !robot && location.hash !== "#fr" && (chosen ?? detected()) === "en")
-    return location.replace(new URL(english.href).pathname + location.search + location.hash);
+  // S'il refuse les cookies, « #fr » évite au visiteur d'être renvoyé vers une autre langue.
+  const wanted = chosen && (chosen === "fr" || address(chosen)) ? chosen : detected();
+  if (page === "fr" && wanted !== "fr" && address(wanted) && !robot && location.hash !== "#fr")
+    return location.replace(new URL(address(wanted)).pathname + location.search + location.hash);
 
   const choose = event => {
     const link = event.target.closest?.("a[data-lang]");
@@ -34,6 +38,8 @@
   write(page);
   const words = page === "fr"
     ? { shown: "Site affiché en français.", always: "Toujours utiliser le français", cookie: "Enregistre un cookie pendant 6 mois.", done: "C’est retenu pour 6 mois.", close: "Fermer" }
+    : page === "nl"
+    ? { shown: "Site in het Nederlands.", always: "Altijd Nederlands gebruiken", cookie: "Bewaart een cookie gedurende 6 maanden.", done: "Bewaard voor 6 maanden.", close: "Sluiten" }
     : { shown: "Site shown in English.", always: "Always use English", cookie: "Saves a cookie for 6 months.", done: "Saved for 6 months.", close: "Close" };
   // Styles posés un par un : la politique de sécurité des sites interdit les styles écrits dans la page.
   const make = (tag, text, style) => { const element = document.createElement(tag); element.textContent = text; Object.assign(element.style, style); return element; };

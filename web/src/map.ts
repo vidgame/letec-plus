@@ -8,6 +8,7 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 setWorkerUrl(workerUrl);
 import type { Stops } from "./data.ts";
 import { detailedMap } from "./favourites.ts";
+import { tr } from "./i18n.ts";
 import { METRO, NAVY, ROUTE_LINE, TRAM } from "./palette.ts";
 import { toast } from "./toast.ts";
 
@@ -105,22 +106,22 @@ function visiblePadding() {
   return { top: margin + 50, bottom: bottom + 20, left: margin, right: margin + 50 };
 }
 
-/** MapLibre's words in French (its default locale is English). */
-export const FRENCH: Record<string, string> = {
-  "AttributionControl.ToggleAttribution": "Afficher ou masquer les crédits",
-  "AttributionControl.MapFeedback": "Signaler une erreur sur la carte",
-  "GeolocateControl.FindMyLocation": "Ma position",
-  "GeolocateControl.LocationNotAvailable": "Position indisponible",
-  "LogoControl.Title": "Logo MapLibre",
-  "Map.Title": "Carte du réseau",
-  "Marker.Title": "Repère sur la carte",
-  "NavigationControl.ResetBearing": "Faire glisser pour tourner la carte, cliquer pour remettre le nord en haut",
-  "NavigationControl.ZoomIn": "Zoom avant",
-  "NavigationControl.ZoomOut": "Zoom arrière",
-  "Popup.Close": "Fermer",
-  "CooperativeGesturesHandler.WindowsHelpText": "Ctrl + molette pour zoomer sur la carte",
-  "CooperativeGesturesHandler.MacHelpText": "⌘ + molette pour zoomer sur la carte",
-  "CooperativeGesturesHandler.MobileHelpText": "Deux doigts pour déplacer la carte",
+/** MapLibre's words in the language of the app. */
+const CONTROLS: Record<string, string> = {
+  "AttributionControl.ToggleAttribution": tr("Afficher ou masquer les crédits"),
+  "AttributionControl.MapFeedback": tr("Signaler une erreur sur la carte"),
+  "GeolocateControl.FindMyLocation": tr("Ma position"),
+  "GeolocateControl.LocationNotAvailable": tr("Position indisponible"),
+  "LogoControl.Title": tr("Logo MapLibre"),
+  "Map.Title": tr("Carte du réseau"),
+  "Marker.Title": tr("Repère sur la carte"),
+  "NavigationControl.ResetBearing": tr("Faire glisser pour tourner la carte, cliquer pour remettre le nord en haut"),
+  "NavigationControl.ZoomIn": tr("Zoom avant"),
+  "NavigationControl.ZoomOut": tr("Zoom arrière"),
+  "Popup.Close": tr("Fermer"),
+  "CooperativeGesturesHandler.WindowsHelpText": tr("Ctrl + molette pour zoomer sur la carte"),
+  "CooperativeGesturesHandler.MacHelpText": tr("⌘ + molette pour zoomer sur la carte"),
+  "CooperativeGesturesHandler.MobileHelpText": tr("Deux doigts pour déplacer la carte"),
 };
 
 export function createMap(container: HTMLElement, handlers: MapHandlers, toggle: HTMLButtonElement) {
@@ -138,8 +139,7 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     dragPan: TOUCH ? { linearity: 0.3, deceleration: 3500, maxSpeed: 600 } : true,
     // Two fingers only zoom: a map turned or tilted by accident had no button to put it straight again.
     touchPitch: false,
-    // The site is in French: MapLibre's buttons, map and markers were announced in English ("Zoom in", "Map marker").
-    locale: FRENCH,
+    locale: CONTROLS,
   });
   map.touchZoomRotate.disableRotation();
   // After a pinch MapLibre goes on zooming at the speed of the fingers, a speed measured over a few milliseconds that
@@ -155,7 +155,7 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
   // As in the Android app: zoom above "my position" bottom right (on phones they ride above the sheet), the credits
   // bottom left.
   const corner = "bottom-right";
-  const attribution = new AttributionControl({ compact: true, customAttribution: "Horaires : LETEC – Open Data (CC BY 4.0)" });
+  const attribution = new AttributionControl({ compact: true, customAttribution: tr("Horaires : LETEC – Open Data (CC BY 4.0)") });
   // No accuracy circle: a computer without GPS is only located to a few kilometres, and MapLibre would draw a
   // circle as large as a town and zoom out to show all of it. A rough position is shown at street level instead,
   // with a word on how rough it is.
@@ -165,7 +165,7 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     const accuracy = e.coords.accuracy;
     if (accuracy <= 300) return;
     map.easeTo({ center: [e.coords.longitude, e.coords.latitude], zoom: accuracy > 3000 ? 13 : 14.5, duration: 600 });
-    toast(`Position approximative, à ${accuracy >= 1000 ? `${Math.round(accuracy / 1000)} km` : `${Math.round(accuracy / 100) * 100} m`} près : cet appareil n’a pas de GPS.`);
+    toast(tr("Position approximative, à {0} près : cet appareil n’a pas de GPS.", accuracy >= 1000 ? `${Math.round(accuracy / 1000)} km` : `${Math.round(accuracy / 100) * 100} m`));
   });
   map.addControl(attribution, "bottom-left");
   map.addControl(geolocate, corner);
@@ -181,7 +181,7 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     }
   };
   // Then main.ts says there how many are shown: not to be written over when the map finishes loading after them.
-  const nameToggle = () => { toggle.title = showVehicles ? "Masquer les véhicules" : "Afficher les véhicules"; };
+  const nameToggle = () => { toggle.title = showVehicles ? tr("Masquer les véhicules") : tr("Afficher les véhicules"); };
   nameToggle();
   toggle.addEventListener("click", () => {
     showVehicles = !showVehicles;

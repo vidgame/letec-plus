@@ -4,6 +4,7 @@
 import { APP } from "./base.ts";
 import { APP_NAME } from "./app.ts";
 import { newerVersion } from "./data.ts";
+import { tr } from "./i18n.ts";
 
 const CHECK_EVERY = 30 * 60_000;
 let lastCheck = Date.now();
@@ -22,8 +23,8 @@ export function showUpdate(kind: "site" | "data") {
       else bar!.hidden = true;
     });
   }
-  bar.innerHTML = `<span>${kind === "data" ? "Nouveaux horaires TEC disponibles." : `${APP_NAME} : nouvelle version disponible.`}</span>
-    <button data-act="reload" class="go-here">Recharger</button><button data-act="later" class="icon-btn" aria-label="Plus tard" title="Plus tard">✕</button>`;
+  bar.innerHTML = `<span>${kind === "data" ? tr("Nouveaux horaires TEC disponibles.") : tr("{0} : nouvelle version disponible.", APP_NAME)}</span>
+    <button data-act="reload" class="go-here">${tr("Recharger")}</button><button data-act="later" class="icon-btn" aria-label="${tr("Plus tard")}" title="${tr("Plus tard")}">✕</button>`;
   bar.hidden = false;
 }
 

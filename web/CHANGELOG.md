@@ -1,5 +1,10 @@
 # Notes de version — Halte, site web
 
+## À venir
+
+- L’app existe aussi en anglais et en néerlandais. Elle s’ouvre dans la langue du navigateur, et les réglages permettent d’en changer. Les noms des arrêts, des lignes et des destinations, et les infos trafic, restent ceux du TEC.
+- L’accueil et la page de confidentialité existent aussi en néerlandais.
+
 ## Version 1.2.1 bêta 2
 
 - Les prochains départs montrent bien plus de retards. Le TEC ne donne souvent aucune donnée pour les arrêts qu’un bus n’a pas encore desservis : l’app affiche alors le retard qu’il avait à son dernier arrêt, précédé de « ≈ », tant qu’il date de moins de 10 minutes. Les itinéraires et le suivi en profitent aussi.

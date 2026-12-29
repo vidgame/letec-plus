@@ -2,7 +2,9 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>%SITE_URL%</loc></url>
   <url><loc>%SITE_URL%en/</loc></url>
+  <url><loc>%SITE_URL%nl/</loc></url>
   <url><loc>%APP_URL%</loc></url>
   <url><loc>%SITE_URL%confidentialite/</loc></url>
   <url><loc>%SITE_URL%en/privacy/</loc></url>
+  <url><loc>%SITE_URL%nl/privacy/</loc></url>
 </urlset>
