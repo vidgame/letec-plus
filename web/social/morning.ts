@@ -45,14 +45,14 @@ function page(m: Morning) {
   @font-face { font-family: Overpass; src: url(data:font/woff2;base64,${font}) format("woff2"); font-weight: 100 900; }
   *, ::before { box-sizing: border-box; margin: 0; padding: 0; }
   body { width: 1080px; height: 1350px; display: flex; flex-direction: column; background: #fff; color: #191e2b; font: 500 31px/1.25 Overpass; }
-  header { background: #3154c9; color: #fff; position: relative; padding: 52px 72px 34px; border-bottom: 12px solid #191e2b; }
-  header svg { position: absolute; right: 72px; top: 56px; height: 46px; fill: none; stroke: #fff; stroke-width: 58; stroke-linecap: round; stroke-linejoin: round; }
+  header { background: #3154c9; color: #fff; position: relative; padding: 44px 72px 26px; }
+  header svg { position: absolute; right: 72px; top: 48px; height: 46px; fill: none; stroke: #fff; stroke-width: 58; stroke-linecap: round; stroke-linejoin: round; }
   .terminus { stroke-width: 34; }
   h1 { font-size: 78px; font-weight: 900; line-height: 1; letter-spacing: -.03em; }
-  header p { margin-top: 10px; font-size: 38px; font-weight: 600; }
+  header p { margin-top: 6px; font-size: 38px; font-weight: 600; }
   main { flex: 1; min-height: 0; padding: 0 72px; display: flex; flex-direction: column; justify-content: space-evenly; }
   ul { list-style: none; border-left: 10px solid #3154c9; margin-left: 14px; }
-  li { position: relative; padding: 0 0 22px 48px; }
+  li { position: relative; padding: 0 0 15px 48px; }
   li:last-child { padding-bottom: 0; }
   li::before { content: ""; position: absolute; left: -24px; top: 2px; width: 38px; height: 38px; border: 9px solid #3154c9; border-radius: 50%; background: #fff; }
   li.serious::before { border-color: #a12636; }
@@ -61,17 +61,21 @@ function page(m: Morning) {
   li small { font-size: 27px; font-weight: 600; color: #3154c9; }
   .more { margin-top: 14px; font-size: 27px; font-weight: 700; color: #3154c9; }
   .when { color: #4a5366; font-size: 27px; }
-  section { background: #e7edff; border-radius: 28px; padding: 26px 34px 22px; }
+  section { background: #e7edff; border-radius: 28px; padding: 22px 34px 18px; }
   section h2 { font-size: 38px; font-weight: 800; line-height: 1.1; }
-  section div { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 26px; margin-top: 18px; }
+  section div { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 26px; margin-top: 14px; }
   span { display: flex; align-items: center; gap: 12px; font-size: 25px; white-space: nowrap; }
   span b { min-width: 58px; padding: 7px 10px 3px; border-radius: 10px; background: #292f40; color: #fff; text-align: center; font-size: 28px; line-height: 1.2; }
   span i { margin-left: auto; font-style: normal; font-weight: 800; font-size: 29px; }
-  footer { padding: 24px 72px 34px; border-top: 2px solid #dde1e9; color: #4a5366; font-size: 26px; line-height: 1.35; }
-  footer b { color: #3154c9; font-weight: 800; }
+  /* The way to the site is what the post is for: the largest text after the title. */
+  footer { padding: 26px 72px 24px; background: #191e2b; color: #fff; text-align: center; }
+  footer p { font-size: 35px; font-weight: 700; line-height: 1.15; }
+  footer b { display: block; margin: 16px 0 14px; padding: 19px 0 9px; border-radius: 50px; background: #fff; color: #3154c9; font-size: 62px; font-weight: 900; line-height: 1; letter-spacing: -.02em; }
+  footer .bio { font-size: 29px; font-weight: 600; }
+  footer small { display: block; margin-top: 10px; color: #c3cad9; font-size: 22px; }
   </style><header>${logo}<h1>Perturbations TEC</h1><p>${esc(dateText(m.at).replace(/^./, c => c.toUpperCase()))}</p></header>
   <main>${items ? `<div><ul>${items}</ul>${m.more ? `<p class="more">${moreText(m.more)}</p>` : ""}</div>` : ""}${cancelled}</main>
-  <footer>Relevé à ${hourText(m.at)}. La suite en direct sur <b>${esc(SITE)}</b><br>Compte non officiel, sans lien avec le TEC</footer></html>`;
+  <footer><p>Votre bus est-il à l’heure ? Suivez-le en direct</p><b>${esc(SITE)}</b><p class="bio">Lien dans la bio, gratuit et sans compte</p><small>Situation relevée à ${hourText(m.at)}. Compte non officiel, sans lien avec le TEC.</small></footer></html>`;
 }
 
 /** The picture, 1080 × 1350 (4:5) in JPEG as Instagram wants it. Drops the last disruptions until everything fits. */

@@ -124,7 +124,8 @@ export const tripsText = (n: number) => `${n} voyage${n > 1 ? "s" : ""} annulé$
 
 /** Instagram's limit is 2,200 characters; links in a caption cannot be tapped, so the address is written out. */
 export function caption(m: Morning, site: string) {
-  const parts = [`Perturbations sur le réseau TEC, ${dateText(m.at)}.`];
+  // The first line names the day: publish.ts looks for it. The address comes next, before Instagram folds the caption.
+  const parts = [`Perturbations sur le réseau TEC, ${dateText(m.at)}.\n👉 Votre bus en direct : ${site} (lien dans la bio)`];
   for (const i of m.items) {
     parts.push(`▪️ ${[i.area ? `${i.place} (${i.area})` : i.place, i.reason].filter(Boolean).join(", ")}${i.lines ? ` : ${i.lines}` : ""}\n${i.when}.${i.text ? ` ${shorten(i.text, 200)}` : ""}`);
   }
@@ -133,7 +134,7 @@ export function caption(m: Morning, site: string) {
     const top = m.cancelled.lines.slice(0, 8).map(l => `${l.line}${l.area ? ` ${l.area}` : ""} (${l.trips})`).join(", ");
     parts.push(`▪️ ${tripsText(m.cancelled.total)} aujourd’hui. ${m.cancelled.lines.length > 8 ? "Lignes les plus touchées" : "Lignes touchées"} : ${top}.`);
   }
-  parts.push(`Situation relevée à ${hourText(m.at)}, elle peut changer dans la journée. En direct : ${site}`,
+  parts.push(`Situation relevée à ${hourText(m.at)}, elle peut changer dans la journée. Retards, bus sur la carte et itinéraires, gratuit et sans compte : ${site}`,
     "Compte non officiel, sans lien avec le TEC. Source : données ouvertes du TEC.", "#TEC #Wallonie #bus");
   return parts.join("\n\n");
 }
