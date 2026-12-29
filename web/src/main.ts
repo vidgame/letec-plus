@@ -1,5 +1,7 @@
 import "./styles.css";
+import { go, goHome, hash, installed, keepShortAddresses, onAddress, rename, settle, shareable } from "./address.ts";
 import { ANDROID_APP_NAME, APP_NAME, APP_TAGLINE, PRIVACY_URL, SITE_URL } from "./app.ts";
+import { APP } from "./base.ts";
 import {
   calendarRange, canAlight, canBoard, DATA_CACHE, departures, directions, distanceMeters, fold, fullStopId, fullTripId, isOutdated, lineById, loadEveryRoute, meta, nearby, route, routesOf, runs, searchPlaces, stops, tidy, version,
   type Departure, type Meta, type Pattern, type Route, type RouteTimetable, type Stops, type Trip,
@@ -12,6 +14,7 @@ import {
 import { Follower, readFollow, type Step } from "./follow.ts";
 import type { Alert, TripUpdate, Vehicle } from "./gtfsrt.ts";
 import type { AppMap, Feature, VehicleKind } from "./map.ts";
+import { lineAddresses, zoneOf } from "./lines.ts";
 import { noMap, type MapProblem } from "./nomap.ts";
 import { keepLoadedFiles, watchForUpdates } from "./update.ts";
 import { toast } from "./toast.ts";
@@ -92,7 +95,7 @@ const webLink = (url: string | undefined) => {
 view.addEventListener("click", event => {
   if (!(event.target as Element).closest?.("[data-back]")) return;
   event.preventDefault();
-  if (history.length > 1) history.back(); else location.hash = "#";
+  if (history.length > 1) history.back(); else go("#");
 });
 
 const delayClass = (delay: number) => delay > 5 ? "very-late" : delay > 1 ? "late" : delay < -1 ? "early" : "ontime";
@@ -306,7 +309,7 @@ view.addEventListener("click", async event => {
   else {
     const line = (await meta()).routes[Number(star.dataset.favLine)];
     toggleFavouriteLine({ routeId: line.id, short: line.short });
-    if (location.hash !== "#f") {
+    if (hash() !== "#f") {
       const row = star.closest(".row-wrap")!;
       row.outerHTML = lineStarRow(line);
       view.querySelector<HTMLElement>(`[data-fav-line="${line.index}"]`)?.focus();
@@ -476,7 +479,7 @@ async function pinView(lat: number, lon: number, label?: string) {
     const end = b.dataset.end as "from" | "to";
     journeyState[end] = await placeFromPoint(title, lat, lon);
     journeyState.results = undefined;
-    location.hash = "#j";
+    go("#j");
   }));
   appMap.fit([[lon, lat]], Math.max(15, appMap.map.getZoom()));
 }
@@ -557,7 +560,7 @@ async function vehicleView(id: string) {
   for (const p of t.patterns) {
     if (p.trips.some(x => x.id === tripId)) {
       const date = `${v.trip.startDate.slice(0, 4)}-${v.trip.startDate.slice(4, 6)}-${v.trip.startDate.slice(6, 8)}`;
-      location.hash = `#t/${r.index}/${p.index}/${encodeURIComponent(tripId)}/${date}/${Math.max(0, (v.stopSequence ?? 1) - 1)}`;
+      go(`#t/${r.index}/${p.index}/${encodeURIComponent(tripId)}/${date}/${Math.max(0, (v.stopSequence ?? 1) - 1)}`);
       return;
     }
   }
@@ -601,7 +604,7 @@ function planInBackground(arrive: boolean, from: Place, to: Place, date: string,
   }
   if (!plannerWorker) return inlinePlan(arrive, from, to, date, minutes, progress);
   const id = ++planSeq;
-  const base = new URL("data/", document.baseURI).href;
+  const base = `${APP}data/`;
   return new Promise<Journey[]>((resolve, reject) => {
     planWaiting.set(id, { resolve, reject, progress });
     plannerWorker!.postMessage({ id, base, arrive, from, to, date, minutes });
@@ -652,19 +655,22 @@ function journeyLink(): string | undefined {
   const end = (p: Place) => ({ l: p.label === "Ma position" ? "Point de départ" : p.label, r: p.ref!.kind === "point" ? { kind: "point", lat: +p.ref!.lat.toFixed(4), lon: +p.ref!.lon.toFixed(4) } : p.ref });
   const data: Record<string, unknown> = { f: end(f), t: end(t) };
   if (journeyState.when) { data.w = journeyState.when; if (journeyState.arrive) data.a = 1; }
-  return `${location.origin}${location.pathname}#js/${encodeURIComponent(JSON.stringify(data))}`;
+  return `${APP}#js/${encodeURIComponent(JSON.stringify(data))}`;
 }
 
-async function shareJourney() {
+function shareJourney() {
   const url = journeyLink();
-  if (!url) return;
-  const title = `Itinéraire ${journeyState.from!.label} → ${journeyState.to!.label}`;
+  if (url) return share(`Itinéraire ${journeyState.from!.label} → ${journeyState.to!.label}`, url, "du trajet");
+}
+
+/** The phone's own share menu, or the link copied on computers. `what`: "du trajet", "de la ligne". */
+async function share(title: string, url: string, what: string) {
   try {
     if (navigator.share && !wide()) return await navigator.share({ title, url });
     await navigator.clipboard.writeText(url);
-    appMap.toast("Lien du trajet copié.");
+    appMap.toast(`Lien ${what} copié.`);
   } catch (error) {
-    if ((error as Error)?.name !== "AbortError") prompt("Copiez le lien du trajet :", url);
+    if ((error as Error)?.name !== "AbortError") prompt(`Copiez le lien ${what} :`, url);
   }
 }
 
@@ -684,7 +690,7 @@ async function openSharedJourney(text: string) {
     if (left.aborted) return;
     appMap.toast("Ce lien de trajet n’est plus valable : un arrêt a peut-être changé.");
   }
-  history.replaceState(null, "", "#j");
+  rename("#j");
   await journeyView();
 }
 const whenParts = (w: string): [string, number] => { const [d, t] = w.split("T"); const [h, m] = t.split(":").map(Number); return [d, h * 60 + m]; };
@@ -1202,9 +1208,8 @@ window.addEventListener("appinstalled", () => {
   installPrompt = undefined;
   // Even with the data saver on: an installed site is meant to work anywhere.
   syncOffline(true);
-  if (location.hash === "#o") optionsView();
+  if (hash() === "#o") optionsView();
 });
-const installed = () => matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
 
 // ---------- whole timetable, downloaded by itself ----------
 // Every line, for the vehicles without GPS and to work without network: about 550 KB the first time, then only the
@@ -1407,6 +1412,9 @@ function bindLineStar(r: Route) {
   });
 }
 
+const lineShare = (m: Meta, r: Route) => lineAddresses(m).of[r.index]
+  ? `<button id="share-line" class="square" aria-label="Partager cette ligne" title="Partager cette ligne">${icon("share")}</button>` : "";
+
 const headsignOf = (s: Stops, p: Pattern) => p.headsign || s.name[p.stops[p.stops.length - 1]];
 
 /** The directions of a line, to choose one, and its disruptions. */
@@ -1488,7 +1496,7 @@ async function linePatternView(routeIndex: number, chosenPattern: number | "a" |
     <div class="head sheet-head"><h2>${badge(r, "blue")} Fiche horaire</h2>${lineStar(r)}${sizeButton()}<a class="close" href="#">Fermer</a></div>
     <div class="pad direction-box">
       <div class="towards"><a class="grow" href="#l/${r.index}/d/${day}" title="Choisir le sens">${all ? "Tous les sens" : `Vers ${esc(headsign(way!.main))}`}${icon("chevron")}</a>
-        ${other ? `<a class="square" href="#l/${r.index}/${other.index}/${day}" aria-label="Inverser le sens : vers ${esc(headsign(other))}" title="Inverser le sens">${icon("swap")}</a>` : ""}</div>
+        ${other ? `<a class="square" href="#l/${r.index}/${other.index}/${day}" aria-label="Inverser le sens : vers ${esc(headsign(other))}" title="Inverser le sens">${icon("swap")}</a>` : ""}${lineShare(m, r)}</div>
     </div>
     <div class="pad">
       ${coverage ? `<p class="coverage">${esc(coverage)}</p>` : ""}
@@ -1506,9 +1514,13 @@ async function linePatternView(routeIndex: number, chosenPattern: number | "a" |
     <ol class="timeline">${trip ? [...shownPattern.stops].map((stop, i) => `
       <li class="${i === 0 ? "here" : ""}"><span class="at">${clock(trip.times[i])}</span><a href="#p/${s.place[stop]}" class="name">${esc(s.name[stop])}</a>${icon("chevron")}</li>`).join("") : ""}</ol>`;
   bindLineStar(r);
+  document.getElementById("share-line")?.addEventListener("click", () => {
+    const zone = zoneOf(m, r);
+    share(`Ligne ${r.short}${zone ? ` (${zone.name})` : ""} : ${longName(r)}`, shareable(lineAddresses(m).of[r.index]!), "de la ligne");
+  });
   lineAlerts($("#line-alerts"), m, r);
   const picker = $<HTMLInputElement>("#pick-day");
-  picker.addEventListener("change", () => { if (picker.value) location.hash = `${base}/${picker.value}`; });
+  picker.addEventListener("change", () => { if (picker.value) go(`${base}/${picker.value}`); });
   $("#trip-chips .on")?.scrollIntoView({ block: "nearest", inline: "center" });
   const coords = shownPattern ? [...shownPattern.stops].map(i => [s.lon[i], s.lat[i]] as [number, number]) : [];
   appMap.route(shownPattern ? [
@@ -1646,7 +1658,7 @@ async function favouritesView() {
     const [from, to] = await Promise.all([placeFromRef(f.from.label, f.from.ref), placeFromRef(f.to.label, f.to.ref)]);
     if (!from || !to) { appMap.toast("Un arrêt de ce trajet n’existe plus dans les horaires actuels."); return; }
     Object.assign(journeyState, { from, to, results: undefined, when: "" });
-    location.hash = "#j";
+    go("#j");
   }));
   view.querySelectorAll<HTMLButtonElement>("[data-remove]").forEach(b => b.addEventListener("click", () => {
     removeFavouriteJourney(Number(b.dataset.remove));
@@ -1682,7 +1694,7 @@ async function startFollow(j: Journey) {
   follower = Follower.create(s, j, v, journeyState.date ?? brusselsNow().date, from.label, { label: to.label, lat, lon },
     settings.automatic, settings.alerts, followChanged);
   follower.start();
-  location.hash = "#s";
+  go("#s");
 }
 
 function stopFollow() {
@@ -1696,14 +1708,14 @@ function followChanged() {
   const f = follower;
   appMap.me(f?.fix ? [f.fix.lat, f.fix.lon] : null);
   drawFollowChip();
-  if (location.hash === "#s" && f) drawFollow(f);
+  if (hash() === "#s" && f) drawFollow(f);
 }
 
 /** While a journey is followed, a chip over the map leads back to it from anywhere. */
 function drawFollowChip() {
   const chips = $("#map-tools");
   let chip = document.getElementById("follow-chip");
-  if (!follower || location.hash === "#s") { chip?.remove(); return; }
+  if (!follower || hash() === "#s") { chip?.remove(); return; }
   if (!chip) {
     chip = document.createElement("a");
     chip.id = "follow-chip";
@@ -1744,7 +1756,7 @@ async function followView() {
     const m = await meta();
     const live = step.kind === "ride" ? legLive(m, s, f.journey.legs[step.leg], followUpdates, followBuses).arr : undefined;
     f.progress(live && !live.cancelled ? live.minutes : undefined);
-    if (location.hash === "#s") drawFollow(f);
+    if (hash() === "#s") drawFollow(f);
   };
   tick();
   poll(tick, 15_000);
@@ -1794,7 +1806,7 @@ const lineName = (r: Route) => `${r.type === 1 ? "Métro" : r.type === 0 ? "Tram
 let lastFollowAnnounce = "";
 async function drawFollow(f: Follower) {
   const [m, s] = await Promise.all([meta(), stops()]);
-  if (location.hash !== "#s" || follower !== f) return;
+  if (hash() !== "#s" || follower !== f) return;
   const step = f.step, text = stepText(f, step, m, s);
   const total = f.steps.length, index = f.state.step;
   // A new step, or "Préparez-vous à descendre": read aloud once.
@@ -1819,10 +1831,10 @@ async function drawFollow(f: Follower) {
   // Redrawn every few seconds: the keyboard focus stays on the same button.
   if (focused) document.getElementById(focused)?.focus();
   $("#step-next").addEventListener("click", () => {
-    if (f.step.kind === "arrive") { stopFollow(); location.hash = "#"; return; }
+    if (f.step.kind === "arrive") { stopFollow(); go("#"); return; }
     f.next();
   });
-  $("#follow-stop").addEventListener("click", () => { stopFollow(); location.hash = "#j"; });
+  $("#follow-stop").addEventListener("click", () => { stopFollow(); go("#j"); });
 }
 
 // ---------- layout: floating search, side panel (computer) or sliding sheet (phone) ----------
@@ -2003,7 +2015,7 @@ function setupSearch() {
       const [from, to] = f ? await Promise.all([placeFromRef(f.from.label, f.from.ref), placeFromRef(f.to.label, f.to.ref)]) : [];
       if (!from || !to) return;
       Object.assign(journeyState, { from, to, results: undefined, when: "" });
-      if (location.hash === "#j") route_(); else location.hash = "#j";
+      if (hash() === "#j") route_(); else go("#j");
       return;
     }
     const link = (e.target as Element).closest<HTMLAnchorElement>("a");
@@ -2019,7 +2031,7 @@ function setupSearch() {
   // Like Google Maps, the cross clears the search, or closes what is open and goes back to the map.
   clear.addEventListener("click", () => {
     if (q.value) { q.value = ""; q.focus(); update().catch(console.error); clear.hidden = document.body.classList.contains("home") || !wide(); }
-    else location.hash = "#";
+    else go("#");
   });
   // "/" jumps to the search box from anywhere, as on many map sites.
   document.addEventListener("keydown", e => {
@@ -2129,8 +2141,7 @@ function keyed(arg: string | undefined): { index: number; key: string | undefine
 }
 
 function showKey(kind: string, index: number, key: string, rest = "") {
-  const hash = `#${kind}/${index}~${encodeURIComponent(key)}${rest}`;
-  if (location.hash !== hash) history.replaceState(history.state, "", hash);
+  rename(`#${kind}/${index}~${encodeURIComponent(key)}${rest}`);
 }
 
 /** The place of a "#p/…" address, or -1 when its stop is no longer in the timetable. */
@@ -2160,8 +2171,13 @@ async function showEnds(from?: number, to?: number) {
   const s = await stops();
   if (left.aborted) return;
   const end = (place?: number) => place === undefined ? "" : `${place}~${encodeURIComponent(s.id[s.placeStops[place][0]])}`;
-  const hash = from === undefined && to === undefined ? "#j" : `#j/${end(from)}/${end(to)}`;
-  if (location.hash !== hash) history.replaceState(history.state, "", hash);
+  rename(from === undefined && to === undefined ? "#j" : `#j/${end(from)}/${end(to)}`);
+}
+
+/** A line's own page has a short address (src/lines.ts); its other pages keep the line id. */
+function showLine(m: Meta, line: number, rest = "") {
+  const short = rest ? undefined : lineAddresses(m).of[line];
+  if (short) rename(`#${short}`, short); else showKey("l", line, m.routes[line].id, rest);
 }
 
 /** The line of a "#l/…" address, or -1 when it is no longer in the timetable. */
@@ -2170,13 +2186,13 @@ async function lineOf(arg: string | undefined, rest = ""): Promise<number> {
   const { index, key } = keyed(arg);
   const m = await meta();
   const line = key === undefined ? (m.routes[index] ? index : -1) : lineById(m, key)?.index ?? -1;
-  if (line >= 0 && !left.aborted) showKey("l", line, m.routes[line].id, rest);
+  if (line >= 0 && !left.aborted) showLine(m, line, rest);
   return line;
 }
 
 function gone(what: string) {
   toast(`${what} ne figure plus dans les horaires actuels du TEC.`);
-  location.replace("#");
+  goHome();
 }
 
 /** Puts the keyboard focus on the view's title (or the panel), unless a view already focused one of its fields. */
@@ -2197,6 +2213,28 @@ let viewScope = new AbortController();
  * wait the view checks it (`if (left.aborted) return;`): left meanwhile, it must not draw over the one shown now. */
 const viewLeft = () => viewScope.signal;
 
+/** "tec/liege/8": the line; "tec/25": the choice between the lines of that number. */
+async function shortAddressView(address: string) {
+  const left = viewLeft();
+  const m = await meta();
+  if (left.aborted) return;
+  if (!m.networks.some(n => n.id === address.split("/")[0])) return home();
+  const found = lineAddresses(m).find(address);
+  if (!found.length) return gone("Cette ligne");
+  if (found.length > 1) return chooseLineView(m, address, found);
+  showLine(m, found[0]);
+  await linePatternView(found[0], undefined);
+}
+
+function chooseLineView(m: Meta, address: string, found: number[]) {
+  rename(`#${address}`, address);
+  selectedTrip = undefined;
+  const row = (r: Route) => `<a class="row" href="#l/${r.index}">${badge(r)}<span class="grow">${esc(zoneOf(m, r)?.name ?? modeName(r))}<small>${esc(longName(r))}</small></span>${icon("chevron")}</a>`;
+  view.innerHTML = `${head(`Quelle ligne ${esc(m.routes[found[0]].short)} ?`)}
+    <div class="pad"><p class="muted">${found.length} lignes portent ce numéro.</p>
+      <div class="card">${found.map(i => row(m.routes[i])).join("")}</div></div>`;
+}
+
 let routeGeneration = 0;
 async function route_() {
   const generation = ++routeGeneration;
@@ -2205,7 +2243,8 @@ async function route_() {
   clearInterval(pollTimer);
   selectedRoute = undefined;
   selectedTrips = undefined;
-  const [kind, ...args] = location.hash.slice(1).split("/");
+  settle();
+  const [kind, ...args] = hash().slice(1).split("/");
   // A link of the panel followed from the keyboard disappears with the old view: the focus then goes to the new view.
   const focusInView = view.contains(document.activeElement);
   layout(kind);
@@ -2257,7 +2296,7 @@ async function route_() {
       if (line < 0) return gone("Cette ligne");
       await linePatternView(line, undefined);
     }
-    else if (kind === "n") await home();
+    else if (args[0]) await shortAddressView([kind, ...args].join("/"));
     else await home();
     // Left meanwhile: the vehicles, the focus and the scroll are those of the view shown now.
     if (generation !== routeGeneration) return;
@@ -2286,9 +2325,9 @@ async function openMap(): Promise<AppMap> {
     const { createMap } = await import("./map.ts");
     problem = "webgl";
     return createMap($("#map"), {
-      stop: async stop => { const s = await stops(); location.hash = `#p/${s.place[stop]}`; },
-      vehicle: id => { if (id.startsWith("#t/")) location.hash = id; else vehicleView(id); },
-      pin: (lat, lon) => { location.hash = `#m/${lat.toFixed(5)}/${lon.toFixed(5)}`; },
+      stop: async stop => { const s = await stops(); go(`#p/${s.place[stop]}`); },
+      vehicle: id => { if (id.startsWith("#t/")) go(id); else vehicleView(id); },
+      pin: (lat, lon) => { go(`#m/${lat.toFixed(5)}/${lon.toFixed(5)}`); },
     }, $<HTMLButtonElement>("#vehicles-chip"));
   } catch (error) {
     console.warn("Carte indisponible", error);
@@ -2302,22 +2341,22 @@ async function start() {
   stops().catch(() => {});
   // The browser reopens the page where it was left: "Arrêts proches" would cover half the map at every start. A page
   // opened on it starts on the bare map instead (links to a stop, a line or a trip still open them).
-  if (location.hash === "#n") history.replaceState(null, "", location.pathname + location.search);
-  layout(location.hash.slice(1).split("/")[0]);
+  if (hash() === "#n") history.replaceState(null, "", location.pathname + location.search);
+  layout(hash().slice(1).split("/")[0]);
   setupSearch();
   setupPanel();
   // Before any view shows them.
   meta().then(m => renewFavouriteLines(id => lineById(m, id)?.id)).catch(() => {});
   // The gear opens the settings, and closes them when they are open (back to where the user was).
   $("#settings").addEventListener("click", e => {
-    if (location.hash !== "#o") return;
+    if (hash() !== "#o") return;
     e.preventDefault();
-    if (history.length > 1) history.back(); else location.hash = "#";
+    if (history.length > 1) history.back(); else go("#");
   });
   appMap = await openMap();
-  window.addEventListener("hashchange", route_);
+  onAddress(route_);
   loading();
-  if (location.hash !== "#s" && readFollow()) {
+  if (hash() !== "#s" && readFollow()) {
     const [s, { v }] = await Promise.all([stops(), version()]);
     const settings = followSettings();
     follower = await Follower.resume(s, v, settings.automatic, settings.alerts, followChanged);
@@ -2335,10 +2374,10 @@ async function start() {
   const panel = $("#panel");
   new ResizeObserver(() => document.documentElement.style.setProperty("--sheet-height", `${panel.getBoundingClientRect().height}px`)).observe(panel);
   if ("serviceWorker" in navigator && import.meta.env.PROD) {
-    offlineReady = navigator.serviceWorker.register("sw.js").then(registration => { keepLoadedFiles(); return !!registration && workerInCharge(); }).catch(() => false);
+    offlineReady = navigator.serviceWorker.register(`${APP}sw.js`).then(registration => { keepLoadedFiles(); meta().then(m => keepShortAddresses(m.networks.map(n => n.id))).catch(() => {}); return !!registration && workerInCharge(); }).catch(() => false);
     // Installed before the app moved to /app/: have the old worker of the root replaced now (site/public/sw.js), it
     // hands over the timetables kept offline.
-    if (location.pathname.startsWith("/app/")) navigator.serviceWorker.getRegistrations().then(all => {
+    if (new URL(APP).pathname === "/app/") navigator.serviceWorker.getRegistrations().then(all => {
       for (const old of all) if (new URL(old.scope).pathname === "/") old.update().catch(() => {});
     }, () => {});
   }

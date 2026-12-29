@@ -5,5 +5,6 @@
   "name": "letec",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
-  "assets": { "directory": "./dist-site" }
+  // An unknown address under /tec/ gets tec/404.html, which opens the app: it says that the line is gone.
+  "assets": { "directory": "./dist-site", "not_found_handling": "404-page" }
 }
