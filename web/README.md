@@ -24,10 +24,13 @@ C’est la **version candidate 1.2** (`1.2.0-rc.3`) : tout ce qui est décrit ic
 | Adresse | Contenu | Source |
 | --- | --- | --- |
 | `halte.norlide.com/` | Page de présentation, sans dépendance ni suivi | `site/` |
+| `halte.norlide.com/confidentialite/`, `/en/privacy/` | Confidentialité, en français (qui prévaut) et en anglais | `site/confidentialite/`, `site/en/privacy/` |
 | `halte.norlide.com/app/` | L’app (PWA) | `index.html`, `src/`, `public/` |
 | `vidgame.github.io/letec-plus/` | L’app seule, ancienne adresse | la même |
 
 `npm run build` construit les deux et les assemble dans `dist-site/` (Cloudflare) ; `dist/` ne contient que l’app (GitHub Pages).
+
+Les deux pages de confidentialité décrivent ce que l’app garde sur l’appareil, ce qu’elle fait de la position et les services qu’elle contacte. À relire, avec leur date, dès que l’un des trois change : nouvelle clé `letec.*`, nouvelle adresse dans la `connect-src` de `vite.config.ts`, nouveau journal dans le relais.
 
 L’app était à la racine jusqu’en décembre 2026. À garder tant que des appareils l’ont encore installée à cette adresse : la redirection des liens `#…` et de l’app installée en tête de `site/index.html`, `site/public/_redirects`, et `site/public/sw.js`, qui transmet les horaires hors ligne à `/app/` puis se retire.
 
@@ -73,7 +76,7 @@ Ne pas renommer : les clés `letec.*` du stockage local et les caches `letec-*` 
 | `offline.spec.ts` | un arrêt ouvert une seule fois marche hors ligne (service worker) |
 | `nomap*.spec.ts` | le site marche sans WebGL2 et sans la bibliothèque de carte |
 | `identity.spec.ts` | nom, sous-titre et logo de l’app dans la page et le manifest, carte de l’app Android, adresse pour les moteurs de recherche |
-| `site.spec.ts` | page de présentation : textes, accessibilité, bus animés (arrêt, animations réduites), tableau sans réseau, anciens liens menés à l’app, relève de l’ancien service worker |
+| `site.spec.ts` | page de présentation : textes, accessibilité, bus animés (arrêt, animations réduites), tableau sans réseau, confidentialité (français, anglais, liens), anciens liens menés à l’app, relève de l’ancien service worker |
 | `deploy.spec.ts` | l’app ouverte pendant une mise en ligne, un fichier manquant quelques secondes : elle se répare seule |
 | `update.spec.ts` | nouveaux horaires ou nouvelle version publiés pendant que la page reste ouverte ; seule la ligne modifiée est téléchargée ; connexion perdue pendant une mise à jour |
 | `edge.spec.ts` | nuit sans bus, horaires arrivés à leur fin, adresses d’arrêt et de ligne gardées d’un ancien horaire, course supprimée, lien de trajet partagé, fiche horaire par jour, adresses inconnues |

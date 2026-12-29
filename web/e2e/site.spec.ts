@@ -2,7 +2,7 @@
 // links on, and takes over from the service worker the app left behind.
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect } from "@playwright/test";
-import { APP_NAME, APP_URL, SITE_URL } from "../src/app.ts";
+import { APP_NAME, APP_URL, PRIVACY_URL, SITE_URL } from "../src/app.ts";
 
 test.use({ baseURL: "http://localhost:4191/" });
 test.beforeEach(({ page }) => page.route("**/app/**", route => route.fulfill({ contentType: "text/html", body: "<h1>app</h1>" })));
@@ -16,9 +16,32 @@ test("presents the app to people and to search engines", async ({ page }) => {
   expect(await page.content()).not.toMatch(/%[A-Z_]+%/);
   const text = async (name: string) => (await page.request.get(name)).text();
   expect(await text("/robots.txt")).toContain(`Sitemap: ${SITE_URL}sitemap.xml`);
-  expect([...(await text("/sitemap.xml")).matchAll(/<loc>(.*?)<\/loc>/g)].map(([, address]) => address)).toEqual([SITE_URL, APP_URL]);
+  expect([...(await text("/sitemap.xml")).matchAll(/<loc>(.*?)<\/loc>/g)].map(([, address]) => address)).toEqual([SITE_URL, APP_URL, PRIVACY_URL, `${SITE_URL}en/privacy/`]);
   await page.getByRole("link", { name: "Voir les bus en direct" }).click();
   await expect(page).toHaveURL(/\/app\/$/);
+});
+
+test("the privacy page opens from the presentation, in French and in English", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Confidentialité de l’app" }).click();
+  await expect(page).toHaveURL(new URL(PRIVACY_URL).pathname);
+  await expect(page.locator("link[rel=canonical]")).toHaveAttribute("href", PRIVACY_URL);
+  const sections = () => page.locator("main").evaluate(main => [...main.querySelectorAll("h2, h3, li")].map(e => e.tagName).join());
+  const french = await sections();
+  await page.getByRole("link", { name: "Read this page in English" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Privacy");
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  expect(await sections()).toBe(french);
+  await page.getByRole("link", { name: "Lire cette page en français" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Confidentialité");
+});
+
+for (const path of ["/confidentialite/", "/en/privacy/"]) for (const colorScheme of ["light", "dark"] as const) test(`accessibility of ${path}, ${colorScheme}`, async ({ page }) => {
+  await page.emulateMedia({ colorScheme });
+  await page.goto(path);
+  expect(await page.content()).not.toMatch(/%[A-Z_]+%/);
+  expect((await new AxeBuilder({ page }).analyze()).violations.map(v => `${v.id}: ${v.help}`)).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
 
 test("old links of the app go on to it, the page's own link does not", async ({ page }) => {

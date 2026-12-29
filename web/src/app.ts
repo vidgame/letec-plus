@@ -12,5 +12,7 @@ export const APP_TITLE: string = `${APP_NAME} : horaires de bus TEC en Wallonie`
 export const SITE_URL: string = "https://halte.norlide.com/";
 /** The app itself, below the presentation page. The same build is also published alone on GitHub Pages. */
 export const APP_URL: string = `${SITE_URL}app/`;
+/** What the app keeps and sends (site/confidentialite/, in English in site/en/privacy/): update both when that changes. */
+export const PRIVACY_URL: string = `${SITE_URL}confidentialite/`;
 /** Name of the Android app as published today; set it to APP_NAME once the renamed app is released. */
 export const ANDROID_APP_NAME: string = "LETEC+";
