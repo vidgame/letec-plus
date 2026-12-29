@@ -1,6 +1,6 @@
 // The app's name comes from src/app.ts everywhere: page, manifest, settings.
 import { test, expect } from "@playwright/test";
-import { ANDROID_APP_NAME, APP_NAME, APP_TAGLINE, APP_TITLE, APP_URL, SITE_URL } from "../src/app.ts";
+import { ANDROID_APP_NAME, APP_NAME, APP_TAGLINE, APP_TITLE, APP_URL, PRIVACY_URL, SITE_URL } from "../src/app.ts";
 import { open } from "./helpers.ts";
 
 test("name, tagline and logo in the page and the manifest", async ({ page }) => {
@@ -16,11 +16,12 @@ test("name, tagline and logo in the page and the manifest", async ({ page }) => 
   expect(await page.content()).not.toContain("%APP_");
 });
 
-test("search engines get one address for the app, and the settings lead to the presentation page", async ({ page }) => {
+test("search engines get one address for the app, and the settings lead to the presentation and privacy pages", async ({ page }) => {
   await open(page, "#o");
   await expect(page.locator("link[rel=canonical]")).toHaveAttribute("href", APP_URL);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(APP_TITLE);
   await expect(page.getByRole("link", { name: "Présentation du site" })).toHaveAttribute("href", SITE_URL);
+  await expect(page.getByRole("link", { name: "Confidentialité" })).toHaveAttribute("href", PRIVACY_URL);
 });
 
 test("the settings name the Android app as it is published", async ({ page }) => {

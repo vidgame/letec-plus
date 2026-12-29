@@ -1,5 +1,5 @@
 import "./styles.css";
-import { ANDROID_APP_NAME, APP_NAME, APP_TAGLINE, SITE_URL } from "./app.ts";
+import { ANDROID_APP_NAME, APP_NAME, APP_TAGLINE, PRIVACY_URL, SITE_URL } from "./app.ts";
 import {
   calendarRange, canAlight, canBoard, DATA_CACHE, departures, directions, distanceMeters, fold, fullStopId, fullTripId, isOutdated, lineById, loadEveryRoute, meta, nearby, route, routesOf, runs, searchPlaces, stops, tidy, version,
   type Departure, type Meta, type Pattern, type Route, type RouteTimetable, type Stops, type Trip,
@@ -1346,7 +1346,7 @@ async function optionsView() {
       <p class="small"><b>${esc(APP_NAME)}</b> · ${esc(APP_TAGLINE)}.<br>
       Version ${esc(VERSION)}. Horaires du ${esc(m.published)} (jeu ${esc(v.v)}), ${m.routes.length} lignes.<br>
       Source : LETEC – Open Data, CC BY 4.0. Carte © OpenStreetMap, OpenFreeMap.<br>
-      Projet indépendant, non affilié au TEC. <a class="link" href="${esc(SITE_URL)}">Présentation du site</a></p>
+      Projet indépendant, non affilié au TEC. <a class="link" href="${esc(SITE_URL)}">Présentation du site</a> · <a class="link" href="${esc(PRIVACY_URL)}">Confidentialité</a></p>
       <a class="github" href="${GITHUB_URL}" target="_blank" rel="noopener noreferrer">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${GITHUB_MARK}"/></svg>
         <span class="grow"><b>Voir sur GitHub</b><small>github.com/vidgame</small></span>

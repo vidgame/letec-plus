@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Privacy | %APP_NAME%</title>
+  <meta name="description" content="What the app keeps on your device, what it does with your location and which services it contacts.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#3154c9">
+  <meta name="referrer" content="same-origin">
+  <link rel="canonical" href="%SITE_URL%en/privacy/">
+  <link rel="alternate" hreflang="fr" href="%SITE_URL%confidentialite/">
+  <link rel="alternate" hreflang="en" href="%SITE_URL%en/privacy/">
+  <link rel="alternate" hreflang="x-default" href="%SITE_URL%en/privacy/">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="preload" href="/fonts/overpass.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a class="skip" href="#contenu">Skip to content</a>
+  <div class="hero plain">
+    <header>
+      <a class="brand" href="/"><svg data-name="halte" viewBox="157 75 1085 358" role="img" aria-label="%APP_NAME%"><path d="M186 104V404M186 292a88 88 0 0 1 176 0V302"/><circle class="terminus" cx="362" cy="366" r="45"/><ellipse cx="553" cy="304" rx="88" ry="100"/><path d="M641 204V404M757 104V404M893 134V344a60 60 0 0 0 60 60M843 204H953M1037 304H1213A88 100 0 1 0 1187 375"/></svg></a>
+      <a class="open-small" href="/app/">Open the app</a>
+    </header>
+    <section aria-labelledby="titre"><h1 id="titre">Privacy</h1></section>
+  </div>
+  <main id="contenu" class="legal">
+    <p class="meta">Last updated: 29 December 2026. <a href="/confidentialite/" hreflang="fr" lang="fr">Lire cette page en français</a></p>
+    <h2>In short</h2>
+    <ul>
+      <li>No account, no advertising, no cookies set by this site, no analytics scripts.</li>
+      <li>Your favourites, recent searches and settings stay in your browser.</li>
+      <li>The app does not send your location coordinates. The map service only sees the area shown on the screen.</li>
+      <li>The text you type in a search is sent to Photon, a service that finds addresses.</li>
+    </ul>
+    <p>The app itself is only available in French.</p>
+
+    <h2>Who is responsible</h2>
+    <p>%APP_NAME% is a Norlide app. Norlide is the personal project of Louis Zanoni, a private individual in Belgium, responsible for the data described here.</p>
+    <p>Contact: <a href="mailto:contact@norlide.com">contact@norlide.com</a>. See also <a href="https://norlide.com/en/legal/">Norlide’s legal notice</a>.</p>
+    <p>This page covers halte.norlide.com, the web app and its former address, vidgame.github.io/letec-plus. It does not cover the Android app %ANDROID_APP_NAME%.</p>
+
+    <h2>What your browser keeps</h2>
+    <p>This information makes the app work. It stays on your device and Norlide does not receive it.</p>
+    <ul>
+      <li><b>Your favourites</b>: stops, lines and journeys, with the name and, for an address or a pin, the coordinates of the start and destination. If you save a journey that starts or ends at your location, that location is kept with it. They stay until you remove them.</li>
+      <li><b>The last six searches</b> you opened, stops and lines only. The oldest are replaced.</li>
+      <li><b>The journey you are following</b>: start, destination, buses and current step, to find it again if the page reloads. It is deleted when you stop following it or, if you do not, when the app is opened more than an hour after arrival.</li>
+      <li><b>The last map area shown</b> and its zoom. If the map was centred on you, this area is where you were. It is replaced as soon as the map moves.</li>
+      <li><b>Your settings</b>: base map, vehicles shown, options for following a journey.</li>
+      <li><b>What is needed to work offline</b>: the app, the timetables and at most about 4,000 pieces of map already shown.</li>
+      <li><b>Technical markers</b>: the version of the downloaded timetables and, until the tab is closed, the time of the last automatic reload.</li>
+    </ul>
+    <p>To erase everything, delete this site’s data in your browser settings. Your browser history may also contain the pages opened in the app, including the places you chose.</p>
+    <p>The app does not set or read any cookies. If you chose a language on another norlide.com site, your browser also sends halte.norlide.com the “norlide_lang” cookie that remembers this choice. It is not used here.</p>
+
+    <h2>Your location</h2>
+    <p>The app can only read your location if you allow it in your browser. It uses it to:</p>
+    <ul>
+      <li>centre the map and find nearby stops;</li>
+      <li>start or end a journey at your location. If you have already given permission, the journey page fills in your location as the start by itself;</li>
+      <li>follow a journey: your location is read continuously while you are following it and the page stays open, to move on to the next step and warn you before your stop.</li>
+    </ul>
+    <p>These calculations are made on your device. The successive locations read while following a journey are not recorded. Your location is only kept in the cases mentioned above: a favourite journey, a followed journey that ends there, and the map area.</p>
+    <p>To locate you, your device or browser may use its own service, under its own rules. You can withdraw permission at any time in your browser settings: the app works without it.</p>
+    <p>If you share a journey, the link contains the start, the destination and the chosen time. A location in it is rounded to about ten metres. Anyone who receives the link can read this information.</p>
+    <p>The “Votre arrêt approche” (your stop is near) notifications are created on your device, if you allow them. No server sends them.</p>
+
+    <h2>Services contacted</h2>
+    <p>To respond, each service receives technical connection data: your IP address, type of browser, the time and what is requested. The following is added to that.</p>
+    <h3>Hosting and live data: Cloudflare</h3>
+    <p>Cloudflare, Inc. (United States) hosts the site, the app and the timetables. It also hosts Norlide’s relay, which provides delays, vehicles and service alerts. The app asks this relay for the data of the whole network: the relay does not know which stop, line or journey you are looking at.</p>
+    <p>The relay’s program does not record IP addresses or identifiers. It only counts requests per day, for 30 days. The relay is what queries Belgian Mobility, without passing on anything about you.</p>
+    <p>Cloudflare keeps the technical data for a limited time, according to its own criteria. It may be processed in the United States, under the EU-US Data Privacy Framework or, failing that, standard contractual clauses. <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare’s privacy policy</a>.</p>
+    <h3>Maps: OpenFreeMap</h3>
+    <p>The map comes from tiles.openfreemap.org, contacted as soon as the app opens. This service, run by Hyperknot Software Kft. (Hungary), receives the area and zoom shown. If the map is centred on you, this area is where you are, but nothing says that you are there. OpenFreeMap says that it deletes its logs after 7 days, or 30 days at most in case of an incident, and only records IP addresses when there is an error or an incident. <a href="https://openfreemap.org/privacy/">OpenFreeMap’s privacy policy</a>.</p>
+    <h3>Address search: Photon</h3>
+    <p>From three characters on, the text you type in the search box or in a journey is sent to photon.komoot.io as you type, even if you are looking for a stop. It may therefore contain a personal address. Your location is not attached. This service is run by komoot GmbH (Germany). <a href="https://www.komoot.com/privacy">komoot’s privacy policy</a>.</p>
+    <h3>Former address and links: GitHub</h3>
+    <p>If you still use the app at vidgame.github.io/letec-plus, it is hosted by GitHub, Inc. (United States), which records your IP address for security purposes. <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub’s privacy statement</a>.</p>
+    <p>Links to other sites, such as GitHub or TEC, only contact them if you open them.</p>
+
+    <h2>Visit statistics</h2>
+    <p>Norlide looks at the figures that Cloudflare produces for halte.norlide.com: number of visitors, pages requested and countries. Cloudflare calculates them on its servers from the technical connection data, including the IP address. No cookie or script is added for this. Norlide only looks at totals and does not try to recognise anyone.</p>
+
+    <h2>Why this data is used</h2>
+    <p>The technical data and the search text are used to provide the app, keep it secure and answer your search. The statistics show whether the site is used. These uses rely on legitimate interest (Article 6(1)(f) of the GDPR), and you can object to them. Location and notifications depend on the permission you give in your browser. Your data is not sold.</p>
+
+    <h2>If you write to Norlide</h2>
+    <p>Your address and message are only used to reply to you and to be able to show that this was done. They go through Cloudflare, which forwards them, then arrive in a Gmail inbox, covered by <a href="https://policies.google.com/privacy?hl=en">Google’s privacy policy</a>. They are kept for as long as it takes to handle your request, then for a maximum of 3 years.</p>
+
+    <h2>Your rights</h2>
+    <p>You can ask to see your data, correct it, erase it or restrict its use, and object to its processing. Just write to <a href="mailto:contact@norlide.com">contact@norlide.com</a>. Only you have access to what is kept in your browser: you can erase it yourself.</p>
+    <p>You can also lodge a complaint with the <a href="https://www.dataprotectionauthority.be/citizen">Data Protection Authority</a> in Belgium, or with the authority of the country where you live.</p>
+
+    <h2>Language and changes</h2>
+    <p>This page exists in French and English. If they differ, the French version prevails. If the app changes, this page is updated, with the date at the top.</p>
+  </main>
+  <footer>
+    <p><a href="/">Home (in French)</a> · <a href="/app/">Open the app</a></p>
+  </footer>
+</body>
+</html>

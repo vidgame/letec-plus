@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Confidentialité | %APP_NAME%</title>
+  <meta name="description" content="Ce que l’app garde sur votre appareil, ce qu’elle fait de votre position et les services qu’elle contacte.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#3154c9">
+  <meta name="referrer" content="same-origin">
+  <link rel="canonical" href="%SITE_URL%confidentialite/">
+  <link rel="alternate" hreflang="fr" href="%SITE_URL%confidentialite/">
+  <link rel="alternate" hreflang="en" href="%SITE_URL%en/privacy/">
+  <link rel="alternate" hreflang="x-default" href="%SITE_URL%en/privacy/">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="preload" href="/fonts/overpass.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a class="skip" href="#contenu">Aller au contenu</a>
+  <div class="hero plain">
+    <header>
+      <a class="brand" href="/"><svg data-name="halte" viewBox="157 75 1085 358" role="img" aria-label="%APP_NAME%"><path d="M186 104V404M186 292a88 88 0 0 1 176 0V302"/><circle class="terminus" cx="362" cy="366" r="45"/><ellipse cx="553" cy="304" rx="88" ry="100"/><path d="M641 204V404M757 104V404M893 134V344a60 60 0 0 0 60 60M843 204H953M1037 304H1213A88 100 0 1 0 1187 375"/></svg></a>
+      <a class="open-small" href="/app/">Ouvrir l’app</a>
+    </header>
+    <section aria-labelledby="titre"><h1 id="titre">Confidentialité</h1></section>
+  </div>
+  <main id="contenu" class="legal">
+    <p class="meta">Dernière mise à jour : 29 décembre 2026. <a href="/en/privacy/" hreflang="en" lang="en">Read this page in English</a></p>
+    <h2>En bref</h2>
+    <ul>
+      <li>Pas de compte, pas de publicité, pas de cookie créé par ce site, pas de script de statistiques.</li>
+      <li>Vos favoris, vos recherches récentes et vos réglages restent dans votre navigateur.</li>
+      <li>Les coordonnées de votre position ne sont pas envoyées par l’app. Le service de cartes voit seulement la zone affichée à l’écran.</li>
+      <li>Le texte que vous tapez dans une recherche est envoyé à Photon, un service qui trouve les adresses.</li>
+    </ul>
+
+    <h2>Qui est responsable</h2>
+    <p>%APP_NAME% est une application Norlide. Norlide est le projet personnel de Louis Zanoni, particulier en Belgique, responsable des données décrites ici.</p>
+    <p>Contact : <a href="mailto:contact@norlide.com">contact@norlide.com</a>. Voir aussi les <a href="https://norlide.com/legal/">mentions légales de Norlide</a>.</p>
+    <p>Cette page concerne halte.norlide.com, l’app web et son ancienne adresse, vidgame.github.io/letec-plus. Elle ne concerne pas l’application Android %ANDROID_APP_NAME%.</p>
+
+    <h2>Ce que votre navigateur garde</h2>
+    <p>Ces informations servent à faire marcher l’app. Elles restent sur votre appareil et Norlide ne les reçoit pas.</p>
+    <ul>
+      <li><b>Vos favoris</b> : arrêts, lignes et trajets, avec le nom et, pour une adresse ou un repère, les coordonnées du départ et de l’arrivée. Si vous mettez en favori un trajet qui part de votre position ou qui y arrive, cette position est gardée avec lui. Ils restent jusqu’à ce que vous les retiriez.</li>
+      <li><b>Vos six dernières recherches</b> ouvertes, arrêts et lignes seulement. Les plus anciennes sont remplacées.</li>
+      <li><b>Le trajet que vous suivez</b> : départ, arrivée, bus et étape en cours, pour le retrouver si la page se recharge. Il est effacé quand vous arrêtez le suivi ou, si vous ne le faites pas, à une ouverture de l’app plus d’une heure après l’arrivée.</li>
+      <li><b>La dernière zone de carte affichée</b> et son zoom. Si la carte était centrée sur vous, cette zone correspond à l’endroit où vous étiez. Elle est remplacée dès que la carte bouge.</li>
+      <li><b>Vos réglages</b> : fond de carte, véhicules affichés, options du suivi.</li>
+      <li><b>De quoi marcher sans réseau</b> : l’app, les horaires et environ 4 000 morceaux de carte déjà affichés au plus.</li>
+      <li><b>Des repères techniques</b> : la version des horaires téléchargés et, jusqu’à la fermeture de l’onglet, l’heure du dernier rechargement automatique.</li>
+    </ul>
+    <p>Pour tout effacer, supprimez les données de ce site dans les réglages de votre navigateur. Son historique peut aussi contenir les pages ouvertes dans l’app, dont les lieux choisis.</p>
+    <p>L’app ne crée et ne lit aucun cookie. Si vous avez choisi une langue sur un autre site en norlide.com, votre navigateur envoie aussi à halte.norlide.com le cookie « norlide_lang » qui retient ce choix. Il n’est pas utilisé ici.</p>
+
+    <h2>Votre position</h2>
+    <p>L’app ne peut lire votre position que si vous l’autorisez dans votre navigateur. Elle s’en sert pour :</p>
+    <ul>
+      <li>centrer la carte et trouver les arrêts proches ;</li>
+      <li>partir de votre position ou y arriver. Si vous avez déjà donné l’autorisation, la page Itinéraire remplit d’elle-même le départ avec votre position ;</li>
+      <li>suivre un trajet : votre position est lue en continu tant que le suivi est actif et que la page reste ouverte, pour passer à l’étape suivante et vous prévenir avant votre arrêt.</li>
+    </ul>
+    <p>Ces calculs se font sur votre appareil. Les positions successives du suivi ne sont pas enregistrées. La position n’est gardée que dans les cas cités plus haut : trajet favori, trajet suivi dont elle est l’arrivée, zone de carte.</p>
+    <p>Pour vous localiser, votre appareil ou votre navigateur peut utiliser son propre service, selon ses règles. Vous pouvez retirer l’autorisation à tout moment dans les réglages du navigateur : l’app marche sans.</p>
+    <p>Si vous partagez un trajet, le lien contient le départ, l’arrivée et l’heure choisie. Une position y est arrondie à une dizaine de mètres. Toute personne qui reçoit le lien peut lire ces informations.</p>
+    <p>Les notifications « Votre arrêt approche » sont créées sur votre appareil, si vous les autorisez. Aucun serveur ne les envoie.</p>
+
+    <h2>Les services contactés</h2>
+    <p>Pour répondre, chaque service reçoit les données techniques de la connexion : votre adresse IP, le type de navigateur, l’heure et ce qui est demandé. S’y ajoute ce qui suit.</p>
+    <h3>Hébergement et temps réel : Cloudflare</h3>
+    <p>Cloudflare, Inc. (États-Unis) héberge le site, l’app et les horaires. Il héberge aussi le relais de Norlide, qui fournit les retards, les véhicules et les infos trafic. L’app demande à ce relais les données de tout le réseau : il ne sait ni quel arrêt, ni quelle ligne, ni quel trajet vous regardez.</p>
+    <p>Le programme du relais n’enregistre ni adresse IP ni identifiant. Il compte seulement les demandes par jour, pendant 30 jours. C’est lui qui interroge Belgian Mobility, sans rien transmettre sur vous.</p>
+    <p>Cloudflare garde les données techniques pour une durée limitée, selon ses propres critères. Elles peuvent être traitées aux États-Unis, dans le cadre de l’accord entre l’Union européenne et les États-Unis sur la protection des données ou, à défaut, de clauses contractuelles types. <a href="https://www.cloudflare.com/fr-fr/privacypolicy/">Politique de confidentialité de Cloudflare</a>.</p>
+    <h3>Cartes : OpenFreeMap</h3>
+    <p>La carte vient de tiles.openfreemap.org, contacté dès l’ouverture de l’app. Ce service, tenu par Hyperknot Software Kft. (Hongrie), reçoit la zone et le zoom affichés. Si la carte est centrée sur vous, cette zone est celle où vous êtes, mais rien n’indique que vous y êtes. OpenFreeMap dit effacer ses journaux après 7 jours, ou 30 jours au plus en cas d’incident, et n’inscrire l’adresse IP que lors d’une erreur ou d’un incident. <a href="https://openfreemap.org/privacy/" hreflang="en">Politique de confidentialité d’OpenFreeMap</a> (en anglais).</p>
+    <h3>Recherche d’adresses : Photon</h3>
+    <p>Dès trois caractères, le texte que vous tapez dans la recherche ou dans un itinéraire est envoyé à photon.komoot.io pendant la frappe, même si vous cherchez un arrêt. Il peut donc contenir une adresse personnelle. Votre position n’y est pas jointe. Ce service est tenu par komoot GmbH (Allemagne). <a href="https://www.komoot.com/privacy" hreflang="en">Politique de confidentialité de komoot</a>.</p>
+    <h3>Ancienne adresse et liens : GitHub</h3>
+    <p>Si vous utilisez encore l’app à l’adresse vidgame.github.io/letec-plus, c’est GitHub, Inc. (États-Unis) qui l’héberge et enregistre votre adresse IP pour des raisons de sécurité. <a href="https://docs.github.com/fr/site-policy/privacy-policies/github-general-privacy-statement">Déclaration de confidentialité de GitHub</a>.</p>
+    <p>Les liens vers d’autres sites, comme GitHub ou le TEC, ne les contactent que si vous les ouvrez.</p>
+
+    <h2>Statistiques de visite</h2>
+    <p>Norlide consulte les chiffres que Cloudflare établit pour halte.norlide.com : nombre de visiteurs, pages demandées et pays. Cloudflare les calcule sur ses serveurs à partir des données techniques de la connexion, dont l’adresse IP. Aucun cookie ni script n’est ajouté pour cela. Norlide ne regarde que des totaux et ne cherche pas à reconnaître une personne.</p>
+
+    <h2>Pourquoi ces données sont utilisées</h2>
+    <p>Les données techniques et le texte recherché servent à fournir l’app, à la protéger et à répondre à votre recherche. Les statistiques servent à savoir si le site est utilisé. Ces usages reposent sur l’intérêt légitime (article 6, paragraphe 1, point f, du RGPD), et vous pouvez vous y opposer. La position et les notifications dépendent de l’autorisation que vous donnez dans le navigateur. Vos données ne sont pas vendues.</p>
+
+    <h2>Si vous écrivez à Norlide</h2>
+    <p>Votre adresse et votre message servent seulement à vous répondre et à pouvoir en justifier. Ils passent par Cloudflare, qui les transmet, puis arrivent dans une boîte Gmail, soumise à <a href="https://policies.google.com/privacy?hl=fr">la politique de confidentialité de Google</a>. Ils sont gardés le temps de traiter votre demande, puis 3 ans au maximum.</p>
+
+    <h2>Vos droits</h2>
+    <p>Vous pouvez demander à voir vos données, à les corriger, à les effacer ou à limiter leur usage, et vous opposer à leur traitement. Il suffit d’écrire à <a href="mailto:contact@norlide.com">contact@norlide.com</a>. Pour ce qui est gardé dans votre navigateur, vous seul y avez accès : vous pouvez l’effacer vous-même.</p>
+    <p>Vous pouvez aussi introduire une plainte auprès de l’<a href="https://www.autoriteprotectiondonnees.be/citoyen">Autorité de protection des données</a>, en Belgique, ou de l’autorité du pays où vous habitez.</p>
+
+    <h2>Langue et changements</h2>
+    <p>Cette page existe en français et en anglais. En cas de différence, la version française prévaut. Si l’app change, cette page est mise à jour, avec la date en haut.</p>
+  </main>
+  <footer>
+    <p><a href="/">Accueil</a> · <a href="/app/">Ouvrir l’app</a></p>
+  </footer>
+</body>
+</html>
