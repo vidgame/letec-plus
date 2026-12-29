@@ -121,6 +121,15 @@ test("line timetable: next day, and the weekend timetable on Saturday", async ({
   await expect(page.locator("#trip-chips")).not.toContainText("05:15");
 });
 
+// Also on a touch screen, where the rules for a hovering mouse do not apply.
+test("the chosen departure of a line stands out from the others", async ({ page }) => {
+  await open(page, "#l/2");
+  const colour = (chip: string) => page.locator(chip).first().evaluate(e => getComputedStyle(e).backgroundColor);
+  await expect(page.locator("#trip-chips .on")).toHaveCount(1);
+  expect(await colour("#trip-chips .on")).toBe("rgb(49, 84, 201)");
+  expect(await colour("#trip-chips .chip:not(.on)")).toBe("rgba(0, 0, 0, 0)");
+});
+
 test("unknown addresses in the URL do not break the page", async ({ page }) => {
   for (const hash of ["#p/99999", "#l/99999", "#t/0/0/nope/20261214/0", "#m/abc/def", "#zzz"]) {
     await open(page, hash);
