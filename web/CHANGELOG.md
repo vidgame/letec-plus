@@ -1,6 +1,11 @@
 # Notes de version — Halte, site web
 
-## Version 1.2 RC 3 (version candidate)
+## Version 1.2.1 bêta 1
+
+- Sur la carte, le métro et le tram passent toujours avant les bus. De loin, ils ont leur icône en premier, même face à une ligne de bus plus fréquente ou en direct ; de près, ils sont dessinés au-dessus.
+- Le tram de Liège a sa couleur, le vert, pour ses véhicules et son tracé : il ne se confond plus avec les bus.
+
+## Version 1.2 RC 3
 
 - Sur écran tactile, le départ choisi dans la fiche horaire est de nouveau surligné.
 - Chaque ligne a une adresse courte et lisible, comme `halte.norlide.com/tec/liege/8`. Un bouton de la fiche horaire la partage, et les messageries affichent le nom de la ligne. Sans la région (`/tec/25`), l’app demande de quelle ligne il s’agit. Les anciens liens marchent toujours.
