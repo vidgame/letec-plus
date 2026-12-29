@@ -351,11 +351,11 @@ test("a GPS position replaces the timetable estimate of the same vehicle only", 
 
 // ---------------------------------------------------------------- vehicles from afar
 test("vehicles from afar: enough room between them, and a choice that holds while zooming and moving", async () => {
-  const { ALL_ZOOM, drawnFrom, roomFor, ZOOMS } = await import("./crowd.ts");
+  const { ALL_ZOOM, drawnFrom, roomFor, tierOf, ZOOMS } = await import("./crowd.ts");
   // A made-up crowd around Charleroi, one in five with a live position.
   let seed = 7;
   const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  const list = Array.from({ length: 600 }, (_, i) => ({ id: `v${i}`, lat: 50.4 + (random() - 0.5) * 0.6, lon: 4.44 + (random() - 0.5) * 0.9, live: i % 5 === 0, trips: i % 7 * 20, line: String(i % 7 * 20) }));
+  const list = Array.from({ length: 600 }, (_, i) => ({ id: `v${i}`, lat: 50.4 + (random() - 0.5) * 0.6, lon: 4.44 + (random() - 0.5) * 0.9, tier: i % 5 ? 3 : 2, trips: i % 7 * 20, line: String(i % 7 * 20) }));
   const from = drawnFrom(list);
   assert.equal(from.size, list.length);
   const at = (zoom: number) => list.filter(v => from.get(v.id)! <= zoom);
@@ -364,13 +364,13 @@ test("vehicles from afar: enough room between them, and a choice that holds whil
     const [width, height] = roomFor(a, b, zoom);
     return Math.abs(a.lon - b.lon) / 360 * world >= width - 0.01 || Math.abs(y(a) - y(b)) * world >= height - 0.01;
   };
-  const alone = drawnFrom(list.filter(v => v.live));
-  assert.ok(list.every(v => !v.live || alone.get(v.id) === from.get(v.id)), "estimates never hold a live position back");
+  const alone = drawnFrom(list.filter(v => v.tier === 2));
+  assert.ok(list.every(v => v.tier !== 2 || alone.get(v.id) === from.get(v.id)), "estimates never hold a live position back");
   for (const zoom of ZOOMS) {
     const seen = at(zoom);
     assert.ok(seen.every((a, i) => seen.every((b, j) => j <= i || apart(a, b, zoom))), `room at zoom ${zoom}`);
     // And none left out that had room: a live one that waits touches one that is drawn.
-    assert.ok(list.every(v => !v.live || seen.includes(v) || seen.some(o => o.live && !apart(v, o, zoom))), `room used at zoom ${zoom}`);
+    assert.ok(list.every(v => v.tier !== 2 || seen.includes(v) || seen.some(o => o.tier === 2 && !apart(v, o, zoom))), `room used at zoom ${zoom}`);
   }
   assert.ok(at(8).length > 5 && at(8).length < at(10).length && at(10).length < at(12).length, "more and more");
   assert.equal(at(ALL_ZOOM).length, list.length);
@@ -383,11 +383,20 @@ test("vehicles from afar: enough room between them, and a choice that holds whil
   // Not none: two that really meet no longer have room for both.
   assert.ok(lost <= at(10).length * 0.02, `${lost} of ${at(10).length} replaced`);
   // A live position takes the room of an estimate.
-  const pair = [{ id: "a", lat: 50.4, lon: 4.4, live: false, trips: 200, line: "1" }, { id: "b", lat: 50.4, lon: 4.4, live: true, trips: 5, line: "2" }];
+  const pair = [{ id: "a", lat: 50.4, lon: 4.4, tier: 3, trips: 200, line: "1" }, { id: "b", lat: 50.4, lon: 4.4, tier: 2, trips: 5, line: "2" }];
   assert.deepEqual([...drawnFrom(pair)].sort(), [["a", ALL_ZOOM], ["b", 8]]);
   // A main line takes the room of a small one, even drawn already; between similar lines, who was there stays.
-  const two = (trips: number) => [{ id: "a", lat: 50.4, lon: 4.4, live: true, trips: 100, line: "1" }, { id: "b", lat: 50.4, lon: 4.4, live: true, trips, line: "2" }];
+  const two = (trips: number) => [{ id: "a", lat: 50.4, lon: 4.4, tier: 2, trips: 100, line: "1" }, { id: "b", lat: 50.4, lon: 4.4, tier: 2, trips, line: "2" }];
   const seen = new Map([["a", ALL_ZOOM], ["b", 8]]);
   assert.equal(drawnFrom(two(10), seen).get("a"), 8);
   assert.equal(drawnFrom(two(95), seen).get("b"), 8);
+  // The metro and the tram take the room of any bus: busier, live, drawn already. A bus next to them waits.
+  assert.deepEqual([tierOf("metro", true), tierOf("tram", false), tierOf("tram", true), tierOf("bus", false), tierOf("bus", true)], [0, 0, 1, 2, 3]);
+  for (const kind of ["metro", "tram"] as const) {
+    const mixed = drawnFrom([{ id: "bus", lat: 50.4, lon: 4.4, tier: 2, trips: 400, line: "1" }, { id: "rail", lat: 50.4, lon: 4.4, tier: tierOf(kind, true), trips: 5, line: "M1" }], new Map([["bus", 8]]));
+    assert.deepEqual([...mixed].sort(), [["bus", ALL_ZOOM], ["rail", 8]]);
+  }
+  // Nor does any bus, in a crowd, hold a metro back.
+  const rail = list.map((v, i) => ({ ...v, tier: i % 20 === 0 ? 0 : v.tier })), all = drawnFrom(rail, from), only = drawnFrom(rail.filter(v => v.tier === 0), from);
+  assert.ok([...only].every(([id, zoom]) => all.get(id) === zoom), "buses never hold a metro back");
 });

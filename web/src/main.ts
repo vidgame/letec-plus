@@ -18,7 +18,7 @@ import { lineAddresses, zoneOf } from "./lines.ts";
 import { noMap, type MapProblem } from "./nomap.ts";
 import { keepLoadedFiles, watchForUpdates } from "./update.ts";
 import { toast } from "./toast.ts";
-import { legClass, legColor, METRO, METRO_LINE, NAVY } from "./palette.ts";
+import { legClass, legColor, METRO, METRO_LINE, NAVY, TRAM, TRAM_LINE } from "./palette.ts";
 import { debounced, searchAddresses, type FoundPlace } from "./places.ts";
 import {
   centreOf, journeyKey, journeyWalk, MAX_TRANSFERS, placeFromPlace, placeFromPoint, loadJourney, placeFromRef, plan, planArriving, type PlaceRef, type SavedJourney, SORTS, sortJourneys,
@@ -209,7 +209,7 @@ function drawVehicles(m: Meta, s: Stops, list: Vehicle[], day: DayTrips, wanted:
     const kind = kindOf(r), selected = selectedTrips ? selectedTrips.has(tripId) : !!selectedTrip && tripId === selectedTrip;
     return {
       type: "Feature", geometry: { type: "Point", coordinates: [lon, lat] },
-      properties: { id, trip: tripId, trips: r ? day.trips(r.index) : 0, line: r?.short ?? "", kind, estimated, color: kind === "metro" ? METRO : NAVY,
+      properties: { id, trip: tripId, trips: r ? day.trips(r.index) : 0, line: r?.short ?? "", kind, estimated, color: { metro: METRO, tram: TRAM, bus: NAVY }[kind],
         icon: kind + (selected ? "-sel" : "") + (estimated ? "-est" : ""), selected, faded: !!selectedTrip && !selected },
     };
   };
@@ -484,8 +484,8 @@ async function pinView(lat: number, lon: number, label?: string) {
   appMap.fit([[lon, lat]], Math.max(15, appMap.map.getZoom()));
 }
 
-/** The metro is drawn purple; buses keep the map's own colour. */
-const lineColour = (r: Route): { color?: string } => r.type === 1 ? { color: METRO_LINE } : {};
+/** The metro is drawn purple, the tram green; buses keep the map's own colour. */
+const lineColour = (r: Route): { color?: string } => r.type === 1 ? { color: METRO_LINE } : r.type === 0 ? { color: TRAM_LINE } : {};
 
 /** Said at the stops where the TEC does not let passengers get on, or off (near Brussels or the border, say). */
 const accessNote = (p: Pattern, position: number) => {
@@ -1191,7 +1191,7 @@ function stageView() {
   appMap.route([]);
   view.innerHTML = `${head(`Version ${esc(VERSION)}`)}
     <div class="pad">
-      <p>Ce site est en dernière phase de test avant sa version 1.2 : tout ce qui est décrit ici marche et est vérifié automatiquement à chaque modification. Si quelque chose ne va pas, signalez-le sur GitHub.</p>
+      <p>Ce site est en dernière phase de test avant sa version 1.2.1 : tout ce qui est décrit ici marche et est vérifié automatiquement à chaque modification. Si quelque chose ne va pas, signalez-le sur GitHub.</p>
       <h3>Ce qui marche</h3>
       <p class="small">Recherche d’arrêts, de lignes et d’adresses, prochains départs avec retards en direct, véhicules sur la carte, fiches horaires, infos trafic, favoris (arrêts, lignes, trajets), itinéraires jusqu’à ${MAX_TRANSFERS} correspondances avec suivi pas à pas, et horaires hors ligne.</p>
       <h3>Limites connues</h3>

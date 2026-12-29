@@ -3,12 +3,19 @@
 // drawn at some zoom stays at every closer one, and the others only add to it.
 
 export interface Crowded {
-  id: string; lat: number; lon: number; live: boolean;
+  id: string; lat: number; lon: number;
+  /** who comes first when room is short, whatever the line: see tierOf */
+  tier: number;
   /** the number under the icon, which takes room too */
   line: string;
   /** how many trips its line runs that day: the busiest lines come first */
   trips: number;
 }
+
+/** The metro and the tram always come first (0, then 1 for a tram placed from the timetable), then the buses: live (2),
+ *  then estimated (3). An estimated metro counts as a live one: many of them send no position. */
+export const tierOf = (kind: "bus" | "tram" | "metro", estimated: boolean) =>
+  kind === "metro" ? 0 : (kind === "tram" ? 0 : 2) + Number(estimated);
 
 /** From this zoom (a town), all are drawn, one over the other if need be. */
 export const ALL_ZOOM = 13;
@@ -53,7 +60,7 @@ class Grid {
 export function drawnFrom(list: Crowded[], before: ReadonlyMap<string, number> = new Map()): Map<string, number> {
   const rank = (v: Crowded) => before.get(v.id) ?? ALL_ZOOM;
   const spots = list.map(v => ({ v, x: (v.lon + 180) / 360, y: 0.5 - Math.asinh(Math.tan(v.lat * Math.PI / 180)) / (2 * Math.PI) }));
-  const live = spots.filter(s => s.v.live), from = new Map<string, number>();
+  const from = new Map<string, number>();
   const touches = (a: Spot, b: Spot, dx: number, dy: number, zoom: number, share: number) => {
     const [width, height] = roomFor(a.v, b.v, zoom);
     return dx < width * share && dy < height * share;
@@ -75,16 +82,18 @@ export function drawnFrom(list: Crowded[], before: ReadonlyMap<string, number> =
     }
     for (const s of some) if (!from.has(s.v.id)) from.set(s.v.id, ALL_ZOOM);
   };
-  fill(live, () => false);
-  // Then the estimated ones, in the room left. They never take that of a live one: neither here, nor closer in, where
-  // more of those come out, and they do not cover the dot of one that waits.
+  // One tier after the other, each in the room left. They never take that of a tier before: neither here, nor closer
+  // in, where more of those come out, and they do not cover the dot of one that waits.
   const grids = new Map(ZOOMS.map(zoom => [zoom, new Grid(512 * 2 ** zoom)]));
-  for (const grid of grids.values()) for (const s of live) grid.add(s);
-  fill(spots.filter(s => !s.v.live), (s, zoom) => grids.get(zoom)!.some(s, (o, dx, dy) => {
-    const its = from.get(o.v.id)!;
-    if (its <= zoom) return touches(s, o, dx, dy, zoom, 1);
-    const closer = 2 ** (its - zoom);
-    return Math.hypot(dx, dy) < iconWidth(zoom) / 2 + 4 || its < ALL_ZOOM && touches(s, o, dx * closer, dy * closer, its, 1);
-  }));
+  for (const tier of [...new Set(list.map(v => v.tier))].sort((a, b) => a - b)) {
+    const some = spots.filter(s => s.v.tier === tier);
+    fill(some, (s, zoom) => grids.get(zoom)!.some(s, (o, dx, dy) => {
+      const its = from.get(o.v.id)!;
+      if (its <= zoom) return touches(s, o, dx, dy, zoom, 1);
+      const closer = 2 ** (its - zoom);
+      return Math.hypot(dx, dy) < iconWidth(zoom) / 2 + 4 || its < ALL_ZOOM && touches(s, o, dx * closer, dy * closer, its, 1);
+    }));
+    for (const grid of grids.values()) for (const s of some) grid.add(s);
+  }
   return from;
 }
