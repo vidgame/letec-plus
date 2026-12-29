@@ -107,6 +107,7 @@ Le relais temps réel par défaut est `https://letec-relay.zanoni-louis.workers.
 - Matin calme (moins de 20 voyages annulés et aucune perturbation sérieuse ou d’au moins 3 lignes) : l’image est faite, mais le résultat dit que rien ne serait publié.
 - Relais en panne, données de plus de 30 minutes ou flux incomplet : échec, sans image.
 - `npm run social -- --feed alert.pb --at 2026-12-30T05:00:00Z` rejoue un flux enregistré.
+- `social/check.ts` contrôle le secret GitHub `INSTAGRAM_TOKEN` en lecture seule : compte ouvert, droit de publier, posts restants.
 
 ## Mettre en ligne
 
