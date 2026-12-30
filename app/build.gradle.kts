@@ -84,7 +84,7 @@ android {
 
 dependencies {
     implementation("androidx.activity:activity-ktx:1.9.3")
-    implementation("org.maplibre.gl:android-sdk:13.8.0")
+    implementation("org.maplibre.gl:android-sdk:13.8.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("org.mobilitydata:gtfs-realtime-bindings:0.2.0")
     implementation("org.tukaani:xz:1.13")
