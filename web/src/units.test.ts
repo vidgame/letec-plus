@@ -175,7 +175,7 @@ test("dominated journeys are dropped, different trade-offs are kept", () => {
 
 test("journeys sort by each criterion without changing the input", () => {
   const a = journey(600, 650);
-  const b = journey(605, 640, { waits: [1] });
+  const b = journey(605, 640, { waits: [5] });
   const c = journey(590, 660, { walkStart: 15 });
   const list = [a, b, c];
   assert.deepEqual(sortJourneys(list, "arrival"), [b, a, c]);
@@ -185,6 +185,7 @@ test("journeys sort by each criterion without changing the input", () => {
   assert.deepEqual(sortJourneys(list, "best"), [b, a, c], "10 minutes earlier is worth a change (5 minutes)");
   const close = journey(605, 647, { waits: [1] });
   assert.deepEqual(sortJourneys([a, close], "best"), [a, close], "3 minutes earlier is not");
+  assert.deepEqual(sortJourneys([a, journey(605, 640, { waits: [1] })], "best")[0], a, "nor 10 with a minute to change");
   assert.deepEqual(sortJourneys(list, "arrival", true), [b, a, c], "arrive-by: latest departure first");
   assert.deepEqual(list, [a, b, c]);
 });

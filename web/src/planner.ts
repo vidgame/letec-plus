@@ -1,7 +1,8 @@
 // Journey planner, computed in the browser: RAPTOR (round-based public transit routing) over the lines that can
-// matter for this trip. Up to four changes. No server and no full network download: the lines are picked from the
+// matter for this trip. Up to six changes. No server and no full network download: the lines are picked from the
 // stops index (which lines serve which stop), then only their timetable files are loaded.
 import { canAlight, canBoard, distanceMeters, meta, placeCentre, route as routeFile, routesOf, runs, stops, type Meta, type Pattern, type Route, type RouteTimetable, type Stops, type Trip } from "./data.ts";
+import { runTimes, type LiveAnswers, type RunTimes } from "./ontime.ts";
 import { addDays } from "./time.ts";
 
 /** How a place is remembered (favourites, follow-up): timetable indexes change with every new timetable. */
@@ -25,8 +26,11 @@ export interface Journey {
 }
 
 export const WALK_METERS_PER_MINUTE = 75;
-export const MAX_TRANSFERS = 4;
-const TRANSFER_RADIUS = 300;
+/** On 90 journeys drawn at random (29 December 2026), six changes and 500 m on foot between two stops found 63 instead of 60
+ *  with four and 300 m, and made four others much shorter, for the same time and as many lines read. More changes gained
+ *  nothing. */
+export const MAX_TRANSFERS = 6;
+const TRANSFER_RADIUS = 500;
 const MIN_TRANSFER = 2;
 /** At most this many lines are loaded for one search (a few KB each, compressed). */
 const MAX_ROUTES = 160;
@@ -44,7 +48,7 @@ export const journeyKey = (j: Journey) => j.legs.length
   : `walk:${j.depart}`;
 
 // ---------- the stops index: lines of each stop, stops near each stop ----------
-const CELL = 0.004; // latitude degrees, about 445 m; longitude cells are 1.5 times wider (about 430 m here)
+const CELL = 0.005; // latitude degrees, about 556 m; longitude cells are 1.5 times wider (about 530 m here): more than TRANSFER_RADIUS
 interface Network { routeStops: number[][]; grid: Map<number, number[]>; near: Map<number, [number, number][]>; links: Map<number, number[]> }
 const networks = new WeakMap<Stops, Network>();
 const cellOf = (lat: number, lon: number) => Math.floor(lat / CELL) * 1_000_000 + Math.floor(lon / (CELL * 1.5));
@@ -161,8 +165,10 @@ function candidateRoutes(s: Stops, routeCount: number, origin: Place, destinatio
 }
 
 // ---------- timetables of the chosen lines, ready for the search ----------
-interface Run { trip: Trip; date: string; shift: number }
-interface PatternData { pattern: Pattern; route: Route; runs: Run[] }
+/** `times`: those of the trip, or the real ones when they are known. */
+interface Run { trip: Trip; date: string; shift: number; times: ArrayLike<number>; skipped?: Set<number> }
+/** `live`: some of the runs are not on time, and may be out of order. */
+interface PatternData { pattern: Pattern; route: Route; runs: Run[]; live: boolean }
 interface Workspace {
   ready: Int32Array[]; arrival: Int32Array[]; tripRec: Int32Array[]; footFrom: Int32Array[]; bestReady: Int32Array; bestArrival: Int32Array;
 }
@@ -174,24 +180,28 @@ interface Context {
   ws?: Workspace;
 }
 
-function prepare(m: Meta, s: Stops, net: Network, timetables: RouteTimetable[], date: string): Context {
+function prepare(m: Meta, s: Stops, net: Network, timetables: RouteTimetable[], date: string, real?: RunTimes): Context {
   const days: [string, number][] = [[addDays(date, -1), 1440], [date, 0], [addDays(date, 1), -1440]];
   const patterns: PatternData[] = [];
   const at = new Map<number, [number, number][]>();
   for (const { route, patterns: list } of timetables) {
     for (const pattern of list) {
       const ownRuns: Run[] = [];
+      let live = false;
       for (const [day, shift] of days) {
         for (const trip of pattern.trips) {
           // Yesterday's trips only matter while still running after midnight.
           if (shift === 1440 && trip.times[trip.times.length - 1] < 1440) continue;
-          if (runs(m, trip.service, day)) ownRuns.push({ trip, date: day, shift });
+          if (!runs(m, trip.service, day)) continue;
+          const now = real?.(route, pattern.stops, trip, day);
+          if (now) live = true;
+          if (now !== "cancelled") ownRuns.push({ trip, date: day, shift, times: now?.times ?? trip.times, skipped: now?.skipped });
         }
       }
       if (!ownRuns.length) continue;
       // Trips of a pattern do not overtake each other: sorted at the first stop, they are sorted at every stop.
-      ownRuns.sort((a, b) => (a.trip.times[0] - a.shift) - (b.trip.times[0] - b.shift));
-      const index = patterns.push({ pattern, route: m.routes[route], runs: ownRuns }) - 1;
+      ownRuns.sort((a, b) => (a.times[0] - a.shift) - (b.times[0] - b.shift));
+      const index = patterns.push({ pattern, route: m.routes[route], runs: ownRuns, live }) - 1;
       pattern.stops.forEach((stop, position) => {
         const list = at.get(stop);
         list ? list.push([index, position]) : at.set(stop, [[index, position]]);
@@ -202,11 +212,19 @@ function prepare(m: Meta, s: Stops, net: Network, timetables: RouteTimetable[], 
 }
 
 function earliestRun(p: PatternData, position: number, after: number): number {
+  if (p.live) {
+    let best = -1, soonest = INF;
+    p.runs.forEach((r, i) => {
+      const t = r.times[position] - r.shift;
+      if (t >= after && t < soonest && !r.skipped?.has(position)) { best = i; soonest = t; }
+    });
+    return best;
+  }
   let lo = 0, hi = p.runs.length;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
     const r = p.runs[mid];
-    if (r.trip.times[position] - r.shift < after) lo = mid + 1; else hi = mid;
+    if (r.times[position] - r.shift < after) lo = mid + 1; else hi = mid;
   }
   return lo < p.runs.length ? lo : -1;
 }
@@ -248,8 +266,8 @@ function raptor(ctx: Context, q: Search, after: number): Journey[] {
         const stop = list[i];
         if (run >= 0 && canAlight(pd.pattern, i)) {
           const r = pd.runs[run];
-          const a = r.trip.times[i] - r.shift;
-          if (a < bestArrival[stop] && a < bound) {
+          const a = r.times[i] - r.shift;
+          if (!r.skipped?.has(i) && a < bestArrival[stop] && a < bound) {
             bestArrival[stop] = arr[stop] = a;
             rec[stop] = recPattern.push(p) - 1;
             recRun.push(run); recBoard.push(board); recAlight.push(i);
@@ -259,10 +277,10 @@ function raptor(ctx: Context, q: Search, after: number): Journey[] {
         if (i === list.length - 1) break;
         const here = before[stop];
         if (here >= INF || !canBoard(pd.pattern, i)) continue;
-        const current = run >= 0 ? pd.runs[run].trip.times[i] - pd.runs[run].shift : INF;
+        const current = run >= 0 ? pd.runs[run].times[i] - pd.runs[run].shift : INF;
         if (here > current) continue;
         const e = earliestRun(pd, i, here);
-        if (e >= 0 && pd.runs[e].trip.times[i] - pd.runs[e].shift < current) { run = e; board = i; }
+        if (e >= 0 && pd.runs[e].times[i] - pd.runs[e].shift < current) { run = e; board = i; }
       }
     }
     const next = ready[k], foot = footFrom[k];
@@ -295,6 +313,8 @@ function raptor(ctx: Context, q: Search, after: number): Journey[] {
 
   return found.map(({ legs: k, stop }) => {
     const legs: Leg[] = [];
+    // The legs keep the times of the timetable; the journey, its waits and its arrival have the real ones.
+    const real: { depart: number; arrive: number }[] = [];
     const transfers: Transfer[] = [];
     let round = k, current = stop, walkStart = 0;
     while (round >= 1) {
@@ -302,6 +322,7 @@ function raptor(ctx: Context, q: Search, after: number): Journey[] {
       const pd = patterns[recPattern[id]], r = pd.runs[recRun[id]], board = recBoard[id], alight = recAlight[id];
       legs.unshift({ route: pd.route, pattern: pd.pattern, trip: r.trip, date: r.date, shift: r.shift, from: board, to: alight,
         depart: r.trip.times[board] - r.shift, arrive: r.trip.times[alight] - r.shift });
+      real.unshift({ depart: r.times[board] - r.shift, arrive: r.times[alight] - r.shift });
       const boardStop = pd.pattern.stops[board];
       if (round === 1) { walkStart = q.origin.get(boardStop) ?? 0; break; }
       const from = footFrom[round - 1][boardStop];
@@ -311,16 +332,21 @@ function raptor(ctx: Context, q: Search, after: number): Journey[] {
       current = previous;
       round--;
     }
-    transfers.forEach((t, i) => { t.wait = Math.max(0, legs[i + 1].depart - legs[i].arrive - t.walk); });
+    transfers.forEach((t, i) => { t.wait = Math.max(0, real[i + 1].depart - real[i].arrive - t.walk); });
     const walkEnd = q.target.get(legs[legs.length - 1].pattern.stops[legs[legs.length - 1].to]) ?? 0;
     return {
-      legs, depart: legs[0].depart - walkStart, arrive: legs[legs.length - 1].arrive + walkEnd, walkStart, walkEnd,
+      legs, depart: real[0].depart - walkStart, arrive: real[real.length - 1].arrive + walkEnd, walkStart, walkEnd,
       transferWalk: transfers.reduce((sum, t) => sum + t.walk, 0), transfers,
     };
   });
 }
 
-export interface PlanOptions { maxTransfers?: number; /** how many lines are about to be loaded */ onProgress?: (lines: number) => void }
+export interface PlanOptions {
+  maxTransfers?: number;
+  /** The live feeds: journeys are then made of the buses as they run, late, cancelled or not. */
+  live?: LiveAnswers;
+  /** how many lines are about to be loaded */ onProgress?: (lines: number) => void;
+}
 
 /**
  * Journeys leaving after `after` (minutes on `date`): the fastest ones over the next hours, with fewer changes,
@@ -343,7 +369,7 @@ export async function plan(origin: Place, destination: Place, date: string, afte
   if (chosen.length) {
     options.onProgress?.(chosen.length);
     const timetables = await routesOf(chosen);
-    const ctx = prepare(m, s, networkOf(s, m.routes.length), timetables, date);
+    const ctx = prepare(m, s, networkOf(s, m.routes.length), timetables, date, options.live && runTimes(m, s, timetables, options.live));
     const ends = (place: Place, limit?: number) => {
       const own = place.stops.filter(x => limit === undefined || x.walk <= limit);
       const list = own.length ? own : place.stops.filter(x => x.walk <= Math.min(...place.stops.map(y => y.walk)) + 1);
@@ -415,10 +441,17 @@ export function dominantOnly(list: Journey[]): Journey[] {
 }
 
 export type Sort = "best" | "arrival" | "transfers" | "walk" | "margin";
-/** "Recommandé": arrival first, each change worth 5 minutes, each minute on foot half a minute. */
-const score = (j: Journey) => j.arrive + 5 * j.transfers.length + 0.5 * journeyWalk(j) + (j.legs.length ? 0 : 1);
+/**
+ * What a short wait costs: two minutes for each minute under five. 462 journeys of a town's length were replayed with the
+ * live feeds recorded on 30 December 2026 (20:11 to 20:55): with less than five minutes at a change, one journey in four
+ * was missed, with more, one in thirty. Counting it took the missed ones from 11.5 to 8.7 %, for no later arrival
+ * (14.9 % when journeys were made from the timetable alone).
+ */
+const haste = (j: Journey) => 2 * j.transfers.reduce((sum, t) => sum + Math.max(0, 5 - t.wait), 0);
+/** "Recommandé": arrival first, each change worth 5 minutes, each minute on foot half a minute, a tight change more. */
+const score = (j: Journey) => haste(j) + j.arrive + 5 * j.transfers.length + 0.5 * journeyWalk(j) + (j.legs.length ? 0 : 1);
 /** "Arriver à": the later one leaves, the better ("Départ le plus tard" in place of "Arrivée la plus tôt"). */
-const scoreBy = (j: Journey) => -j.depart + 5 * j.transfers.length + 0.5 * journeyWalk(j) + (j.legs.length ? 0 : 1);
+const scoreBy = (j: Journey) => haste(j) - j.depart + 5 * j.transfers.length + 0.5 * journeyWalk(j) + (j.legs.length ? 0 : 1);
 export function sortJourneys(list: Journey[], sort: Sort, arriveBy = false): Journey[] {
   const by: Record<Sort, (a: Journey, b: Journey) => number> = {
     best: arriveBy ? (a, b) => scoreBy(a) - scoreBy(b) || a.arrive - b.arrive : (a, b) => score(a) - score(b) || b.depart - a.depart,

@@ -4,6 +4,8 @@
 
 - L’app existe aussi en anglais et en néerlandais. Elle s’ouvre dans la langue du navigateur, et les réglages permettent d’en changer. Les noms des arrêts, des lignes et des destinations, et les infos trafic, restent ceux du TEC.
 - L’accueil et la page de confidentialité existent aussi en néerlandais.
+- Itinéraires : jusqu’à 6 correspondances au lieu de 4, et jusqu’à 500 m à pied entre deux arrêts. Pour un départ proche, ils tiennent compte des retards et des suppressions en direct : un bus en retard peut encore être proposé, une correspondance déjà manquée ne l’est plus. « Recommandé » évite les correspondances de moins de 5 minutes quand cela retarde peu.
+- Sur la carte, un bus sans GPS dont le retard est connu est placé d’après ce retard, avec un point vert et les minutes sous son numéro.
 - Sur le site de test seulement : la STIB et De Lijn, avec leurs horaires, leurs retards, leurs véhicules et leurs perturbations. Chaque réseau a sa couleur et sa forme sur la carte. On choisit ceux à afficher ; un réseau désactivé ne télécharge rien, et la recherche propose de l’activer. Le direct s’y allume à la demande, pour 30 minutes.
 
 ## Version 1.2.1 bêta 2

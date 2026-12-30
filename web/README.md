@@ -213,7 +213,7 @@ Le direct y est éteint par défaut : un bouton l’allume pour 30 minutes, TEC 
 ## Limites connues
 
 - De Lijn ne publie pas la position de ses véhicules : la carte la calcule entre deux arrêts avec le retard en direct (point vert), ou d’après l’horaire seul (horloge). La STIB ne donne que des temps d’attente, que l’app rapproche des horaires.
-- Itinéraires : réseaux affichés seulement, jusqu’à 4 correspondances (dans un rayon de 300 m), calculés sur les horaires théoriques ; les retards en direct s’affichent à côté.
+- Itinéraires : réseaux affichés seulement, jusqu’à 6 correspondances (500 m à pied au plus entre deux arrêts). Pour un départ dans les deux heures, le calcul part des bus tels qu’ils roulent (`src/ontime.ts`) : retards, suppressions, et position GPS des bus du TEC sans prévision. Au-delà du dernier arrêt annoncé, le même retard est supposé.
 - Pas de tracé officiel des lignes (`shapes.txt`, trop lourd à envoyer au navigateur) : la carte relie les arrêts, une couleur par bus.
 - Le suivi d’itinéraire et l’alerte avant l’arrêt ne marchent que page ouverte (l’écran reste allumé) ; pas de rappel de départ : sur le web, il faudrait un serveur Web Push.
 - Le flux des infos trafic pèse environ 2 Mo : il n’est chargé qu’à l’ouverture de l’onglet.

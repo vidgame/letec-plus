@@ -308,7 +308,8 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
         // Live positions above estimated ones.
         "symbol-sort-key": ["case", ["get", "faded"], 0, ["get", "estimated"], 1, 2],
         // The number as soon as the vehicle shows; where they crowd, the map leaves out those that would overlap.
-        "text-field": ["get", "label"], "text-font": ["Noto Sans Bold"], "text-size": ["interpolate", ["linear"], ["zoom"], 9, 11, 13.5, 12.5],
+        // The delay under the line, smaller: "31" then "+1 min".
+        "text-field": ["case", ["==", ["get", "late"], ""], ["get", "line"], ["format", ["get", "line"], {}, "\n", {}, ["get", "late"], { "font-scale": 0.82 }]], "text-font": ["Noto Sans Bold"], "text-size": ["interpolate", ["linear"], ["zoom"], 9, 11, 13.5, 12.5],
         "text-anchor": "top", "text-offset": ["interpolate", ["linear"], ["zoom"], 8, ["literal", [0, 0.95]], 11, ["literal", [0, 1.2]], 14, ["literal", [0, 1.4]], 17, ["literal", [0, 1.55]]], "text-optional": true, "text-padding": 1,
       },
       paint: {

@@ -6,6 +6,7 @@ import { decodeFeed, type Alert, type Feed, type TripUpdate, type Vehicle } from
 import { tr } from "./i18n.ts";
 import { lijnUpdates, lijnVehicles, notices, stibUpdates, stibVehicles, type LijnTrips, type Notices, type StibVehicles, type StibWaiting } from "./live.ts";
 import { liveUntil, TEC } from "./networks.ts";
+import type { LiveAnswers } from "./ontime.ts";
 import { RELAY } from "./relay.ts";
 import { compactDate, epochOf } from "./time.ts";
 
@@ -172,6 +173,14 @@ export function liveTimes(update: TripUpdate | undefined, stopIds: string[], tim
     if (e) carried = minute - (times[i] + delay / 60) <= CARRY_MINUTES ? Math.max(delay, CARRY_EARLIEST) : undefined;
     return { minutes: times[i] + delay / 60, delay, cancelled: false, skipped: false };
   });
+}
+
+/** The live feeds as they came, for the planner; undefined when there is none. */
+export async function liveAnswers(): Promise<LiveAnswers | undefined> {
+  const on = await shown();
+  const [tec, buses, stib, lijn] = await Promise.all([on.has(TEC) ? current("tec/trip-update") : undefined, on.has(TEC) ? current("tec/vehicle-position") : undefined,
+    on.has("stib") ? current("stib/trip-update") : undefined, on.has("delijn") ? current("delijn/trip-update") : undefined]);
+  return tec || buses || stib || lijn ? { tec: tec?.tripUpdates ?? [], buses: buses?.vehicles ?? [], stib, lijn } : undefined;
 }
 
 export const updateKey = (tripId: string, date: string) => `${tripId}|${compactDate(date)}`;

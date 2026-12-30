@@ -3,6 +3,7 @@
 // no line shapes).
 import { compactRoute, distanceMeters, fullTripId, routeHere, runs, type CompactTrip, type Meta, type Stops } from "./data.ts";
 import type { Vehicle } from "./gtfsrt.ts";
+import type { RealTimes } from "./ontime.ts";
 import { addDays, compactDate } from "./time.ts";
 
 /** Distance under which a GPS position whose trip is not in the timetable is taken for the same vehicle. */
@@ -54,11 +55,27 @@ export class DayTrips {
     return out;
   }
 
-  /** Where the vehicles of these lines (all those read by default) should be, `seconds` after the start of the day. */
-  at(s: Pick<Stops, "lat" | "lon">, seconds: number, routes: Iterable<number> = this.lines.keys()): Estimate[] {
+  /** Where the vehicles of these lines (all those read by default) should be, `seconds` after the start of the day:
+   *  by the timetable, or by the times `real` gives for a trip whose delay is known. */
+  at(s: Pick<Stops, "lat" | "lon">, seconds: number, routes: Iterable<number> = this.lines.keys(), real?: RealTimesOf): Estimate[] {
     const out: Estimate[] = [], now = seconds / 60;
     for (const route of routes) {
       for (const t of this.lines.get(route) ?? []) {
+        // A trip can still be on its way long after its time, when it is late.
+        if (now < t.start - (real ? EARLY : 0) || now >= t.end + (real ? LATE : 0)) continue;
+        const tripId = fullTripId(this.m, this.m.routes[route], t.trip), known = real?.(tripId, t.date, t.stops, t.trip);
+        if (known === "cancelled") continue;
+        if (known) {
+          const shift = t.trip.start - t.start, times = known.times, place = now + shift;
+          if (place < times[0] || place >= times[times.length - 1]) continue;
+          let i = 0;
+          while (i < times.length - 2 && times[i + 1] <= place) i++;
+          const f = times[i + 1] > times[i] ? Math.min(1, (place - times[i]) / (times[i + 1] - times[i])) : 0, a = t.stops[i], b = t.stops[i + 1];
+          const due = t.trip.gaps.slice(0, i + 1).reduce((x, y) => x + y, t.trip.start);
+          out.push({ route, pattern: t.pattern, trip: t.trip.id, position: i, date: t.date, tripId, routeId: this.m.routes[route].id, delay: (times[i + 1] - due) * 60,
+            lat: s.lat[a] + f * (s.lat[b] - s.lat[a]), lon: s.lon[a] + f * (s.lon[b] - s.lon[a]) });
+          continue;
+        }
         if (now < t.start || now >= t.end) continue;
         const { gaps } = t.trip;
         let i = 0, from = t.start;
@@ -66,7 +83,7 @@ export class DayTrips {
         const f = gaps[i] > 0 ? (now - from) / gaps[i] : 0;
         const a = t.stops[i], b = t.stops[i + 1], r = this.m.routes[route];
         out.push({
-          route, pattern: t.pattern, trip: t.trip.id, position: i, date: t.date, tripId: fullTripId(this.m, r, t.trip), routeId: r.id,
+          route, pattern: t.pattern, trip: t.trip.id, position: i, date: t.date, tripId, routeId: r.id,
           lat: s.lat[a] + f * (s.lat[b] - s.lat[a]), lon: s.lon[a] + f * (s.lon[b] - s.lon[a]),
         });
       }
@@ -75,9 +92,13 @@ export class DayTrips {
   }
 }
 
+/** How many minutes before and after its time a trip is looked for when its delay is known. */
+const EARLY = 10, LATE = 120;
+export type RealTimesOf = (tripId: string, date: string, stops: ArrayLike<number>, trip: CompactTrip) => RealTimes | "cancelled" | undefined;
+
 /** What withoutLive() looks at: full GTFS ids, service day as YYYY-MM-DD. */
 interface Placed { tripId: string; routeId: string; date: string; lat: number; lon: number }
-export interface Estimate extends Placed { route: number; pattern: number; trip: string; position: number }
+export interface Estimate extends Placed { route: number; pattern: number; trip: string; position: number; /** seconds late, when that is known: placed from it */ delay?: number }
 
 /**
  * Drops the estimates that a GPS position already shows. A position with a known trip only replaces that trip; one

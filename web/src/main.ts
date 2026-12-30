@@ -28,7 +28,8 @@ import {
   type Journey, type Leg, type Place, type Sort,
 } from "./planner.ts";
 import { gpsLive } from "./gps.ts";
-import { alerts, knownTripUpdates, liveTimes, OFF, status, tripUpdates, updateKey, vehicles, type Live } from "./realtime.ts";
+import { realTimes, type LiveAnswers } from "./ontime.ts";
+import { alerts, knownTripUpdates, liveAnswers, liveTimes, OFF, status, tripUpdates, updateKey, vehicles, type Live } from "./realtime.ts";
 import { addDays, brusselsNow, clock, epochOf } from "./time.ts";
 
 // First: the texts of index.html, hidden until then in English and Dutch.
@@ -229,25 +230,35 @@ function drawVehicles(m: Meta, s: Stops, list: Vehicle[], day: DayTrips, wanted:
     const kind = kindOf(r), selected = selectedTrips ? selectedTrips.has(tripId) : !!selectedTrip && tripId === selectedTrip;
     return {
       type: "Feature", geometry: { type: "Point", coordinates: [lon, lat] },
-      properties: { id, trip: tripId, trips: r ? day.trips(r.index) : 0, line: r?.short ?? "", label: (r?.short ?? "") + (late ? ` ${late > 0 ? "+" : "−"}${Math.abs(late)}` : ""), kind, estimated, tracked, color: vehicleColour(r?.net ?? TEC, kind),
+      properties: { id, trip: tripId, trips: r ? day.trips(r.index) : 0, line: r?.short ?? "", late: late ? `${late > 0 ? "+" : "−"}${Math.abs(late)} min` : "", kind, estimated, tracked, color: vehicleColour(r?.net ?? TEC, kind),
         icon: `${r?.net ?? TEC}-${kind}` + (selected ? "-sel" : "") + (estimated ? "-est" : tracked ? "-live" : ""), selected, faded: !!selectedTrip && !selected && !!tripId },
     };
   };
   const trips = selectedTrips;
+  const updates = knownTripUpdates();
+  // A trip whose delay is known stands where that puts it, stop by stop, once its line is here.
+  const placed = day.at(s, brusselsNow().seconds, wanted, updates && ((id, date, stopsOf, trip) => {
+    const update = updates.get(updateKey(id, date));
+    if (!update) return undefined;
+    const times = [trip.start];
+    for (const gap of trip.gaps) times.push(times[times.length - 1] + gap);
+    return realTimes(times, liveTimes(update, Array.from(stopsOf, i => fullStopId(m, s, i)), times, date));
+  }));
+  const byDelay = new Set(placed.filter(e => e.delay !== undefined).map(e => e.tripId));
+  list = list.filter(v => !v.estimated || !byDelay.has(v.trip.tripId));
   const shown = trips ? list.filter(v => trips.has(v.trip.tripId)) : selectedRoute ? list.filter(v => v.trip.routeId === selectedRoute) : list;
   const features = shown.map(v => feature(v.id, v.trip.tripId, byId.get(v.trip.routeId), v.lon, v.lat, !!v.estimated && v.delay === undefined, v.delay));
   // The others are placed from the timetable, unless a GPS position shows them already or the TEC cancelled them.
-  const updates = knownTripUpdates();
-  const live = shown.filter(v => !v.estimated).length, tracked = features.filter(f => f.properties.tracked).length;
+  const live = shown.filter(v => !v.estimated).length; let tracked = features.filter(f => f.properties.tracked).length;
   let estimated = shown.length - live - tracked;
   // The STIB does not say which trip a vehicle runs: it stands for its whole line, but not for the trip of a journey.
-  for (const e of withoutLive(day.at(s, brusselsNow().seconds, wanted), trips ? list.filter(v => v.trip.tripId) : list)) {
+  for (const e of withoutLive(placed, trips ? list.filter(v => v.trip.tripId) : list)) {
     const { tripId } = e;
     if (trips && !trips.has(tripId)) continue;
     if (updates?.get(updateKey(tripId, e.date))?.trip.canceled) continue;
-    estimated++;
+    if (e.delay === undefined) estimated++; else tracked++;
     // Its id is the trip page: a tap opens it, as for a live vehicle.
-    features.push(feature(`#t/${e.route}/${e.pattern}/${encodeURIComponent(e.trip)}/${e.date}/${e.position}`, tripId, m.routes[e.route], e.lon, e.lat, true));
+    features.push(feature(`#t/${e.route}/${e.pattern}/${encodeURIComponent(e.trip)}/${e.date}/${e.position}`, tripId, m.routes[e.route], e.lon, e.lat, e.delay === undefined, e.delay));
   }
   appMap.vehicles(features, !!selectedRoute || !!trips);
   // Under the button, what the map shows now, in the app's words; the whole count is on hover.
@@ -559,6 +570,7 @@ async function tripView(routeIndex: number, patternIndex: number, tripId: string
     const update = updates?.get(updateKey(selectedTrip!, date));
     const live = update ? liveTimes(update, ids, trip.times, date) : gpsLive(s, pattern.stops, trip.times, date, buses?.get(selectedTrip!));
     // On its way without a GPS position: the map shows where the timetable puts it.
+    $("#estimated").textContent = live.some(Boolean) ? tr("Position d’après le retard en direct") : tr("Position estimée");
     // The STIB gives the positions of a line without saying which trip they are.
     $("#estimated").hidden = !buses || (r.net === "stib" && !status("vehicle-position", "stib")) || buses.has(selectedTrip!) || !!update?.trip.canceled ||
       minutesUntil(date, trip.times[0]) > 0 || minutesUntil(date, trip.times[trip.times.length - 1]) <= 0;
@@ -619,10 +631,19 @@ const nowValue = () => { const n = brusselsNow(); return `${n.date}T${clock(n.mi
 let plannerWorker: Worker | null | undefined;
 let planSeq = 0;
 const planWaiting = new Map<number, { resolve: (j: Journey[]) => void; reject: (e: unknown) => void; progress: (lines: number) => void }>();
-const inlinePlan = (arrive: boolean, from: Place, to: Place, date: string, minutes: number, progress: (lines: number) => void) =>
-  (arrive ? planArriving : plan)(from, to, date, minutes, { onProgress: progress });
+const inlinePlan = (arrive: boolean, from: Place, to: Place, date: string, minutes: number, progress: (lines: number) => void, live?: LiveAnswers) =>
+  (arrive ? planArriving : plan)(from, to, date, minutes, { onProgress: progress, live });
 
-function planInBackground(arrive: boolean, from: Place, to: Place, date: string, minutes: number, progress: (lines: number) => void): Promise<Journey[]> {
+/** Live data says something about the next two hours; a slow relay does not hold a search back. */
+async function liveFor(date: string, minutes: number): Promise<LiveAnswers | undefined> {
+  if (Math.abs(epochOf(date, minutes) - Date.now()) > 2 * 3600_000) return undefined;
+  return new Promise(resolve => {
+    const timer = setTimeout(() => resolve(undefined), 4000);
+    liveAnswers().catch(() => undefined).then(answers => { clearTimeout(timer); resolve(answers); });
+  });
+}
+
+function planInBackground(arrive: boolean, from: Place, to: Place, date: string, minutes: number, progress: (lines: number) => void, live?: LiveAnswers): Promise<Journey[]> {
   if (plannerWorker === undefined) {
     try {
       plannerWorker = new Worker(new URL("./planner.worker.ts", import.meta.url), { type: "module" });
@@ -643,15 +664,15 @@ function planInBackground(arrive: boolean, from: Place, to: Place, date: string,
       };
     } catch { plannerWorker = null; }
   }
-  if (!plannerWorker) return inlinePlan(arrive, from, to, date, minutes, progress);
+  if (!plannerWorker) return inlinePlan(arrive, from, to, date, minutes, progress, live);
   const id = ++planSeq;
   const base = `${APP}data/`;
   return new Promise<Journey[]>((resolve, reject) => {
     planWaiting.set(id, { resolve, reject, progress });
-    plannerWorker!.postMessage({ id, base, networks: chosenNetworks(), arrive, from, to, date, minutes });
+    plannerWorker!.postMessage({ id, base, networks: chosenNetworks(), arrive, from, to, date, minutes, live });
   }).catch(error => {
     if (plannerWorker !== null) throw error;
-    return inlinePlan(arrive, from, to, date, minutes, progress);
+    return inlinePlan(arrive, from, to, date, minutes, progress, live);
   });
 }
 
@@ -858,7 +879,7 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
       <div id="sorts" class="chips sorts" role="group" aria-label="${tr("Trier les itinéraires")}" hidden></div>
       <p id="journeys-note" class="muted small" hidden></p><div id="journeys" class="card"></div>
       <p id="live-note" class="muted small" hidden></p>
-      <p class="muted small">${tr("Jusqu’à {0} correspondances. Horaires théoriques, avec les retards en direct quand ils sont publiés. Les temps de marche sont estimés ; heures belges.", MAX_TRANSFERS)}</p></div>`;
+      <p class="muted small">${tr("Jusqu’à {0} correspondances. Les trajets des deux prochaines heures tiennent compte des retards en direct, quand ils sont connus. Les temps de marche sont estimés ; heures belges.", MAX_TRANSFERS)}</p></div>`;
   const from = $<HTMLInputElement>("#from"), to = $<HTMLInputElement>("#to");
   const suggest = $("#suggest"), mode = $<HTMLSelectElement>("#when-mode"), when = $<HTMLInputElement>("#when");
   const favButton = $<HTMLButtonElement>("#fav-journey");
@@ -1029,7 +1050,7 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
     const arrive = !!journeyState.when && !!journeyState.arrive;
     try {
       const options = { onProgress: (lines: number) => { if (mine === generation && box.isConnected) box.innerHTML = `<p class="empty">${lines > 20 ? tr("Chargement de {0} lignes…", lines) : tr("Calcul de l’itinéraire…")}</p>`; } };
-      results = await planInBackground(arrive, journeyState.from, journeyState.to, date, h * 60 + mi, options.onProgress);
+      results = await planInBackground(arrive, journeyState.from, journeyState.to, date, h * 60 + mi, options.onProgress, await liveFor(date, h * 60 + mi));
     } catch (error) {
       console.error(error);
       if (isOutdated(error) && mine === generation && reloadOnce()) return;

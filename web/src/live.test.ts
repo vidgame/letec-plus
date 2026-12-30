@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fullTripId, meta, newerVersion, route, searchPlaces, searchText, setDataBase, stops, version } from "./data.ts";
 import { lijnUpdates, lijnVehicles, notices, pair, stibUpdates, stibVehicles, stopNumber, tripOfVehicle } from "./live.ts";
+import { DayTrips } from "./estimates.ts";
 import { chosenNetworks, networkOfId, runsAround } from "./networks.ts";
+import { realTimes, type LiveAnswers } from "./ontime.ts";
+import { placeFromPlace, plan, sortJourneys, type Journey } from "./planner.ts";
 import { liveTimes } from "./realtime.ts";
 import { epochOf } from "./time.ts";
 
@@ -119,4 +122,54 @@ test("disruptions: in the language of the app, on the lines and stops of their n
   assert.deepEqual([a.header, a.description, a.url, a.routes, a.stops, a.stopNames, a.periods, a.network],
     ["Werken", "Déviation", "https://www.delijn.be/nl/", ["gr:delijn:2001"], ["gs:delijn:102"], ["Korenmarkt"], [[5, 0]], "delijn"]);
   assert.deepEqual(notices(m, s, "stib", { t: 0, a: [{ h: { fr: "Travaux" }, d: {}, l: ["71"], s: ["10"] }] })[0].stops, ["gs:stibmivb:0010F"]);
+});
+
+test("a whole trip from its live times: the last delay goes on, nothing runs backwards", () => {
+  const at = (minutes: number, delay: number) => ({ minutes, delay, cancelled: false, skipped: false });
+  assert.equal(realTimes([480, 485, 490], [undefined, undefined, undefined]), undefined);
+  assert.deepEqual([...(realTimes([480, 485, 490], [undefined, at(489, 240), undefined]) as { times: Int32Array }).times], [480, 489, 494]);
+  assert.deepEqual([...(realTimes([480, 481, 490], [at(486, 360), at(481, 0), undefined]) as { times: Int32Array }).times], [486, 486, 490]);
+  assert.deepEqual(realTimes([480, 485], [at(480, 0), { ...at(485, 0), skipped: true }]), { times: Int32Array.from([480, 485]), skipped: new Set([1]) });
+  assert.equal(realTimes([480], [{ ...at(480, 0), cancelled: true }]), "cancelled");
+});
+
+test("journeys are made of the buses as they run: late, cancelled, not stopping", async () => {
+  serve("delijn");
+  const s = await stops(), place = (name: string) => placeFromPlace(s.placeName.indexOf(name));
+  const [from, to] = [await place("Gent Sint-Pietersstation"), await place("Zuid")];
+  const go = async (u?: NonNullable<LiveAnswers["lijn"]>["u"]) => {
+    const now = Date.now;
+    Date.now = () => at(482) * 1000;
+    try {
+      const list = await plan(from, to, DAY, 482, { live: u && { tec: [], buses: [], lijn: { t: at(482), u } } });
+      return list.filter(j => j.legs.length).map(j => [j.legs[0].trip.id, j.depart, j.arrive, j.legs[0].depart]);
+    } finally { Date.now = now; }
+  };
+  assert.deepEqual((await go())[0], ["102-385", 490, 500, 490]);
+  // The 08:00, five minutes late, can still be caught; the leg keeps the time of the timetable.
+  assert.deepEqual((await go([["2001_101", "20261207", 0, [[1, "101", 180, 300]]]]))[0], ["101-385", 485, 495, 480]);
+  assert.deepEqual((await go([["2001_102", "20261207", 1, []]]))[0][0], "103-385");
+  assert.deepEqual((await go([["2001_102", "20261207", 0, [[1, "101", 480, 0], [3, "103"]]]]))[0][0], "103-385");
+});
+
+test("a vehicle whose delay is known stands where the delay puts it", async () => {
+  serve("delijn");
+  const [m, s] = await Promise.all([meta(), stops()]);
+  await route(0);
+  const day = new DayTrips(m, DAY);
+  await day.add([0]);
+  const late = (id: string) => id.endsWith("_101") ? { times: Int32Array.from([485, 490, 495]) } : undefined;
+  const at487 = day.at(s, 487.5 * 60, undefined, late);
+  assert.deepEqual(at487.map(e => [e.trip, e.position, e.delay, +e.lat.toFixed(3)]), [["101-385", 0, 300, 50.805]]);
+  // Past its time in the timetable, still on its way.
+  assert.deepEqual(day.at(s, 493 * 60, undefined, late).map(e => [e.trip, e.position, e.delay]), [["101-385", 1, 300], ["102-385", 0, undefined]]);
+  assert.deepEqual(day.at(s, 485.5 * 60, undefined, () => "cancelled"), []);
+});
+
+test("the journey advised leaves time to change, unless that costs too much", () => {
+  const journey = (arrive: number, wait: number): Journey => ({ legs: [], depart: 480, arrive, walkStart: 0, walkEnd: 0, transferWalk: 0, transfers: [{ walk: 0, meters: 0, wait }] });
+  const best = (...list: Journey[]) => sortJourneys(list, "best")[0].arrive;
+  assert.equal(best(journey(520, 1), journey(526, 7)), 526);
+  assert.equal(best(journey(520, 1), journey(530, 11)), 520);
+  assert.equal(best(journey(520, 5), journey(521, 20)), 520);
 });
