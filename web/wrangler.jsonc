@@ -4,7 +4,9 @@
   // The custom domain is attached once in the dashboard: the deploy token then only needs access to this Worker.
   "name": "letec",
   "compatibility_date": "2026-12-01",
-  "workers_dev": true,
+  // The workers.dev address showed the same site twice, under the name of the account: off, and no preview addresses.
+  "workers_dev": false,
+  "preview_urls": false,
   // An unknown address under /tec/ gets tec/404.html, which opens the app: it says that the line is gone.
   "assets": { "directory": "./dist-site", "not_found_handling": "404-page" }
 }
