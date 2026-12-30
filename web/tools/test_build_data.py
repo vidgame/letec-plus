@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
 
-from build_data import Network, Previous, TEC, build, decode_line, decode_stops, encode_line, encode_stops, Stop
+from build_data import DE_LIJN, STIB, Network, Previous, TEC, build, decode_line, decode_stops, encode_line, encode_stops, Stop
 
 TABLES = {
     "routes.txt": "route_id,route_short_name,route_long_name,route_color,route_text_color,route_type\n"
@@ -196,6 +196,46 @@ class BuildDataTest(unittest.TestCase):
         self.assertEqual(both["networks"][0], alone["networks"][0])
         self.assertNotEqual(both["v"], alone["v"])
         self.assertEqual(self.read(out)[2], self.read(out, "autre")[2])
+        for entry in both["networks"]:  # told before the download is made
+            self.assertEqual((entry["lines"], sorted(entry["bytes"])), (2, ["routes", "stops"]))
+            self.assertGreater(entry["bytes"]["stops"], 100)
+
+    def small(self, network, **tables) -> tuple[dict, dict, list]:
+        """A network of one day and one service, "S", published alone."""
+        path, out = self.work / "small.zip", self.work / network.id
+        calendar = "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" + tables.pop("service") + ",1,1,1,1,1,1,1,20261207,20261207\n"
+        with ZipFile(path, "w") as z:
+            for name, text in {**tables, "calendar": calendar}.items():
+                z.writestr(f"{name}.txt", text)
+        build({network: (path, MONDAY)}, out)
+        return self.read(out, network.id)
+
+    def test_stib_names_in_two_languages_and_stops_of_one_name_together(self):
+        index, lines, stops = self.small(
+            STIB, service="S",
+            routes="route_id,route_short_name,route_long_name,route_type\n7,71,A - B,3\n",
+            stops="stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station\n0010F,MIDI,50.83,4.33,0,\n20,MIDI,50.831,4.33,0,\n30,MIDI,50.90,4.33,0,\n",
+            trips="route_id,service_id,trip_id,trip_headsign,direction_id\n7,S,123S,MIDI,0\n",
+            stop_times="trip_id,arrival_time,departure_time,stop_id,stop_sequence\n123S,08:00:00,08:00:00,0010F,1\n123S,08:05:00,08:05:00,20,2\n123S,08:09:00,08:09:00,30,3\n",
+            translations="table_name,field_name,language,translation,field_value\nstops,stop_name,fr,Midi,MIDI\nstops,stop_name,nl,Zuid,MIDI\n")
+        self.assertEqual((index["nl"], index["routes"][0][0], list(lines)), ({"Midi": "Zuid"}, "71", ["71"]))
+        self.assertEqual([(s.id, s.name, s.place) for s in stops], [("0010F", "Midi", 0), ("20", "Midi", 0), ("30", "Midi", 2)])
+        [(key, trips)] = lines["71"].items()
+        self.assertEqual((key[1], [t[2] for t in trips]), ("Midi", ["123-S"]))
+
+    def test_de_lijn_has_one_line_for_both_ways_and_short_trip_ids(self):
+        index, lines, _ = self.small(
+            DE_LIJN, service="gc:delijn:385",
+            routes="route_id,route_short_name,route_long_name,route_type\ngr:delijn:10010,1,A - B,0\ngr:delijn:10011,1,A - B,0\n",
+            stops="stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station\ngs:delijn:1,A,51.2,4.4,0,\ngs:delijn:2,B,51.21,4.4,0,\n",
+            trips="route_id,service_id,trip_id,trip_headsign,direction_id\n"
+                  "gr:delijn:10010,gc:delijn:385,gt:delijn:1001_12_385_x_9f,B,0\ngr:delijn:10011,gc:delijn:385,gt:delijn:1001_13_385_x_7c,A,1\n",
+            stop_times="trip_id,arrival_time,departure_time,stop_id,stop_sequence\n"
+                       "gt:delijn:1001_12_385_x_9f,08:00:00,08:00:00,gs:delijn:1,1\ngt:delijn:1001_12_385_x_9f,08:05:00,08:05:00,gs:delijn:2,2\n"
+                       "gt:delijn:1001_13_385_x_7c,09:00:00,09:00:00,gs:delijn:2,1\ngt:delijn:1001_13_385_x_7c,09:05:00,09:05:00,gs:delijn:1,2\n")
+        self.assertNotIn("nl", index)
+        self.assertEqual(list(lines), ["1001"])
+        self.assertEqual(sorted(t[2] for trips in lines["1001"].values() for t in trips), ["12-385", "13-385"])
 
 
 if __name__ == "__main__":

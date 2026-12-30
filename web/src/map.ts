@@ -9,7 +9,8 @@ setWorkerUrl(workerUrl);
 import type { Stops } from "./data.ts";
 import { detailedMap } from "./favourites.ts";
 import { tr } from "./i18n.ts";
-import { METRO, NAVY, ROUTE_LINE, TRAM } from "./palette.ts";
+import { chosenNetworks, credits } from "./networks.ts";
+import { LIJN_INK, METRO, NAVY, ROUTE_LINE, routeColour, vehicleColour } from "./palette.ts";
 import { toast } from "./toast.ts";
 
 // Android app colours (res/values/colors.xml): transit_primary and explorer_forest.
@@ -40,22 +41,35 @@ const GLYPHS = {
 };
 export type VehicleKind = keyof typeof GLYPHS;
 
-/** Map images "letec-<kind>", "-est" (timetable estimate, with a clock, as the app's ic_tec_bus_estimated), "-sel"
+/** The outline of each network's icon, on 32 units: a disc for the TEC, a rounded square for the STIB, a hexagon for De Lijn. */
+function outline(g: CanvasRenderingContext2D, net: string, radius: number, y = 16) {
+  g.beginPath();
+  if (net === "stib") g.roundRect(16 - radius * 0.93, y - radius * 0.93, radius * 1.86, radius * 1.86, 6);
+  else if (net === "delijn") {
+    for (let i = 0; i < 6; i++) g.lineTo(16 + radius * 1.06 * Math.cos(i * Math.PI / 3), y + radius * 1.06 * Math.sin(i * Math.PI / 3));
+    g.closePath();
+  } else g.arc(16, y, radius, 0, Math.PI * 2);
+}
+
+/** Map images "letec-<network>-<kind>", "-est" (timetable estimate, with a clock, as the app's ic_tec_bus_estimated), "-sel"
  * (selected) and "-sel-est", drawn at 2x for sharp screens. The
  * prefix matters: the base map style has images of its own called "bus" and "tram". */
 function vehicleIcons(): [string, ImageData][] {
   const out: [string, ImageData][] = [];
-  for (const kind of Object.keys(GLYPHS) as VehicleKind[]) {
-    const colour = { metro: METRO, tram: TRAM, bus: NAVY }[kind];
-    for (const [suffix, fill, ring, glyph] of [["", colour, "#ffffff", "#ffffff"], ["-est", "#ffffff", colour, colour], ["-sel", PRIMARY, "#ffffff", "#ffffff"], ["-sel-est", PRIMARY, "#ffffff", "#ffffff"]]) {
+  for (const net of chosenNetworks()) for (const kind of Object.keys(GLYPHS) as VehicleKind[]) {
+    const own = vehicleColour(net, kind);
+    // Yellow does not show on white: De Lijn's is black on yellow, estimated or not (it publishes no position).
+    const yellow = net === "delijn", colour = yellow ? LIJN_INK : own;
+    for (const [suffix, fill, ring, glyph] of [["", own, yellow ? LIJN_INK : "#ffffff", yellow ? LIJN_INK : "#ffffff"], ["-est", yellow ? own : "#ffffff", colour, colour], ["-sel", PRIMARY, "#ffffff", "#ffffff"], ["-sel-est", PRIMARY, "#ffffff", "#ffffff"]]) {
       const outlined = suffix === "-est", clock = suffix.endsWith("-est");
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = 64;
       const g = canvas.getContext("2d")!;
       g.scale(2, 2);
-      g.beginPath(); g.arc(16, 16.4, 13.6, 0, Math.PI * 2); g.fillStyle = "rgb(0 0 0 / .16)"; g.fill();
-      g.beginPath(); g.arc(16, 16, outlined ? 12.9 : 13, 0, Math.PI * 2); g.fillStyle = fill; g.fill();
-      g.lineWidth = outlined ? 2.2 : 2; g.strokeStyle = ring; g.stroke();
+      g.lineJoin = "round";
+      outline(g, net, 13.6, 16.4); g.fillStyle = "rgb(0 0 0 / .16)"; g.fill();
+      outline(g, net, outlined ? 12.9 : 13); g.fillStyle = fill; g.fill();
+      g.lineWidth = yellow && !suffix.startsWith("-sel") ? 1.6 : outlined ? 2.2 : 2; g.strokeStyle = ring; g.stroke();
       // Smaller and slightly up and left next to the clock, as in the app.
       const size = clock ? 0.6 : 0.68, middle = clock ? 15.4 : 16;
       g.save(); g.translate(middle - 12 * size, middle - 12 * size); g.scale(size, size);
@@ -65,7 +79,7 @@ function vehicleIcons(): [string, ImageData][] {
         g.lineWidth = 1.6; g.strokeStyle = "#ffffff"; g.stroke();
         g.lineWidth = 1.3; g.lineCap = g.lineJoin = "round"; g.stroke(new Path2D("M25.5,22.8 V25.5 L27.3,26.6"));
       }
-      out.push([`letec-${kind}${suffix}`, g.getImageData(0, 0, 64, 64)]);
+      out.push([`letec-${net}-${kind}${suffix}`, g.getImageData(0, 0, 64, 64)]);
     }
   }
   return out;
@@ -80,6 +94,12 @@ export interface MapHandlers {
 
 /** The TEC network: Wallonia and the lines that reach Brussels, Lille and Luxembourg. */
 const WALLONIA: LngLatBoundsLike = [[2.85, 49.5], [6.4, 50.8]];
+/** What the first visit shows of the other networks. */
+const BRUSSELS: LngLatBoundsLike = [[4.24, 50.76], [4.48, 50.92]], BELGIUM: LngLatBoundsLike = [[2.55, 49.5], [6.4, 51.5]], FLANDERS: LngLatBoundsLike = [[2.55, 50.7], [5.9, 51.5]];
+function firstBounds(): LngLatBoundsLike {
+  const on = chosenNetworks(), tec = on.includes("tec"), lijn = on.includes("delijn");
+  return lijn ? (tec ? BELGIUM : FLANDERS) : tec ? WALLONIA : BRUSSELS;
+}
 
 /** As far as the map can be moved: the network with its surroundings, for a lost gesture never to end in the ocean. */
 const LIMITS: LngLatBoundsLike = [[-1, 46], [10.5, 54]];
@@ -127,12 +147,12 @@ const CONTROLS: Record<string, string> = {
 export function createMap(container: HTMLElement, handlers: MapHandlers, toggle: HTMLButtonElement) {
   // A view left far out (all of Europe) or away from the network is not worth restoring.
   const last = stored<{ c: [number, number]; z: number }>("letec.view");
-  const saved = last && last.z >= 7 && last.c[0] > 2 && last.c[0] < 7 && last.c[1] > 49 && last.c[1] < 51.5 ? last : null;
+  const saved = last && last.z >= 7 && last.c[0] > 2 && last.c[0] < 7 && last.c[1] > 49 && last.c[1] < 51.6 ? last : null;
   const map = new MapLibreMap({
     container,
     style: styleUrl(detailedMap()),
     // First visit: the whole network in the part of the window the panel leaves free; later, where the user left it.
-    ...(saved ? { center: saved.c, zoom: saved.z } : { bounds: WALLONIA, fitBoundsOptions: { padding: visiblePadding() } }),
+    ...(saved ? { center: saved.c, zoom: saved.z } : { bounds: firstBounds(), fitBoundsOptions: { padding: visiblePadding() } }),
     attributionControl: false,
     maxBounds: LIMITS,
     // Under a finger the map stops soon after it: at most some 170 px further, against 1300 by default.
@@ -155,7 +175,7 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
   // As in the Android app: zoom above "my position" bottom right (on phones they ride above the sheet), the credits
   // bottom left.
   const corner = "bottom-right";
-  const attribution = new AttributionControl({ compact: true, customAttribution: tr("Horaires : LETEC – Open Data (CC BY 4.0)") });
+  const attribution = new AttributionControl({ compact: true, customAttribution: tr("Horaires : {0}", credits(chosenNetworks())) });
   // No accuracy circle: a computer without GPS is only located to a few kilometres, and MapLibre would draw a
   // circle as large as a town and zoom out to show all of it. A rough position is shown at street level instead,
   // with a word on how rough it is.
@@ -202,6 +222,7 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     map.addSource("route", { type: "geojson", data: empty() });
     map.addSource("vehicles", { type: "geojson", data: empty() });
     map.addSource("me", { type: "geojson", data: empty() });
+    const byNetwork = (tec: string): ExpressionSpecification => ["match", ["get", "net"], "stib", routeColour("stib", "bus")!, "delijn", routeColour("delijn", "bus")!, tec];
     // The selected route is drawn navy (metro: purple, tram: green) over a white casing, as on the phone; a journey has one colour per
     // leg ("color") and dotted walks ("walk").
     const isLine: ExpressionSpecification = ["==", ["geometry-type"], "LineString"];
@@ -224,7 +245,7 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
       id: "stops", type: "circle", source: "stops", minzoom: 14.5, filter: ["!", ["get", "metro"]],
       paint: {
         "circle-radius": ["interpolate", ["linear"], ["zoom"], 14.5, 3, 17, 7],
-        "circle-color": "#ffffff", "circle-stroke-color": "#3154c9", "circle-stroke-width": 1.8,
+        "circle-color": "#ffffff", "circle-stroke-color": byNetwork("#3154c9"), "circle-stroke-width": 1.8,
       },
     });
     // Metro stations, purple as in the Android app, show up a little earlier (there are few of them) but stay discreet:
@@ -233,7 +254,7 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
       id: "metro-stops", type: "circle", source: "stops", minzoom: 13, filter: ["get", "metro"],
       paint: {
         "circle-radius": ["interpolate", ["linear"], ["zoom"], 13, 2, 17, 6],
-        "circle-color": "#ffffff", "circle-stroke-color": METRO, "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 13, 1.2, 17, 2],
+        "circle-color": "#ffffff", "circle-stroke-color": byNetwork(METRO), "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 13, 1.2, 17, 2],
         "circle-opacity": 0.8, "circle-stroke-opacity": 0.6,
       },
     });
@@ -368,11 +389,11 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     map,
     ready,
     geolocate,
-    async showStops(s: Stops, metroRoutes: Set<number> = new Set()) {
+    async showStops(s: Stops, metroRoutes: Set<number> = new Set(), nets: string[] = []) {
       const features: Feature[] = [];
       for (let i = 0; i < s.id.length; i++) {
         features.push({ type: "Feature", geometry: { type: "Point", coordinates: [s.lon[i], s.lat[i]] },
-          properties: { stop: i, name: s.name[i], metro: metroRoutes.size > 0 && s.routes[i].some(r => metroRoutes.has(r)) } });
+          properties: { stop: i, name: s.name[i], net: nets[s.network[i]] ?? "tec", metro: metroRoutes.size > 0 && s.routes[i].some(r => metroRoutes.has(r)) } });
       }
       await set("stops", features);
     },

@@ -4,6 +4,7 @@
 
 - L’app existe aussi en anglais et en néerlandais. Elle s’ouvre dans la langue du navigateur, et les réglages permettent d’en changer. Les noms des arrêts, des lignes et des destinations, et les infos trafic, restent ceux du TEC.
 - L’accueil et la page de confidentialité existent aussi en néerlandais.
+- Sur le site de test seulement : la STIB et De Lijn, avec leurs horaires, leurs retards, leurs véhicules et leurs perturbations. Chaque réseau a sa couleur et sa forme sur la carte. On choisit ceux à afficher ; un réseau désactivé ne télécharge rien, et la recherche propose de l’activer. Le direct s’y allume à la demande, pour 30 minutes.
 
 ## Version 1.2.1 bêta 2
 

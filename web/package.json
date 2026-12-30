@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "data": "python3 tools/build_data.py --output public/data",
+    "data:test": "python3 tools/build_data.py --output public/data --network tec --network stib --network delijn",
+    "publish:test": "npm run build && npx --yes wrangler@4.177.0 deploy --config ../server/networks/wrangler.toml",
     "data:fixture": "python3 tools/fixture_gtfs.py --output public/data",
     "dev": "vite",
     "build": "tsc --noEmit && vite build && vite build --mode site && node --experimental-strip-types tools/assemble_site.mjs",

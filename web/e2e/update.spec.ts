@@ -39,7 +39,7 @@ test("timetables published while the page is open: a bar offers to reload", asyn
     Date.now = () => later;
     document.dispatchEvent(new Event("visibilitychange"));
   });
-  await expect(page.locator("#update")).toContainText("Nouveaux horaires TEC disponibles");
+  await expect(page.locator("#update")).toContainText("Nouveaux horaires disponibles");
   await page.locator("#update").getByRole("button", { name: "Plus tard" }).click();
   await expect(page.locator("#update")).toBeHidden();
 });
@@ -73,7 +73,7 @@ test.describe("with the service worker", () => {
       Date.now = () => later;
       document.dispatchEvent(new Event("visibilitychange"));
     });
-    await expect(page.locator("#update")).toContainText("Nouveaux horaires TEC disponibles");
+    await expect(page.locator("#update")).toContainText("Nouveaux horaires disponibles");
     // Until the reload, the page needs its own timetable, offline too.
     expect(await cached(page)).toEqual(before);
   });

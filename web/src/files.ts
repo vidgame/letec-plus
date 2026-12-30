@@ -1,8 +1,9 @@
 // The timetable files published by tools/build_data.py: which ones are here already, which ones to download.
 //
-// Each network (TEC today) has an index, which names the content of every part (a line, or up to 128 stops) by its
+// Each network (TEC, STIB, De Lijn) has an index, which names the content of every part (a line, or up to 128 stops) by its
 // hash. Files never change, so a new timetable only costs the parts whose hash is new. "Bundles" hold every part of a
 // kind in one download, smaller than hundreds of parts one by one: used when most of them are missing.
+import { chosenNetworks } from "./networks.ts";
 
 export interface RawLine {
   g: number[][]; k: (string | [string, string] | [string, string, 1])[];
@@ -17,15 +18,24 @@ export interface NetworkIndex {
   /** short name, long name, colour, text colour, GTFS type, id, hash */
   routes: [string, string, string, string, number, string, string][];
   stops: string[]; bundles: Record<Kind, string>;
+  /** for a network named in two languages: the Dutch name of each French one */
+  nl?: Record<string, string>;
 }
-export interface PublishedNetwork { id: string; name: string; published: string; index: string }
+export interface PublishedNetwork {
+  id: string; name: string; published: string; index: string;
+  /** how many lines it has, and what its stops and its lines weigh to download */
+  lines?: number; bytes?: Record<Kind, number>;
+}
 export interface Version { v: string; published: string; networks: PublishedNetwork[] }
 export interface NetworkFiles extends PublishedNetwork { raw: NetworkIndex }
 
 /** Where the service worker keeps these files: same name in public/sw.js. */
 export const DATA_CACHE = "letec-data-v2";
 
+/** The networks to use (networks.ts); all those published in tests. */
+let wanted = typeof document === "undefined" ? undefined : chosenNetworks();
 let DATA = typeof document === "undefined" ? "data/" : new URL("data/", document.baseURI).href;
+let publishedPromise: Promise<Version> | undefined;
 let versionPromise: Promise<Version> | undefined;
 let networksPromise: Promise<NetworkFiles[]> | undefined;
 /** Parts here in memory, as text: each one is only read when it is needed. */
@@ -36,9 +46,10 @@ const bundled = new Set<string>();
 const pending = new Map<string, Promise<unknown>>();
 
 /** For tests, workers and other hosts: where version.json lives (ends with "/"). */
-export function setBase(base: string) {
+export function setBase(base: string, only?: string[]) {
   DATA = base;
-  versionPromise = networksPromise = undefined;
+  wanted = only;
+  publishedPromise = versionPromise = networksPromise = undefined;
   for (const map of [texts, held, bundled, pending]) map.clear();
 }
 
@@ -52,9 +63,10 @@ function once<T>(key: string, load: () => Promise<T>): Promise<T> {
   return running;
 }
 
-export function version(): Promise<Version> {
-  if (!versionPromise) {
-    versionPromise = fetch(DATA + "version.json", { cache: "no-cache" }).then(r => {
+/** What the site publishes, whatever the networks chosen. */
+export function published(): Promise<Version> {
+  if (!publishedPromise) {
+    publishedPromise = fetch(DATA + "version.json", { cache: "no-cache" }).then(r => {
       if (!r.ok) throw new Error(`${r.status} version.json`);
       return r.json() as Promise<Version>;
     }).then(v => {
@@ -62,6 +74,21 @@ export function version(): Promise<Version> {
       return v;
     });
     // A failed load is not kept: the next view tries again instead of failing until the page is reloaded.
+    publishedPromise.catch(() => { publishedPromise = undefined; });
+  }
+  return publishedPromise;
+}
+
+/** The same for the networks chosen: a new timetable of another one changes nothing here. */
+function chosen(all: Version): Version {
+  const list = all.networks.filter(n => !wanted || wanted.includes(n.id));
+  if (!list.length || list.length === all.networks.length) return all;
+  return { ...all, v: list.map(n => n.index.slice(0, 6)).join("-"), published: list.map(n => n.published).sort().at(-1)!, networks: list };
+}
+
+export function version(): Promise<Version> {
+  if (!versionPromise) {
+    versionPromise = published().then(chosen);
     versionPromise.catch(() => { versionPromise = undefined; });
   }
   return versionPromise;
@@ -90,7 +117,7 @@ export async function newerVersion(): Promise<boolean> {
   if (!loaded) return false;
   try {
     const response = await fetch(DATA + "version.json?check", { cache: "no-store" });
-    return response.ok && ((await response.json()) as Version).v !== loaded.v;
+    return response.ok && chosen((await response.json()) as Version).v !== loaded.v;
   } catch {
     return false;
   }
@@ -130,7 +157,7 @@ export function networks(): Promise<NetworkFiles[]> {
 export async function keepVersion() {
   if (typeof caches === "undefined") return;
   try {
-    const body = JSON.stringify(await version());
+    const body = JSON.stringify(await published());
     await (await caches.open(DATA_CACHE)).put(`${DATA}version.json`, new Response(body, { headers: { "Content-Type": "application/json" } }));
   } catch { /* storage full or blocked: only this visit has it */ }
 }
@@ -195,7 +222,7 @@ export async function ensure(n: NetworkFiles, kind: Kind, hashes = hashesOf(n, k
   }));
 }
 
-/** Removes from this device the files of past timetables. */
+/** Removes from this device the files of past timetables, and of the networks no longer chosen. */
 export async function tidy() {
   if (typeof caches === "undefined") return;
   const list = await networks();

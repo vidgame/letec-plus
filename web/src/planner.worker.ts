@@ -3,12 +3,13 @@
 import { setDataBase, version } from "./data.ts";
 import { plan, planArriving, saveJourney, type Place } from "./planner.ts";
 
-export interface PlanRequest { id: number; base: string; arrive: boolean; from: Place; to: Place; date: string; minutes: number }
+export interface PlanRequest { id: number; base: string; networks: string[]; arrive: boolean; from: Place; to: Place; date: string; minutes: number }
 
-let base = "";
+let shown = "";
 self.onmessage = async (event: MessageEvent<PlanRequest>) => {
   const { id, arrive, from, to, date, minutes } = event.data;
-  if (event.data.base !== base) { base = event.data.base; setDataBase(base); }
+  const { base, networks } = event.data, asked = `${base} ${networks}`;
+  if (asked !== shown) { shown = asked; setDataBase(base, networks); }
   try {
     const onProgress = (lines: number) => postMessage({ id, progress: lines });
     const list = await (arrive ? planArriving : plan)(from, to, date, minutes, { onProgress });

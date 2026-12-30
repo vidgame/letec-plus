@@ -189,15 +189,31 @@ Pour qu’un jour sans changement ne coûte rien, le contenu ne doit pas bouger 
 
 Mesuré sur les horaires réels de décembre 2026 : rien à télécharger du 27 au 28 ; après trois semaines d’absence et un changement de période, 580 Ko de lignes et 75 Ko d’arrêts. Sans publication précédente lisible, tout est reconstruit : c’est correct, mais chacun retélécharge tout une fois.
 
-### Ajouter un réseau (STIB, De Lijn…)
+### Plusieurs réseaux
 
-1. `tools/build_data.py` : une entrée `Network` dans `NETWORKS` (identifiant en minuscules, adresse du GTFS, préfixes des identifiants, forme du numéro d’édition). Ses fichiers sont publiés à côté des autres, et l’app réunit les réseaux en une seule liste d’arrêts et de lignes (`src/data.ts`). Les arrêts d’un autre réseau que le TEC portent son nom dans les favoris et les adresses (`stib:1234`).
-2. Temps réel : `src/realtime.ts` ne demande que `/v1/tec/…` au relais ; il faudra un flux par réseau.
-3. Textes et couleurs : l’app parle encore du « TEC » à plusieurs endroits, et un arrêt ou une ligne n’affiche pas son réseau.
+`version.json` liste les réseaux publiés. L’app n’affiche que ceux choisis (`localStorage`, `letec.networks`, le TEC au départ) : un réseau désactivé ne télécharge rien. Avec un seul réseau publié, rien ne change à l’écran. Un arrêt hors du TEC porte son réseau dans les favoris et les adresses (`stib:1234`).
+
+- `tools/build_data.py` : `NETWORKS` décrit chaque réseau (GTFS, préfixes, forme des identifiants). Sans `--network`, seul le TEC est construit : c’est ce que fait GitHub.
+- `src/networks.ts` : choix, régions et mentions légales. `src/live.ts` : direct de la STIB et de De Lijn.
+- `server/networks/` : relais du direct de ces deux réseaux. Le TEC garde le sien.
+
+### Site de test
+
+`https://halte-test.norlide.com/` montre le TEC, la STIB et De Lijn. C’est un Worker Cloudflare à part (`halte-test`, `server/networks/wrangler.toml`), sans lien avec ceux de `halte.norlide.com`. Ses horaires sont construits et envoyés depuis un ordinateur, jamais par GitHub :
+
+```sh
+npm run data:test     # télécharge les trois GTFS, écrit public/data (ignoré par Git)
+npm run publish:test  # construit le site et le met en ligne
+```
+
+Sous Windows, remplacer `python3` par `python`. À refaire quand les horaires changent : rien ne les renouvelle seul.
+
+Le direct y est éteint par défaut : un bouton l’allume pour 30 minutes, TEC compris. Le relais de la STIB et de De Lijn est indépendant de celui de Halte. Il a sa propre copie de la clé Belgian Mobility, le secret `BMC_API_KEY` du Worker `halte-test` : 8 appels par minute et 4 000 par jour au plus. Sans clé, 80 par jour.
 
 ## Limites connues
 
-- Itinéraires : bus TEC seulement, jusqu’à 4 correspondances (dans un rayon de 300 m), calculés sur les horaires théoriques ; les retards en direct s’affichent à côté.
+- De Lijn ne publie pas la position de ses véhicules : la carte la calcule entre deux arrêts, avec les retards, et la marque d’une horloge. La STIB ne donne que des temps d’attente, que l’app rapproche des horaires.
+- Itinéraires : réseaux affichés seulement, jusqu’à 4 correspondances (dans un rayon de 300 m), calculés sur les horaires théoriques ; les retards en direct s’affichent à côté.
 - Pas de tracé officiel des lignes (`shapes.txt`, trop lourd à envoyer au navigateur) : la carte relie les arrêts, une couleur par bus.
 - Le suivi d’itinéraire et l’alerte avant l’arrêt ne marchent que page ouverte (l’écran reste allumé) ; pas de rappel de départ : sur le web, il faudrait un serveur Web Push.
 - Le flux des infos trafic pèse environ 2 Mo : il n’est chargé qu’à l’ouverture de l’onglet.

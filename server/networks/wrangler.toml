@@ -1,0 +1,25 @@
+# The test site with the STIB and De Lijn: https://halte-test.norlide.com/ (web/README.md, « Site de test »).
+# Its own Worker: halte.norlide.com ("letec") and the TEC relay ("letec-relay") are never touched from here.
+name = "halte-test"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = false
+preview_urls = false
+# Variables set in the Cloudflare dashboard survive a deploy.
+keep_vars = true
+routes = [{ pattern = "halte-test.norlide.com", custom_domain = true }]
+
+# Only the live data runs code: visits to the pages do not count against the daily request limit.
+[assets]
+directory = "../../web/dist-site"
+binding = "ASSETS"
+not_found_handling = "404-page"
+run_worker_first = ["/v1/*"]
+
+[[durable_objects.bindings]]
+name = "NETWORKS"
+class_name = "NetworksRelay"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["NetworksRelay"]

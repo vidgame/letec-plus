@@ -58,7 +58,7 @@ test("a favourite stop or line gone from the timetable is said, kept, and can be
   const gone = page.locator(".gone-favs");
   await expect(gone).toHaveCount(2);
   await expect(gone.first()).toContainText("VIEUX Arrêt");
-  await expect(gone.first()).toContainText("Absent des horaires actuels du TEC");
+  await expect(gone.first()).toContainText("Absent des horaires actuels");
   await expect(gone.last()).toContainText("Ligne 999");
   // The stops still in the timetable are listed as before; no "add one" hint over a gone line.
   await expect(page.locator("#view")).toContainText("CHARLEROI Gare du Sud");

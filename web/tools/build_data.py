@@ -1,11 +1,12 @@
-"""Turns the official GTFS archives of the networks (today: TEC) into small static files for the website.
+"""Turns the official GTFS archives of the networks (TEC; STIB and De Lijn on request, --network) into small static files for the website.
 
 Nothing runs on a server: GitHub Actions (or any PC) runs this script, and the output is served as plain files.
 
 Layout written under --output (usually web/public/data):
 
-  version.json                 {"format": 2, "v", "published", "networks": [{"id", "name", "published", "index"}]}: a few
-                               hundred bytes, the only file asked for again at every visit
+  version.json                 {"format": 2, "v", "published", "networks": [{"id", "name", "published", "index", "lines",
+                               "bytes": {"stops", "routes"}}]}: a few hundred bytes, the only file asked for again at
+                               every visit ("bytes": what each download weighs, gzipped, told before it is made)
   <network>/index-<hash>.json  id prefixes, calendar, list of lines, and the hash of every part
   <network>/<hash>.json        a part: the timetable of one line, or up to 128 stops
   <network>/routes-<hash>.txt  every line in one download ("<hash><tab><part>", one part a line)
@@ -31,6 +32,8 @@ this); "g" place (0: this stop starts a place, else how far back the first stop 
 places called otherwise than their first stop; "y", "x" 1e-5 degrees, differences from the previous stop; "r" index in
 "l", the lists of lines calling there (empty: no longer served). A line is named there without the end of its id that
 changes with each edition of its timetable ("edition" in the index, a regular expression): "H1006", for H1006-24316.
+
+"nl" in the index, for a network named in two languages (STIB): {French name: Dutch name} of stops, lines and headsigns.
 """
 
 import argparse
@@ -38,9 +41,11 @@ import csv
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+import gzip
 import hashlib
 import io
 import json
+import math
 from pathlib import Path
 import re
 import shutil
@@ -70,12 +75,26 @@ class Network:
     route: str = ""
     service: str = ""
     edition: str = ""  # end of a route id that changes when its timetable does (regular expression)
+    ways: str = ""  # end of a route id that only tells the way: both are put together as one line (regular expression)
+    number: str = ""  # number of a trip in its GTFS id, enough with its line and day (regular expression, one group)
+    bilingual: bool = False  # names in capitals, whose French and Dutch forms are in translations.txt
 
 
 TEC = Network("tec", "TEC",
               "https://opendata-discovery-gtfs-static.api.production.belgianmobility.io/api/gtfs/feed/tec/static",
               trip="gt:tec:", stop="gs:tec:", route="gr:tec:", service="gc:tec:", edition=r"-\d+$")
-NETWORKS = [TEC]
+_GTFS = "https://opendata-discovery-gtfs-static.api.production.belgianmobility.io/api/gtfs/feed"
+# The STIB writes bare ids ("71", "0470F"): the prefixes only keep them apart from those of the other networks. Its lines
+# go by their number, as in its live data: its GTFS route ids are other numbers (46 is line 60).
+STIB = Network("stib", "STIB", f"{_GTFS}/stibmivb/static",
+               trip="gt:stibmivb:", stop="gs:stibmivb:", route="gr:stibmivb:", service="gc:stibmivb:", bilingual=True)
+# gt:delijn:1975_116_34_3ANFEST-01_1128-9502HBK1281_4638_<64 hexadecimal digits>: line 1975, trip 116. The rest, different
+# for every trip, would weigh more than the timetable.
+DE_LIJN = Network("delijn", "De Lijn", f"{_GTFS}/delijn/static",
+                  trip="gt:delijn:", stop="gs:delijn:", route="gr:delijn:", service="gc:delijn:", ways=r"\d$", number=r"^gt:delijn:\d+_(\d+)_")
+NETWORKS = [TEC, STIB, DE_LIJN]
+#: Stops of the same name this close are one place, when the network does not say it (STIB, on the street).
+SAME_PLACE_METERS = 350
 
 
 def deltas(values: list[int]) -> list[int]:
@@ -344,37 +363,104 @@ def running(day0: str, services: dict[str, str], today: date) -> dict[str, tuple
 
 
 # ---------- a network ----------
+def short_trip(network: Network, trip: str, service: str) -> str:
+    """The id of a trip in the files: "<number>-<service>" when the network's own is longer than it needs to be."""
+    if network.number and (match := re.match(network.number, trip)):
+        return f"{match[1]}-{service}"
+    if network.bilingual and service and trip.endswith(service) and trip != service:  # STIB: number and service, stuck together
+        return f"{trip[:-len(service)]}-{service}"
+    return strip(trip, network.trip)
+
+
+def line_id(network: Network, row: dict) -> str:
+    """The id of a line in the files, with its prefix."""
+    if network.bilingual:
+        return network.route + (row["route_short_name"] or row["route_id"])
+    return re.sub(network.ways, "", row["route_id"]) if network.ways else row["route_id"]
+
+
+def names_of(archive: ZipFile):
+    """({name as written elsewhere: French name}, {French name: Dutch name}), from translations.txt."""
+    said: dict[str, dict[str, str]] = {"fr": {}, "nl": {}}
+    for row in rows(archive, "translations.txt"):
+        if row["field_name"] in ("stop_name", "trip_headsign", "route_long_name") and row["language"] in said:
+            said[row["language"]].setdefault(row["field_value"], row["translation"].strip())
+    french = said["fr"]
+    return french, {french[k]: nl for k, nl in sorted(said["nl"].items()) if k in french and nl and nl != french[k]}
+
+
+def group_places(stop_rows: dict[str, dict], stations: dict[str, str]):
+    """Gives stops of the same name close to each other the same parent: both sides of a street, a metro station and
+    its trams."""
+    named: dict[str, list[str]] = {}
+    for stop, row in sorted(stop_rows.items()):
+        named.setdefault(stations.get(row.get("parent_station") or "", row["stop_name"]), []).append(stop)
+    for name, members in named.items():
+        groups: list[list[str]] = []
+        for stop in members:
+            lat, lon = float(stop_rows[stop]["stop_lat"]), float(stop_rows[stop]["stop_lon"])
+            near = [g for g in groups if any(math.hypot(
+                (float(stop_rows[o]["stop_lat"]) - lat) * 111_195,
+                (float(stop_rows[o]["stop_lon"]) - lon) * 111_195 * math.cos(math.radians(lat))) <= SAME_PLACE_METERS for o in g)]
+            groups = [g for g in groups if g not in near] + [[stop, *(o for g in near for o in g)]]
+        for group in groups:
+            parent = f"{name}|{min(group)}"
+            stations[parent] = name
+            for stop in group:
+                stop_rows[stop]["parent_station"] = parent
+
+
 def read_network(network: Network, archive_path: Path):
-    """(first day, service masks, routes, {route: {(stop ids, headsign, direction, access): trips}}, stops, stations)"""
+    """(first day, service masks, routes, {route: {(stop ids, headsign, direction, access): trips}}, stops, stations,
+    {French name: Dutch name})"""
     with ZipFile(archive_path) as archive:
         first_day, masks = service_masks(archive)
         masks = {strip(s, network.service): days for s, days in masks.items()}
-        routes = {row["route_id"]: row for row in rows(archive, "routes.txt")}
+        french, dutch = names_of(archive) if network.bilingual else ({}, {})
+        routes, line_of = {}, {}
+        for row in sorted(rows(archive, "routes.txt"), key=lambda row: row["route_id"]):
+            line_of[row["route_id"]] = line = line_id(network, row)
+            row["route_long_name"] = french.get(row.get("route_long_name"), row.get("route_long_name"))
+            routes.setdefault(line, row)
         trips = {}
         for row in rows(archive, "trips.txt"):
             service = strip(row["service_id"], network.service)
-            if row["route_id"] in routes and masks.get(service):
-                trips[row["trip_id"]] = (row["route_id"], service, row.get("trip_headsign") or "", row.get("direction_id"))
+            if row["route_id"] in line_of and masks.get(service):
+                headsign = row.get("trip_headsign") or ""
+                trips[row["trip_id"]] = (line_of[row["route_id"]], service, french.get(headsign, headsign), row.get("direction_id"))
 
-        # trip_id -> flat [sequence, stop_id, minute, access, ...]; flat lists keep 6 million rows within a few hundred MB.
-        calls: dict[str, list] = {}
-        for row in rows(archive, "stop_times.txt"):
-            trip = row["trip_id"]
-            if trip not in trips:
-                continue
-            minute = minutes(row["departure_time"]) if row["departure_time"] else minutes(row["arrival_time"])
-            if minute is None:
-                continue
-            calls.setdefault(trip, []).extend((
-                int(row["stop_sequence"]), row["stop_id"], minute,
-                (row.get("pickup_type") == "1") + 2 * (row.get("drop_off_type") == "1")))
+        # trip_id -> flat [sequence, stop_id, minute, access, ...]; flat lists of shared values keep 10 million rows
+        # within a few hundred MB. Read by column number: a dict per row would take minutes for De Lijn.
+        calls: dict[str, list] = {trip: [] for trip in trips}
+        shared: dict[str, str] = {}
+        clock: dict[str, int | None] = {}
+        with archive.open("stop_times.txt") as raw:
+            table = csv.reader(io.TextIOWrapper(raw, encoding="utf-8-sig", newline=""))
+            column = {name: i for i, name in enumerate(next(table))}
+            trip_at, stop_at, order_at = column["trip_id"], column["stop_id"], column["stop_sequence"]
+            leave_at, arrive_at = column["departure_time"], column["arrival_time"]
+            on_at, off_at = column.get("pickup_type"), column.get("drop_off_type")
+            for row in table:
+                if not row or (own := calls.get(row[trip_at])) is None:
+                    continue
+                time_text = row[leave_at] or row[arrive_at]
+                if time_text not in clock:
+                    clock[time_text] = minutes(time_text)
+                if (minute := clock[time_text]) is None:
+                    continue
+                row += [""] * (len(column) - len(row))  # empty last columns may be left out
+                own += (int(row[order_at]), shared.setdefault(row[stop_at], row[stop_at]), minute,
+                        (on_at is not None and row[on_at] == "1") + 2 * (off_at is not None and row[off_at] == "1"))
 
         stop_rows, stations = {}, {}
         for row in rows(archive, "stops.txt"):
+            row["stop_name"] = french.get(row["stop_name"], row["stop_name"])
             if (row.get("location_type") or "0") == "0":
                 stop_rows[row["stop_id"]] = row
             elif row["location_type"] == "1":
                 stations[row["stop_id"]] = row["stop_name"]
+        if network.bilingual:
+            group_places(stop_rows, stations)
 
     # Patterns: same stops in the same order, where the same things are allowed, same headsign and direction.
     lines: dict[str, dict[tuple, list]] = {}
@@ -392,13 +478,13 @@ def read_network(network: Network, archive_path: Path):
                 access += [i, flags]
         key = (tuple(stop for _, stop, _, _ in stops), headsign, int(direction) if direction else 0, tuple(access))
         lines.setdefault(route, {}).setdefault(key, []).append(
-            (service, times[0], strip(trip, network.trip), tuple(max(0, b - a) for a, b in zip(times, times[1:]))))
-    return first_day, masks, routes, lines, stop_rows, stations
+            (service, times[0], short_trip(network, trip, service), tuple(max(0, b - a) for a, b in zip(times, times[1:]))))
+    return first_day, masks, routes, lines, stop_rows, stations, dutch
 
 
 def build_network(network: Network, archive_path: Path, published: date, previous: Previous | None) -> dict[str, str]:
     """{file name: content}, the index first."""
-    first_day, masks, routes, lines, stop_rows, stations = read_network(network, archive_path)
+    first_day, masks, routes, lines, stop_rows, stations, dutch = read_network(network, archive_path)
     before = previous.network(network.id) if previous else None
     old_index, old_parts = (json.loads(before[0]), before[1]) if before else (None, {})
     old_stops = decode_stops([old_parts[key] for key in old_index["stops"]]) if old_index else []
@@ -465,10 +551,10 @@ def build_network(network: Network, archive_path: Path, published: date, previou
         files.update((f"{digest(part)}.json", part) for part in parts)
     # Services only the kept files still name need no calendar: they no longer run.
     index = {"trip": network.trip, "stop": network.stop, "route": network.route, "edition": network.edition, "day0": first_day.isoformat(),
-             "services": calendar, "routes": route_rows, "stops": [digest(p) for p in stop_parts], "bundles": bundles}
+             "services": calendar, "routes": route_rows, "stops": [digest(p) for p in stop_parts], "bundles": bundles, **({"nl": dutch} if dutch else {})}
     text = dumps(index)
     if old_index and running(old_index["day0"], old_index["services"], published) == days_left and all(
-            old_index[key] == index[key] for key in index if key not in ("day0", "services")):
+            old_index.get(key) == index[key] for key in index if key not in ("day0", "services")):
         text = before[0]
     return {f"index-{digest(text)}.json": text, **files}
 
@@ -479,8 +565,12 @@ def build(archives: dict[Network, tuple[Path, date]], output: Path, previous: Pr
     for network, (archive, published) in archives.items():
         files = build_network(network, archive, published, previous)
         written[network.id] = files
+        index = next(iter(files))
+        weight = {kind: len(gzip.compress(next(text for name, text in files.items() if name.startswith(kind + "-")).encode(), 6))
+                  for kind in ("stops", "routes")}
+        weight["stops"] += len(gzip.compress(files[index].encode(), 6))  # always read together
         entries.append({"id": network.id, "name": network.name, "published": published.isoformat(),
-                        "index": next(iter(files))[len("index-"):-len(".json")]})
+                        "index": index[len("index-"):-len(".json")], "lines": len(json.loads(files[index])["routes"]), "bytes": weight})
     version = digest(dumps([[e["id"], e["index"]] for e in entries]))
     output.mkdir(parents=True, exist_ok=True)
     for old in output.iterdir():
@@ -513,16 +603,19 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--archive", action="append", default=[], metavar="RÉSEAU=FICHIER",
                         help="Archive GTFS déjà téléchargée (par défaut : celle du réseau, en ligne)")
+    parser.add_argument("--network", action="append", choices=[network.id for network in NETWORKS],
+                        help="Réseau à préparer, répété pour plusieurs (par défaut : tec seul, comme le site publié par GitHub Actions)")
     parser.add_argument("--published", type=date.fromisoformat, help="Date de publication YYYY-MM-DD")
     parser.add_argument("--previous", action="append", default=[], metavar="DOSSIER_OU_ADRESSE",
                         help="Données déjà publiées : seul ce qui a changé change de nom. Répétée : la première lisible sert")
     args = parser.parse_args()
     given = dict(value.split("=", 1) for value in args.archive)
+    networks = [network for network in NETWORKS if network.id in (args.network or [TEC.id])]
     previous = None
     for base in args.previous:
         try:
             candidate = Previous(base)
-            known = [network.id for network in NETWORKS if candidate.network(network.id)]
+            known = [network.id for network in networks if candidate.network(network.id)]
         except Exception as error:  # the site is down or damaged: new timetables matter more than small downloads
             # Shown as a warning by GitHub Actions.
             print(f"::warning::Publication précédente illisible à {base} ({error})", file=sys.stderr)
@@ -535,7 +628,7 @@ def main():
         print("Aucune publication précédente dans ce format : tout sera à télécharger", file=sys.stderr)
     with TemporaryDirectory() as work:
         archives = {}
-        for network in NETWORKS:
+        for network in networks:
             if network.id in given:
                 archive = Path(given[network.id])
                 published = datetime.fromtimestamp(archive.stat().st_mtime, timezone.utc).date()

@@ -80,6 +80,21 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0 0; }
 .badge { position: relative; display: inline-block; min-width: 38px; text-align: center; font-weight: 600; font-size: 15px; border-radius: 9px; padding: 5px 8px; background: var(--primary-soft); color: var(--primary); flex: none; font-variant-numeric: tabular-nums; }
 .badge.blue { background: var(--primary); color: var(--on-primary); }
 .badge.mini { min-width: 32px; font-size: 13px; padding: 3px 6px; border-radius: 7px; }
+/* Each network has its own colour and shape: the TEC pale blue and round, the STIB orange and square, De Lijn yellow and cut
+   at the corners. Never the colour alone: where several are shown, its name is written too (.net). */
+.badge.net-stib, .net-stib { background: #b8470b; color: #ffffff; }
+.badge.net-stib { border-radius: 4px; }
+.badge.net-delijn, .net-delijn { background: #ffdd00; color: #1d1d1b; }
+.badge.net-delijn { border-radius: 11px 3px; }
+.badge.blue.net-stib, .badge.blue.net-delijn { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--primary); }
+.net { display: inline-block; padding: 1px 6px; border-radius: 5px; font-size: 11.5px; line-height: 1.45; font-weight: 700; white-space: nowrap; }
+.net-tec { background: var(--primary-soft); color: var(--primary); }
+.net-stib.net { border-radius: 2px; }
+.net-delijn.net { border-radius: 7px 2px; }
+.net-card { padding: 4px 14px 12px; margin-bottom: 12px; }
+.net-card .switch { border-bottom: 0; }
+.net-card .net { font-size: 16px; padding: 4px 10px; }
+.offer .net { flex: none; }
 .time { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--primary); font-weight: 700; font-size: 18px; }
 .time small { display: block; font-size: 13px; font-weight: 600; }
 .time .old { color: var(--muted); font-size: 13px; font-weight: 400; }
@@ -314,6 +329,7 @@ button.chip { border: 0; font: inherit; font-weight: 700; }
 .chip-btn[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); }
 .chip-btn.active { background: var(--primary-soft); color: var(--primary); }
 #live { margin: 0; padding: 7px 12px; border-radius: 12px; background: var(--bg); color: var(--muted); font-size: 13px; font-weight: 500; box-shadow: var(--float); font-variant-numeric: tabular-nums; }
+#networks-chip[hidden], #live-chip[hidden] { display: none; }
 #live:empty, .chip-btn[aria-pressed="false"] + #live { display: none; }
 #map-size { position: fixed; right: 12px; border-color: transparent; box-shadow: var(--float); }
 

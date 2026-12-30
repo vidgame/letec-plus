@@ -1,0 +1,127 @@
+// Several networks: the TEC alone until another one is asked for, which then costs its stops and the lines opened.
+import { test, expect, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import { NOW, open, TODAY } from "./helpers.ts";
+
+const T = NOW.getTime() / 1000 - 20;
+const LIVE: Record<string, unknown> = {
+  "stib/vehicle-position": { t: T, v: [["71", 50.8230, 4.3880, "10", "20"]] },
+  // 10:00 in Brussels: the 09:45 has gone, the 10:00 comes 4 minutes late.
+  "stib/trip-update": { t: T, p: { 10: [["71", [260, 1160], "DELTA"]] } },
+  "stib/alert": { t: T, a: [{ h: { fr: "Travaux à Flagey" }, d: { fr: "Prenez le 81." }, l: ["71"], s: ["10"] }] },
+  // The 10:00 (600 minutes) left one minute late.
+  "delijn/trip-update": { t: T, u: [["2001_600", TODAY, 0, [[1, "101", 80, 60], [2, "102", 680, 60]]], ["2001_615", TODAY, 1, []]] },
+  "delijn/alert": { t: T, a: [{ h: { nl: "Werken Korenmarkt" }, d: { nl: "Halte verplaatst" }, u: {}, l: ["2001"], s: ["102"], from: T }] },
+};
+
+/** The site with the three networks published; gives the addresses asked for the other two. */
+async function published(page: Page, chosen?: string[], live = true) {
+  const asked: string[] = [];
+  await page.route("**/data/version.json*", async route => route.fulfill({ response: await route.fetch({ url: route.request().url().replace(/version\.json.*/, "version-networks.json") }) }));
+  await page.route(/\/v1\/(stib|delijn)\//, route => route.fulfill({ json: LIVE[new URL(route.request().url()).pathname.slice("/v1/".length)] }));
+  page.on("request", r => { if (/\/(stib|delijn)\//.test(r.url())) asked.push(new URL(r.url()).pathname); });
+  if (live) await page.addInitScript(until => localStorage.setItem("letec.live", String(until)), NOW.getTime() + 60_000 * 20);
+  if (chosen) await page.addInitScript(list => { if (!localStorage.getItem("letec.networks")) localStorage.setItem("letec.networks", list); }, JSON.stringify(chosen));
+  return asked;
+}
+
+test("the TEC alone published: nothing about the others", async ({ page }) => {
+  await open(page);
+  await page.locator("#q").fill("gosselies");
+  await expect(page.locator("#results")).toContainText("GOSSELIES Place");
+  await expect(page.locator("#networks-chip")).toBeHidden();
+  await expect(page.locator("#live-chip")).toBeHidden();
+  await expect(page.locator("#results .offer, #results .net")).toHaveCount(0);
+});
+
+test("a network that is off costs nothing; the search offers it, then goes on in it", async ({ page }) => {
+  const asked = await published(page);
+  await open(page);
+  await page.locator("#q").fill("flagey");
+  const offer = page.locator("#results .offer").filter({ hasText: "STIB" });
+  await expect(offer).toContainText("Métro, tram et bus de Bruxelles");
+  await expect(offer).toContainText("ko à télécharger");
+  expect(asked).toEqual([]);
+  await offer.click();
+  await expect(page.locator("#q")).toHaveValue("flagey");
+  const found = page.locator("#results a.row").first();
+  await expect(found).toContainText("Flagey");
+  await expect(found.locator(".net-stib")).toHaveText("STIB");
+  await found.click();
+  await expect(page.locator("#view .title")).toHaveText("Flagey");
+  // Announced in 4 minutes: the 10:00, late. The 09:58 of the timetable's window is not made up.
+  const first = page.locator("#deps a.dep").first();
+  await expect(first).toContainText("4 min");
+  await expect(first.locator(".badge.net-stib")).toContainText("71");
+  // Only the line opened, not the network's; and nothing of De Lijn.
+  expect(asked.filter(path => path.includes("/delijn/"))).toEqual([]);
+});
+
+test("live data is asked for on request only, the TEC's included", async ({ page }) => {
+  await published(page, ["tec", "stib", "delijn"], false);
+  const live: string[] = [];
+  page.on("request", r => { if (r.url().includes("/v1/")) live.push(r.url()); });
+  await open(page, "#i");
+  await expect(page.locator("#live-chip")).toHaveText(/Allumer le direct/);
+  await expect(page.locator("#view")).toContainText("Direct éteint");
+  await page.waitForTimeout(500);
+  expect(live).toEqual([]);
+  await page.locator("#view [data-live-on]").click();
+  await expect(page.locator("#live-chip")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#alerts")).toContainText("Travaux à Flagey");
+  await page.goto("./#");
+  await page.locator("#live-chip").click();
+  await expect(page.locator("#live-chip")).toHaveAttribute("aria-pressed", "false");
+});
+
+test("the networks page: what each one weighs, one of them always on", async ({ page }) => {
+  await published(page);
+  await open(page);
+  await page.locator("#networks-chip").click();
+  const card = (name: string) => page.locator(".net-card").filter({ hasText: name });
+  await expect(card("De Lijn")).toContainText("Pas de position publiée");
+  await expect(card("De Lijn")).toContainText("1 lignes · arrêts : 1 ko");
+  await expect(page.getByRole("checkbox", { name: "Afficher le réseau TEC" })).toBeChecked();
+  await page.getByRole("checkbox", { name: "Afficher le réseau TEC" }).click();
+  await expect(page.getByText("Au moins un réseau reste affiché.")).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Afficher le réseau TEC" })).toBeChecked();
+  const results = await new AxeBuilder({ page }).include("#view").analyze();
+  expect(results.violations.map(v => `${v.id}: ${v.nodes.map(n => n.html).join(" ")}`)).toEqual([]);
+  await page.getByRole("checkbox", { name: "Afficher le réseau De Lijn" }).click();
+  await expect(card("De Lijn").getByRole("button", { name: /Toutes les lignes hors ligne/ })).toBeVisible();
+  await card("De Lijn").getByRole("button", { name: /Toutes les lignes hors ligne/ }).click();
+  await expect(page.getByRole("checkbox", { name: "Afficher le réseau De Lijn" })).toBeChecked();
+});
+
+test("the short address of a line of another network shows it, its trips and its disruptions", async ({ page }) => {
+  await published(page);
+  await open(page, "#delijn/1");
+  await expect(page.locator("#view h2")).toContainText("Fiche horaire");
+  await expect(page.locator(".badge.net-delijn").first()).toContainText("1");
+  await expect(page.locator('#trip-chips [data-trip="615-385"]')).toHaveClass(/cancelled/);
+  await page.locator("#line-alerts summary").first().click();
+  await page.locator("#line-alerts details.alert summary").click();
+  await expect(page.locator("#line-alerts")).toContainText("Arrêts concernés : Korenmarkt");
+});
+
+test("lines and disruptions, by network", async ({ page }) => {
+  await published(page, ["tec", "stib", "delijn"]);
+  await open(page, "#ln");
+  const chips = page.locator("#net-chips");
+  await expect(page.locator("#llist .badge")).toHaveCount(5);
+  await chips.getByRole("button", { name: "De Lijn" }).click();
+  await expect(page.locator("#llist .badge")).toHaveCount(1);
+  await expect(page.locator("#llist")).toContainText("Oost-Vlaanderen");
+  await page.goto("./#i");
+  await expect(page.locator("#alerts")).toContainText("Travaux à Flagey");
+  await page.locator("#net-chips").getByRole("button", { name: "De Lijn" }).click();
+  await expect(page.locator("#alerts")).toContainText("Werken Korenmarkt");
+  await expect(page.locator("#alerts")).not.toContainText("Flagey");
+});
+
+test("a favourite of a network turned off is said to be off, not gone", async ({ page }) => {
+  await published(page);
+  await page.addInitScript(() => localStorage.setItem("letec.favs", JSON.stringify([{ stopId: "stib:0010F", name: "Flagey" }])));
+  await open(page, "#f");
+  await expect(page.locator(".gone-favs")).toContainText("Le réseau STIB est désactivé");
+});

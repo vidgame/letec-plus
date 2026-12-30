@@ -1,13 +1,14 @@
-// The timetable as the app uses it: every network published (TEC today) put together in single lists of stops and
+// The timetable as the app uses it: every network chosen put together in single lists of stops and
 // lines, read from the files of files.ts. An index in these lists is only good until the next timetable; ids last.
 import { ensure, keepVersion, networks, part, partHere, setBase, version, type NetworkFiles, type RawLine, type RawStops } from "./files.ts";
+import { LANG } from "./i18n.ts";
 import { addDays, daysBetween } from "./time.ts";
-export { DATA_CACHE, isOutdated, newerVersion, tidy, version } from "./files.ts";
+export { DATA_CACHE, isOutdated, newerVersion, published, tidy, version, type PublishedNetwork } from "./files.ts";
 
 export interface Route {
   index: number; short: string; long: string; color: string; text: string; type: number; id: string;
-  /** index in Meta.networks */
-  network: number;
+  /** index in Meta.networks, and its id: "tec", "stib", "delijn" */
+  network: number; net: string;
 }
 
 export interface Trip { id: string; service: number; times: Int32Array }
@@ -45,33 +46,42 @@ export interface Stops {
 
 export interface Meta {
   published: string; day0: string; services: string[]; routes: Route[];
-  networks: { id: string; name: string; trip: string; stop: string; route: string; edition: RegExp }[];
+  networks: {
+    id: string; name: string; trip: string; stop: string; route: string; edition: RegExp;
+    /** its part of `services`: the first one, and the one after the last */
+    services: [number, number];
+  }[];
 }
 
 let metaPromise: Promise<Meta> | undefined;
 let stopsPromise: Promise<Stops> | undefined;
 const routeFiles = new Map<number, Promise<RouteTimetable>>();
 /** For tests and workers: where version.json lives (ends with "/"). Files already loaded are forgotten. */
-export function setDataBase(base: string) {
-  setBase(base);
+export function setDataBase(base: string, only?: string[]) {
+  setBase(base, only);
   metaPromise = stopsPromise = contexts = undefined;
   routeFiles.clear();
 }
 
 /** What reads the lines of a network: where its routes start in Meta.routes, its services in Meta.services, and the
  *  index in Stops of each of its stop numbers (-1: no longer served). */
-interface Context { files: NetworkFiles; firstRoute: number; service: Map<string, number>; stopAt: Int32Array }
+interface Context { files: NetworkFiles; firstRoute: number; service: Map<string, number>; stopAt: Int32Array; say: Say }
+type Say = (name: string) => string;
+/** Names in Dutch for a network that has both (STIB), when the app is. */
+const sayer = (files: NetworkFiles): Say => { const nl = LANG === "nl" ? files.raw.nl : undefined; return nl ? name => nl[name] ?? name : name => name; };
 let contexts: Context[] | undefined;
 
 export function meta(): Promise<Meta> {
   metaPromise ??= Promise.all([networks(), version()]).then(([list, { published }]) => {
     const day0 = list.map(n => n.raw.day0).sort()[0] ?? published;
+    let services = 0;
     return {
       published, day0,
-      networks: list.map(n => ({ id: n.id, name: n.name, trip: n.raw.trip, stop: n.raw.stop, route: n.raw.route, edition: new RegExp(n.raw.edition) })),
+      networks: list.map(n => ({ id: n.id, name: n.name, trip: n.raw.trip, stop: n.raw.stop, route: n.raw.route, edition: new RegExp(n.raw.edition),
+        services: [services, services += Object.keys(n.raw.services).length] as [number, number] })),
       // One calendar for all, from the first day of the earliest.
       services: list.flatMap(n => { const pad = "0".repeat(daysBetween(day0, n.raw.day0)); return Object.values(n.raw.services).map(days => pad + days); }),
-      routes: list.flatMap((n, network) => n.raw.routes.map(r => ({ network, short: r[0], long: r[1], color: "#" + r[2], text: "#" + r[3], type: r[4], id: n.raw.route + r[5] })))
+      routes: list.flatMap((n, network) => n.raw.routes.map(r => ({ network, net: n.id, short: r[0], long: sayer(n)(r[1]), color: "#" + r[2], text: "#" + r[3], type: r[4], id: n.raw.route + r[5] })))
         .map((r, index) => ({ index, ...r })),
     };
   });
@@ -88,10 +98,31 @@ export function lineById(m: Meta, id: string): Route | undefined {
 }
 
 /** Ids as the live feeds write them. */
-export const fullTripId = (m: Meta, r: Route, trip: { id: string }) => m.networks[r.network].trip + trip.id;
+export function fullTripId(m: Meta, r: Route, trip: { id: string }) {
+  const n = m.networks[r.network];
+  // De Lijn: the end of its ids changes from one publication to the next; the line and the number of the trip are
+  // enough to tell the trips of a day apart, and are all the relay sends (server/networks/feeds.mjs).
+  return n.trip + (n.id === "delijn" ? `${r.id.slice(n.route.length)}_${trip.id.slice(0, trip.id.lastIndexOf("-"))}` : trip.id);
+}
 export function fullStopId(m: Meta, s: Stops, stop: number) {
   const n = m.networks[s.network[stop]];
   return n.stop + (n.id === "tec" ? s.id[stop] : s.id[stop].slice(n.id.length + 1));
+}
+
+/** Towns with a name in each language, one word of each: found by either one, whatever the network writes. */
+const TOWNS = ("gent gand|antwerpen anvers|brugge bruges|leuven louvain|mechelen malines|kortrijk courtrai|oostende ostende|aalst alost|halle hal|vilvoorde vilvorde|"
+  + "brussel bruxelles|tongeren tongres|ieper ypres|roeselare roulers|dendermonde termonde|ronse renaix|tienen tirlemont|veurne furnes|diksmuide dixmude|lier lierre|"
+  + "geraardsbergen grammont|oudenaarde audenarde|zoutleeuw leau|menen menin|dunkerque duinkerke|luik liege|namen namur|bergen mons|doornik tournai|waver wavre|nijvel nivelles|"
+  + "moeskroen mouscron|komen comines|aarlen arlon|geldenaken jodoigne|edingen enghien|terhulpen hulpe|zuid midi|noord nord|ukkel uccle|elsene ixelles|vorst forest|"
+  + "schaarbeek schaerbeek|zinnik soignies|wezet vise").split("|").map(pair => pair.split(" "));
+const OTHER_NAME = new Map(TOWNS.flatMap(([nl, fr]) => [[nl, fr], [fr, nl]]));
+/** What a place is found by: its folded names, then the other names of the same words. */
+export function searchText(names: string[]): string {
+  const folded = fold([...new Set(names)].join(" ")), words = new Set(folded.split(" "));
+  const more = [...words].flatMap(w => OTHER_NAME.get(w) ?? []);
+  // "gare" and "sncb" both mean the railway station in TEC names; Dutch joins the word ("Pietersstation").
+  if (/\b(gare|sncb|nmbs)\b|station\b/.test(folded)) more.push("gare", "sncb", "station");
+  return [folded, ...more.filter(w => !words.has(w))].join(" ");
 }
 
 export const fold = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -107,6 +138,7 @@ export function stops(): Promise<Stops> {
     await Promise.all(list.map(n => ensure(n, "stops")));
     const id: string[] = [], network: number[] = [], name: string[] = [], lat: number[] = [], lon: number[] = [], routes: number[][] = [];
     const place: number[] = [], placeName: string[] = [], placeStops: number[][] = [];
+    const french: string[][] = [];
     let firstRoute = 0, firstService = 0;
     const found: Context[] = [];
     list.forEach((files, at) => {
@@ -116,7 +148,9 @@ export function stops(): Promise<Stops> {
         const key = r[5].replace(edition, ""), same = routeAt.get(key);
         same ? same.push(firstRoute + i) : routeAt.set(key, [firstRoute + i]);
       });
-      const stopAt: number[] = [], placeAt = new Map<number, number>();
+      const stopAt: number[] = [], placeAt = new Map<number, number>(), say = sayer(files), nl = files.raw.nl;
+      /** Both names of a stop in two languages: it is found by either one. */
+      const names = (name: string) => nl?.[name] ? [name, nl[name]] : [name];
       for (const hash of files.raw.stops) {
         const raw = part<RawStops>(hash);
         const y = undelta(raw.y), x = undelta(raw.x), other = new Map(raw.q);
@@ -131,26 +165,25 @@ export function stops(): Promise<Stops> {
           let own = placeAt.get(first);
           if (own === undefined) {
             placeAt.set(first, own = placeName.length);
-            placeName.push(other.get(i) ?? current);
+            const called = other.get(i) ?? current;
+            placeName.push(say(called));
             placeStops.push([]);
+            french.push(names(called));
           }
+          if (nl) french[own].push(...names(current));
           placeStops[own].push(index);
           id.push(files.id === "tec" ? stop : `${files.id}:${stop}`);
-          network.push(at); name.push(current); lat.push(y[i] / 1e5); lon.push(x[i] / 1e5); place.push(own); routes.push(lists[raw.r[i]]);
+          network.push(at); name.push(say(current)); lat.push(y[i] / 1e5); lon.push(x[i] / 1e5); place.push(own); routes.push(lists[raw.r[i]]);
         });
       }
       const services = Object.keys(files.raw.services);
-      found.push({ files, firstRoute, service: new Map(services.map((k, i) => [k, firstService + i])), stopAt: Int32Array.from(stopAt) });
+      found.push({ files, firstRoute, service: new Map(services.map((k, i) => [k, firstService + i])), stopAt: Int32Array.from(stopAt), say });
       firstRoute += files.raw.routes.length;
       firstService += services.length;
     });
     contexts = found;
     keepVersion();
-    // "gare" and "sncb" both mean the railway station in TEC names.
-    const placeSearch = placeName.map((n, g) => {
-      const folded = fold([n, ...new Set(placeStops[g].map(i => name[i]))].join(" "));
-      return /\b(gare|sncb|station)\b/.test(folded) ? folded + " gare sncb station" : folded;
-    });
+    const placeSearch = placeName.map((n, g) => searchText([n, ...placeStops[g].map(i => name[i]), ...french[g]]));
     return {
       id, network: Uint8Array.from(network), name, routes, place: Int32Array.from(place), placeName, placeStops, placeSearch,
       lat: Float64Array.from(lat), lon: Float64Array.from(lon),
@@ -198,10 +231,13 @@ export function compactRoute(route: number): CompactPattern[] {
     const at = undelta(p.s).map(n => c.stopAt[n]);
     if (!trips.length || at.some(stop => stop === undefined || stop < 0)) continue;
     trips.sort((a, b) => a.start - b.start);
-    out.push({ stops: Int32Array.from(at), headsign: p.h, direction: p.d, access: accessOf(p.a), trips });
+    out.push({ stops: Int32Array.from(at), headsign: c.say(p.h), direction: p.d, access: accessOf(p.a), trips });
   }
   return out;
 }
+
+/** The lines read so far on this page. */
+export const routesRead = (): Promise<RouteTimetable[]> => Promise.all(routeFiles.values());
 
 export function route(index: number): Promise<RouteTimetable> {
   let pending = routeFiles.get(index);
@@ -241,11 +277,12 @@ export async function routesOf(list: Iterable<number>) {
   return Promise.all(wanted.map(route));
 }
 
-/** Brings every line here: about 550 KB the first time for the TEC, then only the lines that changed. */
-export async function loadEveryRoute(progress?: (done: number, total: number) => void) {
+/** Brings every line of these networks here: about 550 KB the first time for the TEC, then only the lines that changed. */
+export async function loadEveryRoute(progress?: (done: number, total: number) => void, only?: string[]) {
   await stops();
-  const done = contexts!.map(() => 0), total = contexts!.reduce((sum, c) => sum + c.files.raw.routes.length, 0);
-  await Promise.all(contexts!.map((c, i) => ensure(c.files, "routes", undefined, n => {
+  const list = contexts!.filter(c => !only || only.includes(c.files.id));
+  const done = list.map(() => 0), total = list.reduce((sum, c) => sum + c.files.raw.routes.length, 0);
+  await Promise.all(list.map((c, i) => ensure(c.files, "routes", undefined, n => {
     done[i] = n;
     progress?.(done.reduce((a, b) => a + b, 0), total);
   })));
@@ -257,10 +294,10 @@ export function runs(m: Meta, service: number, date: string): boolean {
   return day >= 0 && m.services[service]?.[day] === "1";
 }
 
-/** First and last day the loaded timetable has trips on (YYYY-MM-DD). */
-export function calendarRange(m: Meta): { first: string; last: string } {
+/** First and last day the loaded timetable, or that of one network, has trips on (YYYY-MM-DD). */
+export function calendarRange(m: Meta, network?: number): { first: string; last: string } {
   let first = Infinity, last = -1;
-  for (const days of m.services) {
+  for (const days of network === undefined ? m.services : m.services.slice(...m.networks[network].services)) {
     const a = days.indexOf("1"), b = days.lastIndexOf("1");
     if (a >= 0 && a < first) first = a;
     if (b > last) last = b;

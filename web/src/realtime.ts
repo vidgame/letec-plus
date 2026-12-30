@@ -1,50 +1,74 @@
-// Live TEC data through the app's relay (the Cloudflare Worker in server/cloudflare). The relay shares one cache and
-// one Belgian Mobility quota between every user, so the website adds no infrastructure of its own.
+// Live data. The TEC's comes through the app's relay (the Cloudflare Worker in server/cloudflare), the STIB's and De
+// Lijn's through the one of the site itself (server/networks), only for the networks chosen. The relays share one cache
+// and one Belgian Mobility quota between every user.
+import { meta, published, routesRead, stops, version } from "./data.ts";
 import { decodeFeed, type Alert, type Feed, type TripUpdate, type Vehicle } from "./gtfsrt.ts";
 import { tr } from "./i18n.ts";
+import { lijnUpdates, lijnVehicles, notices, stibUpdates, stibVehicles, type LijnTrips, type Notices, type StibVehicles, type StibWaiting } from "./live.ts";
+import { liveUntil, TEC } from "./networks.ts";
 import { RELAY } from "./relay.ts";
 import { compactDate, epochOf } from "./time.ts";
 
 const BASE = (import.meta.env?.VITE_LETEC_API_BASE_URL || RELAY).replace(/\/$/, "");
+const NETWORKS_BASE = (import.meta.env?.VITE_NETWORKS_RELAY || (typeof location === "undefined" ? "" : location.origin)).replace(/\/$/, "");
 type Endpoint = "vehicle-position" | "trip-update" | "alert";
 const FRESH: Record<Endpoint, number> = { "vehicle-position": 20_000, "trip-update": 30_000, alert: 600_000 };
+/** The relay of the other networks asks for new data every 30 s at most; De Lijn's trips weigh 50 KB each time. */
+const FRESH_OTHERS: Record<Endpoint, number> = { "vehicle-position": 30_000, "trip-update": 45_000, alert: 600_000 };
 
-interface Entry { at: number; feed?: Feed; pending?: Promise<Feed | undefined>; retryAt: number; error?: string }
-const cache = new Map<Endpoint, Entry>();
+/** What each "<network>/<endpoint>" answers. */
+interface Answers {
+  "tec/vehicle-position": Feed; "tec/trip-update": Feed; "tec/alert": Feed;
+  "stib/vehicle-position": StibVehicles; "stib/trip-update": StibWaiting; "stib/alert": Notices;
+  "delijn/trip-update": LijnTrips; "delijn/alert": Notices;
+}
+type Name = keyof Answers;
+interface Entry<T> { at: number; data?: T; pending?: Promise<T | undefined>; retryAt: number; error?: string }
+const cache = new Map<Name, Entry<Answers[Name]>>();
 
-/** Latest feed, refetched when older than its freshness window. Undefined while the relay is unreachable. */
-export async function feed(endpoint: Endpoint): Promise<Feed | undefined> {
-  const entry = cache.get(endpoint) ?? { at: 0, retryAt: 0 };
-  cache.set(endpoint, entry);
-  const now = Date.now();
-  if (entry.feed && now - entry.at < FRESH[endpoint]) return entry.feed;
-  if (now < entry.retryAt) return entry.feed;
+export const OFF = tr("Direct éteint");
+/** Live data runs on request where several networks are published: nothing is asked until then. */
+const isOff = async () => !liveUntil() && await published().then(v => v.networks.length > 1, () => false);
+
+/** Latest data, asked again when older than its freshness window. Undefined while the relay is unreachable. */
+async function ask<N extends Name>(name: N): Promise<Answers[N] | undefined> {
+  const entry = (cache.get(name) ?? { at: 0, retryAt: 0 }) as Entry<Answers[N]>;
+  cache.set(name, entry as Entry<Answers[Name]>);
+  if (await isOff()) {
+    Object.assign(entry, { data: undefined, at: 0, error: OFF });
+    indexed = undefined;
+    return undefined;
+  }
+  const now = Date.now(), tec = name.startsWith("tec/"), endpoint = name.split("/")[1] as Endpoint;
+  if (entry.data && now - entry.at < (tec ? FRESH : FRESH_OTHERS)[endpoint]) return entry.data;
+  if (now < entry.retryAt) return entry.data;
   entry.pending ??= (async () => {
     try {
-      // The relay spaces its calls to TEC: when its copy is due for a refresh and it must wait a few seconds, it
+      const url = `${tec ? BASE : NETWORKS_BASE}/v1/${name}`;
+      // The relay spaces its calls upstream: when its copy is due for a refresh and it must wait a few seconds, it
       // answers "busy, retry in N s" (429 or 503 with Retry-After). That is not an outage: wait and ask again,
       // twice at most, before telling the user anything.
-      let response = await fetch(`${BASE}/v1/tec/${endpoint}`);
+      let response = await fetch(url);
       for (let attempt = 0; attempt < 2 && (response.status === 429 || response.status === 503); attempt++) {
         const wait = Number(response.headers.get("Retry-After")) || 0;
         if (wait < 1 || wait > 12) break;
         await new Promise(resolve => setTimeout(resolve, wait * 1000 + 300));
-        response = await fetch(`${BASE}/v1/tec/${endpoint}`);
+        response = await fetch(url);
       }
       if (!response.ok) {
         const retry = Number(response.headers.get("Retry-After")) || 30;
         entry.retryAt = Date.now() + retry * 1000;
         entry.error = response.status === 429 ? tr("Temps réel très demandé : nouvel essai dans un instant") : tr("Relais indisponible ({0})", response.status);
-        return entry.feed;
+        return entry.data;
       }
-      entry.feed = decodeFeed(new Uint8Array(await response.arrayBuffer()));
+      entry.data = (tec ? decodeFeed(new Uint8Array(await response.arrayBuffer())) : await response.json()) as Answers[N];
       entry.at = Date.now();
       entry.error = undefined;
-      return entry.feed;
+      return entry.data;
     } catch {
       entry.retryAt = Date.now() + 30_000;
       entry.error = navigator.onLine ? tr("Temps réel injoignable") : tr("Hors ligne");
-      return entry.feed;
+      return entry.data;
     } finally {
       entry.pending = undefined;
     }
@@ -52,42 +76,60 @@ export async function feed(endpoint: Endpoint): Promise<Feed | undefined> {
   return entry.pending;
 }
 
-/** Past ten minutes, the TEC's last reading is too old to show as live (the relay may be stuck on an old copy). */
+/** Past ten minutes, the last reading is too old to show as live (the relay may be stuck on an old copy). */
 const STALE_SECONDS = 600;
-const isStale = (f: Feed | undefined) => !!f?.timestamp && Date.now() / 1000 - f.timestamp > STALE_SECONDS;
-export const STALE = tr("Le dernier relevé TEC est trop ancien");
+const timeOf = (data: Answers[Name] | undefined) => data && ("timestamp" in data ? data.timestamp : data.t);
+const isStale = (data: Answers[Name] | undefined) => !!timeOf(data) && Date.now() / 1000 - timeOf(data)! > STALE_SECONDS;
+export const STALE = tr("Le dernier relevé est trop ancien");
+async function current<N extends Name>(name: N): Promise<Answers[N] | undefined> {
+  const data = await ask(name);
+  return isStale(data) ? undefined : data;
+}
 
-export const status = (endpoint: Endpoint) => {
-  const entry = cache.get(endpoint);
-  return entry?.error ?? (endpoint !== "alert" && isStale(entry?.feed) ? STALE : undefined);
-};
+/** The networks chosen; the TEC's live data does not wait for a timetable that cannot be read. */
+const shown = async () => { const list = await version().then(v => v.networks.map(n => n.id), () => []); return new Set(list.length ? list : [TEC]); };
 
-let indexed: { feed: Feed; byTrip: Map<string, TripUpdate> } | undefined;
+/** Why there is no live data, for one network, or for the first of them that has none. */
+export function status(endpoint: Endpoint, network?: string): string | undefined {
+  for (const id of network ? [network] : [TEC, "stib", "delijn"]) {
+    // De Lijn's vehicles come from its trips.
+    const entry = cache.get(`${id}/${id === "delijn" && endpoint === "vehicle-position" ? "trip-update" : endpoint}` as Name);
+    const problem = entry?.error ?? (endpoint !== "alert" && isStale(entry?.data) ? STALE : undefined);
+    if (problem) return problem;
+  }
+  return undefined;
+}
 
-/** Trip updates keyed by "<trip id>|<YYYYMMDD>". */
+let indexed: { from: unknown[]; byTrip: Map<string, TripUpdate>; feeds: (Answers[Name] | undefined)[] } | undefined;
+
+/** Trip updates of the networks chosen, by "<trip id>|<YYYYMMDD>". For the STIB, those of the lines read so far. */
 export async function tripUpdates(): Promise<Map<string, TripUpdate> | undefined> {
-  const f = await feed("trip-update");
-  if (!f || isStale(f)) return undefined;
-  if (indexed?.feed !== f) {
+  const on = await shown();
+  const [tec, stib, lijn, lines] = await Promise.all([on.has(TEC) ? current("tec/trip-update") : undefined, on.has("stib") ? current("stib/trip-update") : undefined,
+    on.has("delijn") ? current("delijn/trip-update") : undefined, on.has("stib") ? routesRead().catch(() => []) : []]);
+  if (!tec && !stib && !lijn) return undefined;
+  const from = [tec, stib, lijn, stib && lines.length];
+  if (indexed?.from.some((x, i) => x !== from[i]) ?? true) {
     const byTrip = new Map<string, TripUpdate>();
-    for (const u of f.tripUpdates) {
+    const others = stib || lijn ? await Promise.all([meta(), stops()]).then(([m, s]) => [...stib ? stibUpdates(m, s, lines, stib) : [], ...lijn ? lijnUpdates(m, lijn) : []], () => []) : [];
+    for (const u of [...tec?.tripUpdates ?? [], ...others]) {
       const key = `${u.trip.tripId}|${u.trip.startDate}`;
       const known = byTrip.get(key);
       if (!known || (u.timestamp ?? 0) >= (known.timestamp ?? 0)) byTrip.set(key, u);
     }
-    indexed = { feed: f, byTrip };
+    indexed = { from, byTrip, feeds: [tec, stib, lijn] };
   }
-  return indexed.byTrip;
+  return indexed!.byTrip;
 }
 
 /** The trip updates already downloaded, if any and still current: never asks the relay for them. */
-export const knownTripUpdates = () => indexed && !isStale(indexed.feed) ? indexed.byTrip : undefined;
+export const knownTripUpdates = () => indexed && !indexed.feeds.some(isStale) ? indexed.byTrip : undefined;
 
 export interface Live {
   minutes: number; delay: number; cancelled: boolean; skipped: boolean;
   /** Estimated from the bus's GPS position against its timetable, when the TEC publishes no forecast ("Estim. GPS"). */
   gps?: boolean;
-  /** Estimated from the delay the bus had at the last stop it served, when the TEC has no data for this one. */
+  /** Estimated from the delay the bus had at the last stop it served, when its network has no data for this one. */
   carried?: boolean;
 }
 
@@ -118,7 +160,7 @@ export function liveTimes(update: TripUpdate | undefined, stopIds: string[], tim
     const candidate = bySequence.get(i + 1);
     const p = candidate && (!candidate.stopId || candidate.stopId === id) ? candidate : byId.get(id);
     if (p?.skipped) return { minutes: times[i], delay: 0, cancelled: false, skipped: true };
-    if (p?.noData) {
+    if (p?.noData || (!p && update.sparse)) {
       delay = undefined;
       return carried === undefined ? undefined
         : { minutes: times[i] + carried / 60, delay: carried, cancelled: false, skipped: false, carried: true };
@@ -134,20 +176,23 @@ export function liveTimes(update: TripUpdate | undefined, stopIds: string[], tim
 
 export const updateKey = (tripId: string, date: string) => `${tripId}|${compactDate(date)}`;
 
-/** Vehicles seen in the last 3 minutes. */
-export async function vehicles(): Promise<Vehicle[]> {
-  const f = await feed("vehicle-position");
-  if (!f || isStale(f)) return [];
+/** Vehicles seen in the last 3 minutes; with `placed`, De Lijn's too, worked out from its trips. */
+export async function vehicles(placed = false): Promise<Vehicle[]> {
+  const on = await shown();
+  const [tec, stib, lijn] = await Promise.all([on.has(TEC) ? current("tec/vehicle-position") : undefined, on.has("stib") ? current("stib/vehicle-position") : undefined,
+    placed && on.has("delijn") ? current("delijn/trip-update") : undefined]);
   const now = Date.now() / 1000;
-  return f.vehicles.filter(v => Number.isFinite(v.lat) && Number.isFinite(v.lon) && v.lat !== 0 &&
-    (!v.timestamp || now - v.timestamp < 180));
+  const others = stib || lijn ? await Promise.all([meta(), stops()]).then(([m, s]) => [...stib && now - stib.t < 180 ? stibVehicles(m, stib) : [], ...lijn ? lijnVehicles(m, s, lijn, now) : []], () => []) : [];
+  return [...(tec?.vehicles ?? []).filter(v => Number.isFinite(v.lat) && Number.isFinite(v.lon) && v.lat !== 0 &&
+    (!v.timestamp || now - v.timestamp < 180)), ...others];
 }
 
-/** Alerts in force now (or with no period), newest first. */
+/** Alerts in force now (or with no period), newest first; those without a date last. */
 export async function alerts(): Promise<Alert[]> {
-  const f = await feed("alert");
-  if (!f) return [];
+  const on = await shown();
+  const [tec, stib, lijn] = await Promise.all([on.has(TEC) ? ask("tec/alert") : undefined, on.has("stib") ? ask("stib/alert") : undefined, on.has("delijn") ? ask("delijn/alert") : undefined]);
+  const others = stib || lijn ? await Promise.all([meta(), stops()]).then(([m, s]) => [...stib ? notices(m, s, "stib", stib) : [], ...lijn ? notices(m, s, "delijn", lijn) : []], () => []) : [];
   const now = Date.now() / 1000;
-  return f.alerts.filter(a => !a.periods.length || a.periods.some(([s, e]) => (!s || s <= now) && (!e || now <= e)))
+  return [...tec?.alerts ?? [], ...others].filter(a => !a.periods.length || a.periods.some(([s, e]) => (!s || s <= now) && (!e || now <= e)))
     .sort((a, b) => (b.periods[0]?.[0] ?? 0) - (a.periods[0]?.[0] ?? 0));
 }

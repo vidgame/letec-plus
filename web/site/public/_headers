@@ -8,6 +8,10 @@
   Permissions-Policy: camera=(), microphone=(), payment=(), usb=(), geolocation=(self)
   Strict-Transport-Security: max-age=31536000
 
+# The test site (README, « Site de test ») stays out of search engines.
+https://halte-test.norlide.com/*
+  X-Robots-Tag: noindex
+
 # Build files and timetable files are named after their content and never change, but these rules also cover the "404" of
 # a file asked for while a new version is being put online: kept for a year, it left the app unstyled for good. Five
 # minutes, then; the service worker keeps the files themselves.
