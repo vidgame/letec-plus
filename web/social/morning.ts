@@ -1,4 +1,5 @@
-// Morning Instagram post: draws the picture and writes the caption. Publishes nothing: that is publish.ts.
+// Morning post for Instagram and Facebook: draws the pictures and writes the captions. Publishes nothing: that is
+// publish.ts and publish-facebook.ts.
 //   node --experimental-strip-types social/morning.ts [--output social-out] [--feed alert.pb] [--at 2026-12-30T05:00:00Z]
 // Fails without writing anything when the relay is down or its data too old: a wrong post is worse than none.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -8,7 +9,7 @@ import { chromium } from "@playwright/test";
 import { APP_NAME, SITE_URL } from "../src/app.ts";
 import { decodeFeed } from "../src/gtfsrt.ts";
 import { RELAY } from "../src/relay.ts";
-import { caption, dateText, hourText, moreText, selectMorning, tripsText, type Morning } from "./select.ts";
+import { caption, dateText, hourText, moreText, selectMorning, tripsText, type Morning, type Network } from "./select.ts";
 
 const { values: options } = parseArgs({ options: { output: { type: "string", default: "social-out" }, feed: { type: "string" }, at: { type: "string" } } });
 const MAX_AGE = 30 * 60_000;
@@ -33,7 +34,7 @@ async function download(): Promise<Uint8Array> {
 const esc = (text: string) => text.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 const asset = (path: string) => readFileSync(new URL(path, import.meta.url));
 
-function page(m: Morning) {
+function page(m: Morning, network: Network) {
   const font = asset("../site/public/fonts/overpass.woff2").toString("base64");
   // The name in drawn letters, from the presentation page: a new name is redrawn in one place.
   const logo = /<a class="brand"[^>]*>(<svg.*?<\/svg>)/s.exec(asset("../site/index.html").toString())?.[1].replaceAll("%APP_NAME%", APP_NAME) ?? esc(APP_NAME);
@@ -75,16 +76,16 @@ function page(m: Morning) {
   footer small { display: block; margin-top: 10px; color: #c3cad9; font-size: 22px; }
   </style><header>${logo}<h1>Perturbations TEC</h1><p>${esc(dateText(m.at).replace(/^./, c => c.toUpperCase()))}</p></header>
   <main>${items ? `<div><ul>${items}</ul>${m.more ? `<p class="more">${moreText(m.more)}</p>` : ""}</div>` : ""}${cancelled}</main>
-  <footer><p>Votre bus est-il à l’heure ? Suivez-le en direct</p><b>${esc(SITE)}</b><p class="bio">Lien dans la bio, gratuit et sans compte</p><small>Situation relevée à ${hourText(m.at)}. Compte non officiel, sans lien avec le TEC.</small></footer></html>`;
+  <footer><p>Votre bus est-il à l’heure ? Suivez-le en direct</p><b>${esc(SITE)}</b><p class="bio">Lien dans ${network === "instagram" ? "la bio" : "le texte"}, gratuit et sans compte</p><small>Situation relevée à ${hourText(m.at)}. Compte non officiel, sans lien avec le TEC.</small></footer></html>`;
 }
 
 /** The picture, 1080 × 1350 (4:5) in JPEG as Instagram wants it. Drops the last disruptions until everything fits. */
-async function draw(m: Morning): Promise<{ image: Buffer; shown: Morning }> {
+async function draw(m: Morning, network: Network): Promise<{ image: Buffer; shown: Morning }> {
   const browser = await chromium.launch();
   try {
     const tab = await browser.newPage({ viewport: { width: 1080, height: 1350 } });
     for (let shown = m; ; shown = { ...shown, items: shown.items.slice(0, -1), more: shown.more + 1 }) {
-      await tab.setContent(page(shown));
+      await tab.setContent(page(shown, network));
       await tab.evaluate(() => document.fonts.ready);
       const fits = await tab.evaluate(() => {
         const main = document.querySelector("main")!;
@@ -104,11 +105,13 @@ if (!options.feed && Date.now() - feed.timestamp * 1000 > MAX_AGE) throw new Err
 if (feed.alerts.length < MIN_ALERTS) throw new Error(`Flux incomplet : ${feed.alerts.length} perturbations`);
 
 const morning = selectMorning(feed.alerts, at);
-const { image, shown } = await draw(morning);
+const { image, shown } = await draw(morning, "instagram"), facebook = await draw(morning, "facebook");
 const text = caption(shown, SITE);
 mkdirSync(options.output, { recursive: true });
 writeFileSync(join(options.output, "image.jpg"), image);
 writeFileSync(join(options.output, "legende.txt"), text);
+writeFileSync(join(options.output, "image-facebook.jpg"), facebook.image);
+writeFileSync(join(options.output, "legende-facebook.txt"), caption(facebook.shown, SITE_URL, "facebook"));
 writeFileSync(join(options.output, "selection.json"), JSON.stringify(morning, null, 2));
 
 const verdict = morning.publish ? "Ce matin, un post serait publié." : "Matin calme : rien ne serait publié.";

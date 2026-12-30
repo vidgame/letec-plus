@@ -1,6 +1,7 @@
 name: Instagram
-# The morning post on the day's TEC disruptions: draws the picture, writes the caption, and publishes them when the
-# INSTAGRAM_PUBLISH repository variable is "true". Without it, a test: everything but the publication. See web/README.md.
+# The morning post on the day's TEC disruptions, for Instagram and the Facebook Page: draws the pictures, writes the
+# captions, and publishes them when the INSTAGRAM_PUBLISH and FACEBOOK_PUBLISH repository variables are "true", each for its
+# own network. Without them, a test: everything but the publication. See web/README.md.
 on:
   # The Worker « halte-post » (server/social) starts it at 6:00 in Belgium. This is the backup, at 6:30 in winter and 7:30
   # in summer: when the post is already there, nothing more is sent.
@@ -9,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       publier:
-        description: Publier sur Instagram (si INSTAGRAM_PUBLISH vaut true)
+        description: Publier (là où INSTAGRAM_PUBLISH ou FACEBOOK_PUBLISH vaut true)
         type: boolean
         default: false
   pull_request:
@@ -89,3 +90,39 @@ jobs:
           INSTAGRAM_TOKEN: ${{ secrets.INSTAGRAM_TOKEN }}
           INSTAGRAM_PUBLISH: ${{ vars.INSTAGRAM_PUBLISH }}
           IMAGE_HOST: ${{ vars.INSTAGRAM_IMAGE_HOST }}
+
+  # Facebook has its own jobs and its own token: a failure on one network never stops the other.
+  facebook-token:
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - run: node --experimental-strip-types web/social/check-facebook.ts
+        env:
+          FACEBOOK_TOKEN: ${{ secrets.FACEBOOK_TOKEN }}
+          FACEBOOK_PUBLISH: ${{ vars.FACEBOOK_PUBLISH }}
+
+  facebook:
+    needs: [prepare, facebook-token]
+    if: >-
+      vars.FACEBOOK_PUBLISH == 'true' && github.ref == 'refs/heads/main' && needs.prepare.outputs.publish == 'true' &&
+      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publier))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: instagram-${{ github.run_number }}
+          path: post
+      - run: node --experimental-strip-types web/social/publish-facebook.ts post
+        env:
+          FACEBOOK_TOKEN: ${{ secrets.FACEBOOK_TOKEN }}
+          FACEBOOK_PUBLISH: ${{ vars.FACEBOOK_PUBLISH }}
