@@ -4,7 +4,14 @@
 
 - L’app existe aussi en anglais et en néerlandais. Elle s’ouvre dans la langue du navigateur, et les réglages permettent d’en changer. Les noms des arrêts, des lignes et des destinations, et les infos trafic, restent ceux du TEC.
 - L’accueil et la page de confidentialité existent aussi en néerlandais.
-- Itinéraires : jusqu’à 6 correspondances au lieu de 4, et jusqu’à 500 m à pied entre deux arrêts. Pour un départ proche, ils tiennent compte des retards et des suppressions en direct : un bus en retard peut encore être proposé, une correspondance déjà manquée ne l’est plus. « Recommandé » évite les correspondances de moins de 5 minutes quand cela retarde peu.
+- Itinéraires : jusqu’à 6 correspondances au lieu de 4, et jusqu’à 500 m à pied entre deux arrêts. Pour un départ proche, ils tiennent compte des retards et des suppressions en direct : un bus en retard peut encore être proposé, une correspondance déjà manquée ne l’est plus. À arrivée égale, « Recommandé » ne fait plus partir des heures trop tôt.
+- « Recommandé » tient compte des correspondances ratées : il compare l’heure où l’on arrive vraiment en moyenne, trajet de rattrapage compris. Un trajet le plus souvent raté n’est plus montré quand un plus sûr arrive presque aussi tôt, ni un trajet bien plus long ou avec bien plus de correspondances pour un peu de sûreté. L’ordre suit le direct. « Arriver à » évite les trajets qui arrivent souvent en retard.
+- Quand le premier bus d’un itinéraire est annoncé en retard, l’heure de départ conseillée garde une marge : il peut rattraper une partie de son retard. L’heure annoncée du bus reste affichée.
+- Le risque d’un itinéraire compte aussi son premier bus, même sans correspondance.
+- Une correspondance risquée dit aussi l’heure d’arrivée par une autre ligne, quand c’est plus rapide que le bus suivant.
+- Plus de bus du TEC en direct : quand son annonce est vide, le retard vient de sa position GPS.
+- « Lancer le suivi » est visible dès la liste des itinéraires, sous le premier, et en haut de chaque itinéraire ouvert. Plus de 6 h avant le départ, l’app dit quand il sera possible.
+- Correspondances risquées signalées avant qu’il soit trop tard : combien de fois elles sont ratées, sur tout le trajet et d’après plus d’un an de retards réels (heure de pointe, type de véhicule, retard qui s’accumule), le bus suivant et le temps perdu, et un trajet plus sûr quand il y en a un. Pendant le suivi, une alerte et « Chercher un autre trajet ».
 - Sur la carte, un bus sans GPS dont le retard est connu est placé d’après ce retard, avec un point vert et les minutes sous son numéro.
 - Sur le site de test seulement : la STIB et De Lijn, avec leurs horaires, leurs retards, leurs véhicules et leurs perturbations. Chaque réseau a sa couleur et sa forme sur la carte. On choisit ceux à afficher ; un réseau désactivé ne télécharge rien, et la recherche propose de l’activer. Le direct s’y allume à la demande, pour 30 minutes.
 

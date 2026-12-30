@@ -3,6 +3,7 @@
 // stops index (which lines serve which stop), then only their timetable files are loaded.
 import { canAlight, canBoard, distanceMeters, meta, placeCentre, route as routeFile, routesOf, runs, stops, type Meta, type Pattern, type Route, type RouteTimetable, type Stops, type Trip } from "./data.ts";
 import { runTimes, type LiveAnswers, type RunTimes } from "./ontime.ts";
+import { changeRisks, outlook, type Known, type Outlook } from "./risk.ts";
 import { addDays } from "./time.ts";
 
 /** How a place is remembered (favourites, follow-up): timetable indexes change with every new timetable. */
@@ -17,12 +18,20 @@ export interface Leg {
   depart: number; arrive: number; // minutes on the query date
 }
 /** A change between two legs: walking minutes (0 at the same stop), metres walked, then the wait at the stop. */
-export interface Transfer { walk: number; meters: number; wait: number }
+export interface Transfer {
+  walk: number; meters: number; wait: number;
+  /** The arrival at the destination by the best way on once this change is missed; none when undefined. */
+  back?: number;
+}
 export interface Journey {
   legs: Leg[]; depart: number; arrive: number; walkStart: number; walkEnd: number;
   /** walking minutes between legs, all changes together */
   transferWalk: number;
   transfers: Transfer[];
+  /** The arrival by the best way on from the first stop, once its vehicle is missed; none when undefined. */
+  back?: number;
+  /** What to expect of it, vehicles missed included. */
+  outlook?: Outlook;
 }
 
 export const WALK_METERS_PER_MINUTE = 75;
@@ -166,7 +175,7 @@ function candidateRoutes(s: Stops, routeCount: number, origin: Place, destinatio
 
 // ---------- timetables of the chosen lines, ready for the search ----------
 /** `times`: those of the trip, or the real ones when they are known. */
-interface Run { trip: Trip; date: string; shift: number; times: ArrayLike<number>; skipped?: Set<number> }
+interface Run { trip: Trip; date: string; shift: number; times: ArrayLike<number>; live: boolean; skipped?: Set<number> }
 /** `live`: some of the runs are not on time, and may be out of order. */
 interface PatternData { pattern: Pattern; route: Route; runs: Run[]; live: boolean }
 interface Workspace {
@@ -195,7 +204,7 @@ function prepare(m: Meta, s: Stops, net: Network, timetables: RouteTimetable[], 
           if (!runs(m, trip.service, day)) continue;
           const now = real?.(route, pattern.stops, trip, day);
           if (now) live = true;
-          if (now !== "cancelled") ownRuns.push({ trip, date: day, shift, times: now?.times ?? trip.times, skipped: now?.skipped });
+          if (now !== "cancelled") ownRuns.push({ trip, date: day, shift, times: now?.times ?? trip.times, live: !!now, skipped: now?.skipped });
         }
       }
       if (!ownRuns.length) continue;
@@ -229,10 +238,12 @@ function earliestRun(p: PatternData, position: number, after: number): number {
   return lo < p.runs.length ? lo : -1;
 }
 
+/** With the live times each leg was found with, when there are some. */
+type Found = Journey & { known: Known[] };
 interface Search { origin: Map<number, number>; target: Map<number, number>; minTransfer: number; radius: number; legs: number }
 
 /** One RAPTOR search: the earliest arrival for each number of legs (each better than with fewer legs). */
-function raptor(ctx: Context, q: Search, after: number): Journey[] {
+function raptor(ctx: Context, q: Search, after: number): Found[] {
   const { s, patterns, at } = ctx;
   const n = s.id.length, R = q.legs;
   if (!ctx.ws || ctx.ws.ready.length < R + 1) {
@@ -314,7 +325,7 @@ function raptor(ctx: Context, q: Search, after: number): Journey[] {
   return found.map(({ legs: k, stop }) => {
     const legs: Leg[] = [];
     // The legs keep the times of the timetable; the journey, its waits and its arrival have the real ones.
-    const real: { depart: number; arrive: number }[] = [];
+    const real: { depart: number; arrive: number; live: boolean }[] = [];
     const transfers: Transfer[] = [];
     let round = k, current = stop, walkStart = 0;
     while (round >= 1) {
@@ -322,7 +333,7 @@ function raptor(ctx: Context, q: Search, after: number): Journey[] {
       const pd = patterns[recPattern[id]], r = pd.runs[recRun[id]], board = recBoard[id], alight = recAlight[id];
       legs.unshift({ route: pd.route, pattern: pd.pattern, trip: r.trip, date: r.date, shift: r.shift, from: board, to: alight,
         depart: r.trip.times[board] - r.shift, arrive: r.trip.times[alight] - r.shift });
-      real.unshift({ depart: r.times[board] - r.shift, arrive: r.times[alight] - r.shift });
+      real.unshift({ depart: r.times[board] - r.shift, arrive: r.times[alight] - r.shift, live: r.live });
       const boardStop = pd.pattern.stops[board];
       if (round === 1) { walkStart = q.origin.get(boardStop) ?? 0; break; }
       const from = footFrom[round - 1][boardStop];
@@ -337,6 +348,7 @@ function raptor(ctx: Context, q: Search, after: number): Journey[] {
     return {
       legs, depart: real[0].depart - walkStart, arrive: real[real.length - 1].arrive + walkEnd, walkStart, walkEnd,
       transferWalk: transfers.reduce((sum, t) => sum + t.walk, 0), transfers,
+      known: real.map(r => r.live ? { dep: { minutes: r.depart }, arr: { minutes: r.arrive } } : {}),
     };
   });
 }
@@ -353,6 +365,11 @@ export interface PlanOptions {
  * less walking or more time at the changes when that costs little. Late at night, the first ones of the next day.
  */
 export async function plan(origin: Place, destination: Place, date: string, after: number, options: PlanOptions = {}): Promise<Journey[]> {
+  return worthShowing(await search(origin, destination, date, after, options)).sort((a, b) => a.depart - b.depart || a.arrive - b.arrive);
+}
+
+/** Every journey found, with what to expect of it. */
+async function search(origin: Place, destination: Place, date: string, after: number, options: PlanOptions): Promise<Journey[]> {
   const [m, s] = await Promise.all([meta(), stops()]);
   const maxTransfers = options.maxTransfers ?? MAX_TRANSFERS;
   const results = new Map<string, Journey>();
@@ -381,30 +398,64 @@ export async function plan(origin: Place, destination: Place, date: string, afte
     const standard: Search = { origin: ends(origin), target: ends(destination), minTransfer: MIN_TRANSFER, radius: TRANSFER_RADIUS, legs };
     const variants: [Search, number][] = [
       [standard, 10],
-      // More time at each change, for those who do not want to run.
+      // More time at each change: the surer journeys, for the choice to have some.
+      [{ ...standard, minTransfer: 4 }, 4],
       [{ ...standard, minTransfer: 6 }, 4],
+      [{ ...standard, minTransfer: 10 }, 4],
       // Less walking: stops right at both ends, changes at the same stop or across the street.
       [{ ...standard, origin: ends(origin, 3), target: ends(destination, 3), radius: 80 }, 4],
     ];
-    for (const [search, rounds] of variants) {
+    const found = new Map<string, Found>();
+    for (const [query, rounds] of variants) {
       let t = after, kept = 0, start = Infinity;
       // Late in the evening the earliest arrival is often a last bus followed by a night at a stop: those are
       // dropped, and the search moves on, departure after departure, to the first journeys of the morning.
       for (let i = 0; i < rounds * 4 && kept < rounds; i++) {
-        const found = raptor(ctx, search, t);
-        if (!found.length) break;
-        const good = found.filter(sensible);
-        for (const j of good) if (!results.has(journeyKey(j))) results.set(journeyKey(j), j);
+        const list = raptor(ctx, query, t);
+        if (!list.length) break;
+        const good = list.filter(sensible);
+        for (const j of good) if (!found.has(journeyKey(j))) found.set(journeyKey(j), j);
         if (good.length) { kept++; start = Math.min(start, ...good.map(j => j.depart)); }
-        const first = Math.min(...found.map(j => j.depart));
+        const first = Math.min(...list.map(j => j.depart));
         // Over the four hours after the first journey worth taking (now, or tomorrow morning late at night).
         if (first > Math.max(after, Math.min(start, after + 1440)) + 240) break;
         t = Math.max(t, first) + 1;
       }
     }
+    const onward = wayOn(ctx, standard);
+    for (const [key, { known, ...j }] of found) {
+      const { start, changes, stuck, off } = changeRisks(j, known, date);
+      const [first] = j.legs;
+      j.back = onward(first.pattern.stops[first.from], Math.ceil(j.depart + j.walkStart) + 1);
+      j.transfers.forEach((t, i) => {
+        const next = j.legs[i + 1];
+        t.back = onward(next.pattern.stops[next.from], Math.max(Math.ceil(stuck[i]), next.depart + 1));
+      });
+      j.outlook = outlookOf(j, start, changes, off);
+      results.set(key, j);
+    }
   }
-  return dominantOnly([...results.values()]).sort((a, b) => a.depart - b.depart || a.arrive - b.arrive);
+  return [...results.values()];
 }
+
+/** The arrival of someone left at a stop at a given minute, their vehicle gone: by any line, from any stop around. */
+function wayOn(ctx: Context, standard: Search) {
+  const known = new Map<string, number | undefined>();
+  return (stop: number, at: number): number | undefined => {
+    const key = `${stop}|${at}`;
+    if (!known.has(key)) {
+      const origin = new Map([[stop, 0], ...nearStops(ctx.s, ctx.net, stop).map(([near, meters]): [number, number] => [near, walkMinutes(meters)])]);
+      const list = raptor(ctx, { ...standard, origin }, at).filter(j => j.arrive - at <= MAX_DURATION);
+      const cost = (j: Journey) => j.arrive + 3 * j.legs.length;
+      known.set(key, list.length ? list.reduce((a, b) => cost(b) < cost(a) ? b : a).arrive : undefined);
+    }
+    return known.get(key);
+  };
+}
+
+/** What to expect of a journey, from the chance of missing its first vehicle and each of its changes (risk.ts). */
+export const outlookOf = (j: Journey, start: number, changes: { chance: number }[], off: number) =>
+  outlook(j.arrive, off + j.walkEnd, changes.map(c => c.chance), j.transfers.map(t => t.back), { chance: start, back: j.back });
 
 /** No night spent at a stop, no journey longer than eight hours: those are not journeys anyone would take. */
 const sensible = (j: Journey) => j.arrive - j.depart <= MAX_DURATION && j.transfers.every(t => t.wait <= MAX_WAIT);
@@ -417,45 +468,87 @@ export async function planArriving(origin: Place, destination: Place, date: stri
   const found = new Map<string, Journey>();
   for (const back of [120, 240, 480]) {
     const after = Math.max(0, by - back);
-    for (const j of await plan(origin, destination, date, after, options)) {
+    for (const j of await search(origin, destination, date, after, options)) {
       if (j.arrive > by) continue;
       // On foot, leave just in time rather than at the start of the search.
       const k = j.legs.length ? j : { ...j, depart: by - j.walkStart, arrive: by };
       found.set(journeyKey(k), k);
     }
-    if ([...found.values()].filter(j => j.legs.length).length >= 3 || after === 0) break;
+    if (worthShowing([...found.values()]).filter(j => j.legs.length).length >= 3 || after === 0) break;
   }
-  return dominantOnly([...found.values()]).sort((a, b) => b.depart - a.depart || a.arrive - b.arrive);
+  return worthShowing([...found.values()]).sort((a, b) => b.depart - a.depart || a.arrive - b.arrive);
 }
 
-/** Drops a journey when another one leaves no earlier, arrives no later, changes and walks no more, with as much margin. */
+// ---------- which journeys, and which one first ----------
+// Chosen by replaying real days: 4,382 searches on ten days of May to December 2026, every journey found followed on the
+// vehicles as they ran, a missed one leading to the next way on from that stop. Settings picked on five days, checked once
+// on the five others (1,567 searches), against ranking by the time to change alone (haste, before):
+//   earliest planned arrival    1.3 min sooner, 33 % missed a change (27 % before), one in twenty over 64 min late (67)
+//   never above 25 % of risk    4.6 min later, 17 %, 49 min
+//   the arrival 4 times in 5    0.2 min sooner, 25 %, 59 min
+//   45 min x the risk           1.7 min sooner, 21 %, 61 min
+//   mean arrival                2.9 min sooner, 26 %, 59 min
+//   this one                    2.4 min sooner, 21 %, 56 min
+// Around these values the results hardly move.
+/** What to expect of a journey; without it (saved by an older version), that all goes as planned. */
+const outlookFor = (j: Journey): Outlook => j.outlook ?? { miss: 0, ends: [[1, j.arrive]], mean: j.arrive, spread: 0 };
+/** Each change is worth 5 minutes, each minute on foot half a minute. */
+const effort = (j: Journey) => 5 * j.transfers.length + 0.5 * journeyWalk(j) + (j.legs.length ? 0 : 1);
+/**
+ * "Recommandé": when one really arrives, on average, ways on after a missed change included; more when that varies a lot,
+ * or when a change is likely missed, a nuisance beyond the time it loses.
+ * A minute on the way counts a little too: without it, leaving two hours earlier to wait longer at a change came first.
+ */
+export const score = (j: Journey) => {
+  const o = outlookFor(j), arrive = o.mean + 0.5 * o.spread + 15 * o.miss;
+  return arrive + 0.2 * (arrive - j.depart) + effort(j);
+};
+/** "Arriver à": the later one leaves, the better, unless it often ends after the time asked for. */
+const scoreBy = (j: Journey, by: number) => {
+  let late = 0, chance = 0;
+  for (const [p, at] of outlookFor(j).ends) if (at > by) { late += p * (at - by); chance += p; }
+  return 3 * late + 20 * chance - j.depart + effort(j);
+};
+
+/** More likely missed than made. */
+const LIKELY_MISSED = 0.5;
+/** Leaving this much sooner is no reason to take one journey for another. */
+const SOONER = 10;
+/**
+ * The journeys worth a look: not those that another one, leaving no sooner (or hardly), beats by far, however sure, short or
+ * easy they are in one respect; nor those with two changes more for nothing better; nor those more likely missed than made when a much surer one arrives about as soon.
+ */
+export function worthShowing(list: Journey[]): Journey[] {
+  const o = new Map(list.map(j => [j, { ...outlookFor(j), score: score(j) }]));
+  const instead = (a: Journey, b: Journey) => b !== a && b.depart >= a.depart - SOONER;
+  // Compared with each other only: the best of them always stays.
+  const front = dominantOnly(list);
+  const kept = front.filter(a => !front.some(b => instead(a, b) &&
+    o.get(b)!.score + (a.transfers.length >= b.transfers.length + 2 ? 0 : 20) <= o.get(a)!.score));
+  const likely = kept.filter(a => !kept.some(b => instead(a, b) && o.get(a)!.miss >= LIKELY_MISSED && o.get(a)!.miss - o.get(b)!.miss >= 0.25 && o.get(b)!.mean <= o.get(a)!.mean + 15));
+  return likely.length ? likely : kept;
+}
+
+/** The same first vehicle, taken at the same stop: the choice between the two is made on the way, at the change. */
+const sameStart = (a: Journey, b: Journey) => a.legs.length > 0 && b.legs.length > 0 && a.legs[0].trip === b.legs[0].trip && a.legs[0].date === b.legs[0].date && a.legs[0].from === b.legs[0].from;
+
+/**
+ * Drops a journey when another one leaves no earlier, arrives no later on average, changes and walks no more, and is as
+ * sure; or starts with the same vehicle and usually works: the later one is only its way on after a missed change.
+ */
 export function dominantOnly(list: Journey[]): Journey[] {
-  // Past six minutes at every change, more margin is no better: otherwise every earlier bus to the same change
-  // would be kept for its longer wait.
-  const margin = (j: Journey) => Math.min(journeyMargin(j), 6);
-  const better = (b: Journey, a: Journey) =>
-    b.depart >= a.depart && b.arrive <= a.arrive && b.legs.length <= a.legs.length && journeyWalk(b) <= journeyWalk(a) &&
-    margin(b) >= margin(a) &&
-    (b.depart > a.depart || b.arrive < a.arrive || b.legs.length < a.legs.length || journeyWalk(b) < journeyWalk(a) || margin(b) > margin(a));
-  return list.filter(a => !list.some(b => b !== a && better(b, a)));
+  const of = new Map(list.map(j => { const o = outlookFor(j); return [j, [-j.depart, o.mean, j.legs.length, journeyWalk(j), o.miss]]; }));
+  const better = (b: number[], a: number[]) => b.every((x, i) => x <= a[i] + 1e-9) && b.some((x, i) => x < a[i] - 1e-9);
+  const later = (b: number[], a: number[]) => b[4] < LIKELY_MISSED && better(b.slice(0, 4), a.slice(0, 4));
+  return list.filter(a => !list.some(b => b !== a && (better(of.get(b)!, of.get(a)!) || (sameStart(a, b) && later(of.get(b)!, of.get(a)!)))));
 }
 
 export type Sort = "best" | "arrival" | "transfers" | "walk" | "margin";
-/**
- * What a short wait costs: two minutes for each minute under five. 462 journeys of a town's length were replayed with the
- * live feeds recorded on 30 December 2026 (20:11 to 20:55): with less than five minutes at a change, one journey in four
- * was missed, with more, one in thirty. Counting it took the missed ones from 11.5 to 8.7 %, for no later arrival
- * (14.9 % when journeys were made from the timetable alone).
- */
-const haste = (j: Journey) => 2 * j.transfers.reduce((sum, t) => sum + Math.max(0, 5 - t.wait), 0);
-/** "Recommandé": arrival first, each change worth 5 minutes, each minute on foot half a minute, a tight change more. */
-const score = (j: Journey) => haste(j) + j.arrive + 5 * j.transfers.length + 0.5 * journeyWalk(j) + (j.legs.length ? 0 : 1);
-/** "Arriver à": the later one leaves, the better ("Départ le plus tard" in place of "Arrivée la plus tôt"). */
-const scoreBy = (j: Journey) => haste(j) - j.depart + 5 * j.transfers.length + 0.5 * journeyWalk(j) + (j.legs.length ? 0 : 1);
-export function sortJourneys(list: Journey[], sort: Sort, arriveBy = false): Journey[] {
-  const by: Record<Sort, (a: Journey, b: Journey) => number> = {
-    best: arriveBy ? (a, b) => scoreBy(a) - scoreBy(b) || a.arrive - b.arrive : (a, b) => score(a) - score(b) || b.depart - a.depart,
-    arrival: arriveBy ? (a, b) => b.depart - a.depart || a.legs.length - b.legs.length
+/** `by`: the time to arrive by, for "Arriver à" (the latest departure then takes the place of the earliest arrival). */
+export function sortJourneys(list: Journey[], sort: Sort, by?: number): Journey[] {
+  const orders: Record<Sort, (a: Journey, b: Journey) => number> = {
+    best: by !== undefined ? (a, b) => scoreBy(a, by) - scoreBy(b, by) || a.arrive - b.arrive : (a, b) => score(a) - score(b) || b.depart - a.depart,
+    arrival: by !== undefined ? (a, b) => b.depart - a.depart || a.legs.length - b.legs.length
       : (a, b) => a.arrive - b.arrive || a.legs.length - b.legs.length || b.depart - a.depart,
     transfers: (a, b) => a.transfers.length - b.transfers.length || a.arrive - b.arrive,
     walk: (a, b) => journeyWalk(a) - journeyWalk(b) || a.arrive - b.arrive,
@@ -464,7 +557,7 @@ export function sortJourneys(list: Journey[], sort: Sort, arriveBy = false): Jou
       return mb - ma || a.arrive - b.arrive;
     },
   };
-  return [...list].sort(by[sort]);
+  return [...list].sort(orders[sort]);
 }
 
 // ---------- places ----------
@@ -506,11 +599,11 @@ export async function placeFromRef(label: string, ref: PlaceRef): Promise<Place 
 
 // ---------- a journey kept across reloads (follow-up) ----------
 export interface SavedJourney {
-  v: string; depart: number; arrive: number; walkStart: number; walkEnd: number; transfers: Transfer[];
+  v: string; depart: number; arrive: number; walkStart: number; walkEnd: number; transfers: Transfer[]; back?: number; outlook?: Outlook;
   legs: { r: number; p: number; t: string; d: string; s: number; f: number; to: number }[];
 }
 export const saveJourney = (j: Journey, v: string): SavedJourney => ({
-  v, depart: j.depart, arrive: j.arrive, walkStart: j.walkStart, walkEnd: j.walkEnd, transfers: j.transfers,
+  v, depart: j.depart, arrive: j.arrive, walkStart: j.walkStart, walkEnd: j.walkEnd, transfers: j.transfers, back: j.back, outlook: j.outlook,
   legs: j.legs.map(l => ({ r: l.route.index, p: l.pattern.index, t: l.trip.id, d: l.date, s: l.shift, f: l.from, to: l.to })),
 });
 export async function loadJourney(saved: SavedJourney): Promise<Journey | undefined> {
@@ -525,5 +618,5 @@ export async function loadJourney(saved: SavedJourney): Promise<Journey | undefi
       depart: trip.times[l.f] - l.s, arrive: trip.times[l.to] - l.s });
   }
   return { legs, depart: saved.depart, arrive: saved.arrive, walkStart: saved.walkStart, walkEnd: saved.walkEnd,
-    transfers: saved.transfers, transferWalk: saved.transfers.reduce((sum, t) => sum + t.walk, 0) };
+    transfers: saved.transfers, back: saved.back, outlook: saved.outlook, transferWalk: saved.transfers.reduce((sum, t) => sum + t.walk, 0) };
 }

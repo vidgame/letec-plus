@@ -1,13 +1,16 @@
 // The live data of the STIB and De Lijn, matched with a small timetable (live.ts), and the choice of networks.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fullTripId, meta, newerVersion, route, searchPlaces, searchText, setDataBase, stops, version } from "./data.ts";
+import { fullStopId, fullTripId, meta, newerVersion, route, searchPlaces, searchText, setDataBase, stops, version } from "./data.ts";
 import { lijnUpdates, lijnVehicles, notices, pair, stibUpdates, stibVehicles, stopNumber, tripOfVehicle } from "./live.ts";
 import { DayTrips } from "./estimates.ts";
 import { chosenNetworks, networkOfId, runsAround } from "./networks.ts";
-import { realTimes, type LiveAnswers } from "./ontime.ts";
-import { placeFromPlace, plan, sortJourneys, type Journey } from "./planner.ts";
+import type { TripUpdate, Vehicle } from "./gtfsrt.ts";
+import { realTimes, tripLive, type LiveAnswers } from "./ontime.ts";
+import { placeFromPlace, plan, sortJourneys, worthShowing, type Journey, type Leg } from "./planner.ts";
 import { liveTimes } from "./realtime.ts";
+import { FORECAST, RIDE, USUAL } from "./delays.ts";
+import { changeRisks, firstRisk, isRisky, journeyRisk, nextAfter, oneIn, outlook, periodOf, readyAt, type Ride } from "./risk.ts";
 import { epochOf } from "./time.ts";
 
 const DAY = "2026-12-07", at = (minutes: number) => epochOf(DAY, minutes) / 1000;
@@ -166,10 +169,172 @@ test("a vehicle whose delay is known stands where the delay puts it", async () =
   assert.deepEqual(day.at(s, 485.5 * 60, undefined, () => "cancelled"), []);
 });
 
-test("the journey advised leaves time to change, unless that costs too much", () => {
-  const journey = (arrive: number, wait: number): Journey => ({ legs: [], depart: 480, arrive, walkStart: 0, walkEnd: 0, transferWalk: 0, transfers: [{ walk: 0, meters: 0, wait }] });
-  const best = (...list: Journey[]) => sortJourneys(list, "best")[0].arrive;
-  assert.equal(best(journey(520, 1), journey(526, 7)), 526);
-  assert.equal(best(journey(520, 1), journey(530, 11)), 520);
-  assert.equal(best(journey(520, 5), journey(521, 20)), 520);
+/** Changes with their chance of being missed, and the arrival by the next way on. */
+const trip = (depart: number, arrive: number, changes: [chance: number, back?: number][] = [], walk = 0): Journey => ({
+  legs: Array.from({ length: changes.length + 1 }, () => ({ trip: {} }) as Journey["legs"][0]), depart, arrive, walkStart: walk, walkEnd: 0, transferWalk: 0,
+  transfers: changes.map(([, back]) => ({ walk: 0, meters: 0, wait: 5, back })), outlook: outlook(arrive, arrive, changes.map(c => c[0]), changes.map(c => c[1])),
+});
+/** The arrivals of the journeys shown, the one advised first. */
+const shownFor = (...list: Journey[]) => sortJourneys(worthShowing(list), "best").map(j => j.arrive);
+
+test("a bus the network says nothing of, seen by its GPS: its delay all the same", async () => {
+  serve("delijn");
+  const [m, s] = await Promise.all([meta(), stops()]);
+  const { pattern, trip: run } = await route(0).then(r => ({ pattern: r.patterns[0], trip: r.patterns[0].trips[0] }));
+  const [a, b] = pattern.stops, now = epochOf(DAY, run.times[0] + 6);
+  const bus = (extra = {}): Vehicle => ({ id: "1", label: "", lat: s.lat[a], lon: s.lon[a], trip: { tripId: "", startDate: "20261207", routeId: "", canceled: false }, ...extra });
+  const update = (stop: object): TripUpdate => ({ trip: { tripId: "", startDate: "20261207", routeId: "", canceled: false }, stops: [{ sequence: 1, stopId: fullStopId(m, s, a), skipped: false, noData: false, ...stop }] });
+  const at = (u?: TripUpdate, v?: Vehicle) => tripLive(m, s, pattern.stops, run.times, DAY, u, v, now)[1];
+  assert.ok(b !== undefined);
+  assert.deepEqual([at(update({ noData: true }), bus())?.delay, at(update({ noData: true }), bus())?.gps], [360, true]);
+  assert.equal(at(update({ departure: { delay: 120 } }), bus())?.delay, 120, "its own forecast comes first");
+  assert.equal(at(update({ noData: true })), undefined);
+  assert.equal(at(update({ noData: true }), bus({ estimated: true })), undefined, "a position worked out from the timetable says nothing");
+});
+
+test("what to expect of a journey: the ways on after a missed change count, each with its chance", () => {
+  const near = (a: number, b: number, by = 0.5) => assert.ok(Math.abs(a - b) <= by, `${a} is not ${b}`);
+  near(outlook(600, 601, [], []).mean, 601, 0);
+  near(outlook(600, 600, [0.5], [630]).mean, 615);
+  near(outlook(600, 600, [0.5, 0.5], [620, 660]).mean, 600 + 0.5 * 20 + 0.25 * 60, 1);
+  near(outlook(600, 600, [0.5], [undefined]).mean, 720, 3);
+  near(outlook(600, 600, [0.5, 0.5], [620, 660]).miss, 0.75, 1e-9);
+  near(outlook(600, 600, [0.5], [660], { chance: 0.2, back: 630 }).mean, 600 + 0.2 * 30 + 0.8 * 0.5 * 60, 1);
+  near(outlook(600, 600, [0.5], [660], { chance: 0.2, back: 630 }).miss, 0.6, 1e-9);
+  assert.equal(outlook(600, 600, [], [], { chance: 0 }).mean, 600, "the last bus, taken at its first stop");
+  assert.ok(outlook(600, 600, [0.5], [580]).mean >= 600, "never sooner for having missed it");
+});
+
+test("a journey likely missed gives way to a surer one a little later", () => {
+  // The first bus misses its connection 8 times in 10; the one 10 minutes after, 1 time in 10.
+  assert.deepEqual(shownFor(trip(480, 520, [[0.8, 530]]), trip(490, 530, [[0.1, 540]])), [530]);
+  assert.deepEqual(shownFor(trip(480, 520, [[0.8, 560]]), trip(480, 530, [[0.0, 560]])), [530]);
+  // Nothing else to take: it stays.
+  assert.deepEqual(shownFor(trip(480, 520, [[0.8, 640]])), [520]);
+});
+
+test("the next bus at the same change is not another journey, unless the first one is likely missed", () => {
+  const start = { trip: { id: "a" }, date: DAY, from: 0 }, from = (j: Journey): Journey => ({ ...j, legs: [start as unknown as Journey["legs"][0], ...j.legs.slice(1)] });
+  assert.deepEqual(shownFor(from(trip(480, 520, [[0.3, 535]])), from(trip(480, 535, [[0.02, 550]]))), [520]);
+  assert.deepEqual(shownFor(from(trip(480, 520, [[0.8, 535]])), from(trip(480, 535, [[0.02, 550]]))), [535]);
+});
+
+test("being sure is not worth hours, nor many changes", () => {
+  // Five hours more for 30 % less risk; the next bus is half an hour after.
+  assert.deepEqual(shownFor(trip(480, 520, [[0.35, 550]]), trip(480, 820, [[0.05, 850]])), [520]);
+  assert.deepEqual(shownFor(trip(480, 520, [[0.3, 550]]), trip(480, 522, Array.from({ length: 6 }, () => [0.01, 550] as [number, number]))), [520]);
+  // A little risk with another bus soon after is better than waiting for a long time.
+  assert.equal(shownFor(trip(480, 520, [[0.2, 530]]), trip(480, 545, [[0.02, 560]]))[0], 520);
+  // The last bus: missing it costs the evening.
+  assert.equal(shownFor(trip(1300, 1340, [[0.3, undefined]]), trip(1290, 1365, [[0.02, 1400]]))[0], 1365);
+});
+
+test("to arrive by a given time, the latest departure only if it is in time often enough", () => {
+  const first = (by: number, ...list: Journey[]) => sortJourneys(list, "best", by)[0].depart;
+  assert.equal(first(540, trip(490, 538, [[0.4, 570]]), trip(478, 526, [[0.05, 540]])), 478);
+  assert.equal(first(540, trip(490, 530, [[0.4, 538]]), trip(470, 520, [[0.02, 530]])), 490);
+  assert.equal(first(540, trip(490, 538, [[0.1, 550]]), trip(420, 460)), 490);
+});
+
+test("two hours longer on the way for the same arrival is never advised", () => {
+  assert.equal(sortJourneys([trip(313, 721, [[0, 740]]), trip(429, 721, [[0.3, 740]])], "best")[0].depart, 429);
+});
+
+const ride = (board: number, alight: number, extra: Partial<Ride> = {}, ahead?: number): Ride =>
+  ({ kind: "stib bus", period: "day", board: { at: board, since: 10, ahead }, alight: { at: alight, since: 10 + alight - board, ahead: ahead === undefined ? undefined : ahead + alight - board }, ...extra });
+
+test("the measured lates: twenty values in order for every case", () => {
+  const cases = (table: Record<string, number[][]>, kinds: string[], rows: number) => {
+    assert.deepEqual(Object.keys(table).sort(), kinds.flatMap(k => ["day", "night", "peak"].map(p => `${k} ${p}`)).sort());
+    for (const lists of Object.values(table)) {
+      assert.equal(lists.length, rows);
+      for (const list of lists) { assert.equal(list.length, 20); assert.deepEqual(list, [...list].sort((a, b) => a - b)); }
+    }
+  };
+  const kinds = ["tec bus", "stib metro", "stib tram", "stib bus", "delijn tram", "delijn bus"];
+  cases(USUAL, kinds, 4); cases(RIDE, kinds, 5); cases(FORECAST, ["tec", "stib", "delijn"], 4);
+});
+
+test("the chance of missing a change: less with time to spare, more far ahead and at rush hour", () => {
+  const chance = (spare: number, ahead?: number, extra: Partial<Ride> = {}) =>
+    journeyRisk([ride(580, 600, extra, ahead === undefined ? undefined : ahead - 20), ride(602 + spare, 610 + spare, extra, ahead)], [2]).total;
+  for (const kind of ["tec bus", "stib metro", "delijn tram"]) for (const ahead of [2, 10, 20, undefined]) {
+    for (let spare = -5; spare < 15; spare++) assert.ok(chance(spare, ahead, { kind }) >= chance(spare + 1, ahead, { kind }) - 1e-9);
+  }
+  assert.ok(chance(1, 2) < chance(1, 40));
+  assert.ok(chance(4, undefined, { period: "peak" }) > chance(4, undefined, { period: "night" }));
+  assert.ok(chance(3, undefined, { kind: "stib metro" }) < chance(3, undefined, { kind: "tec bus" }));
+  assert.ok(chance(-20, 2) > 0.95);
+  assert.equal(chance(3, undefined, { kind: "tec metro" }), chance(3, undefined, { kind: "tec bus" }), "not measured apart");
+  assert.deepEqual([0.9, 0.5, 0.26, 0.1, 0.01].map(oneIn), [2, 2, 4, 10, 10]);
+});
+
+test("the risks of a whole journey add up, and lates are carried from vehicle to vehicle", () => {
+  assert.deepEqual((({ changes, total }) => ({ changes, total }))(journeyRisk([ride(500, 520)], [])), { changes: [], total: 0 });
+  const legs = [ride(500, 520), ride(523, 543), ride(546, 566)], all = journeyRisk(legs, [0, 0]);
+  assert.equal(all.changes.length, 2);
+  assert.ok(Math.abs(all.total - (1 - (1 - all.changes[0]) * (1 - all.changes[1]))) < 1e-12);
+  assert.ok(all.total > Math.max(...all.changes));
+  // Hardly any time for the first change: caught, the second vehicle was late, and gets off late.
+  const tight = journeyRisk([ride(500, 524), ...legs.slice(1)], [0, 0]);
+  assert.ok(tight.changes[1] > all.changes[1]);
+  // Impossible, and still a number for what follows.
+  const never = journeyRisk([ride(500, 700), ...legs.slice(1)], [0, 0]);
+  assert.equal(never.total, 1);
+  assert.ok(never.changes.every(x => x >= 0 && x <= 1));
+});
+
+test("rush hours, evenings and week-ends", () => {
+  assert.deepEqual([["2026-12-07", 480], ["2026-12-07", 720], ["2026-12-07", 1000], ["2026-12-07", 1230], ["2026-12-05", 480], ["2026-12-04", 1445]].map(([d, t]) => periodOf(d as string, t as number)),
+    ["peak", "day", "peak", "night", "day", "day"]);
+});
+
+test("a change is worth a warning by its chance, and by what missing it costs", () => {
+  const risk = (chance: number, broken = false) => ({ chance, broken });
+  assert.equal(isRisky(risk(0.3), 5), true);
+  assert.equal(isRisky(risk(0.5), 1), false, "another one arrives just after");
+  assert.equal(isRisky(risk(0.5), undefined), true);
+  assert.equal(isRisky(risk(0.12), 10), false);
+  assert.equal(isRisky(risk(0.12), 45), true);
+  assert.equal(isRisky(risk(0.12), Infinity), true, "the last one of the day");
+  assert.equal(isRisky(risk(0.12), undefined), false, "not looked up yet");
+  assert.equal(isRisky(risk(0.05), Infinity), false);
+  assert.equal(isRisky(risk(0, true), undefined), true);
+});
+
+test("the vehicle after the one of a leg, or none", async () => {
+  serve("delijn");
+  const [m, s] = await Promise.all([meta(), stops()]);
+  const [from, to] = [await placeFromPlace(s.placeName.indexOf("Gent Sint-Pietersstation")), await placeFromPlace(s.placeName.indexOf("Zuid"))];
+  const legs = (await plan(from, to, DAY, 482)).filter(j => j.legs.length).map(j => j.legs[0]);
+  assert.deepEqual(await nextAfter(m, s, legs[0], DAY), { depart: 500, arrive: 510, lost: 10 });
+  assert.equal(await nextAfter(m, s, legs.find(l => l.depart === 510)!, DAY), null, "08:30 is the last one");
+});
+
+const NOON = "2026-12-10", noon = epochOf(NOON, 720);
+/** A bus leaving at 12:20 by the timetable, first stop of its trip or half an hour later. */
+const firstLeg = (net: string, since = 0) => ({ route: { net, type: 3 }, trip: { times: [740 - since, 740, 760] }, from: 1, to: 2, depart: 740, arrive: 760, shift: 0 }) as unknown as Leg;
+const liveAt = (dep: number) => ({ dep: { minutes: dep }, arr: { minutes: dep + 20 } });
+
+test("a late bus may make up its delay: the stop is to be reached before, never before the timetable", () => {
+  const ready = (net: string, dep: number, now = noon, walk = 0) => Math.round(readyAt(firstLeg(net), liveAt(dep), NOON, walk, now));
+  assert.equal(ready("tec", 750), 744, "half an hour ahead: six minutes");
+  assert.equal(ready("tec", 748), 744, "28 minutes ahead: four");
+  assert.equal(ready("tec", 742), 740, "not before the timetable");
+  assert.equal(ready("delijn", 750, epochOf(NOON, 746)), 749, "about to come: one minute");
+  assert.equal(ready("stib", 750), 740, "the timetable for the STIB");
+  assert.equal(ready("stib", 750, epochOf(NOON, 743), 4), 747, "no sooner than one can walk there");
+  assert.equal(ready("tec", 737), 737, "early: at once");
+  assert.equal(readyAt(firstLeg("tec"), {}, NOON, 0, noon), 740);
+});
+
+test("the first vehicle is part of the risk of a journey, a direct one too", () => {
+  const start = firstRisk(firstLeg("delijn", 40), {}, NOON, 0, noon);
+  assert.ok(start > 0 && start <= 0.2, `${start}`);
+  assert.ok(firstRisk(firstLeg("delijn"), {}, NOON, 0, noon) <= start, "surer at the start of the line");
+  assert.ok(firstRisk(firstLeg("delijn", 40), {}, NOON, 0, epochOf(NOON, 739)) > start, "just looked up: it may be gone");
+  assert.equal(firstRisk(firstLeg("delijn", 40), {}, NOON, 0, epochOf(NOON, 900)), start, "in the past: as any other day");
+  const direct = { legs: [firstLeg("delijn", 40)], transfers: [], walkStart: 0 };
+  assert.ok(Math.abs(changeRisks(direct, [{}], NOON, 0, noon).total - start) < 1e-9);
+  assert.equal(changeRisks(direct, [{}], NOON, 1, noon).total, 0, "behind the traveller");
 });

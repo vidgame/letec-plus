@@ -17,7 +17,7 @@ const LIVE: Record<string, unknown> = {
 /** The site with the three networks published; gives the addresses asked for the other two. */
 async function published(page: Page, chosen?: string[], live = true) {
   const asked: string[] = [];
-  await page.route("**/data/version.json*", async route => route.fulfill({ response: await route.fetch({ url: route.request().url().replace(/version\.json.*/, "version-networks.json") }) }));
+  await page.route("**/data/version.json*", route => route.continue({ url: route.request().url().replace(/version\.json.*/, "version-networks.json") }));
   await page.route(/\/v1\/(stib|delijn)\//, route => route.fulfill({ json: LIVE[new URL(route.request().url()).pathname.slice("/v1/".length)] }));
   page.on("request", r => { if (/\/(stib|delijn)\//.test(r.url())) asked.push(new URL(r.url()).pathname); });
   if (live) await page.addInitScript(until => localStorage.setItem("letec.live", String(until)), NOW.getTime() + 60_000 * 20);

@@ -24,11 +24,11 @@ import { toast } from "./toast.ts";
 import { legClass, legColor, routeColour, vehicleColour } from "./palette.ts";
 import { debounced, searchAddresses, type FoundPlace } from "./places.ts";
 import {
-  centreOf, journeyKey, journeyWalk, MAX_TRANSFERS, placeFromPlace, placeFromPoint, loadJourney, placeFromRef, plan, planArriving, type PlaceRef, type SavedJourney, sortJourneys,
+  centreOf, journeyKey, journeyWalk, MAX_TRANSFERS, placeFromPlace, placeFromPoint, loadJourney, outlookOf, placeFromRef, plan, planArriving, type PlaceRef, type SavedJourney, score, sortJourneys,
   type Journey, type Leg, type Place, type Sort,
 } from "./planner.ts";
-import { gpsLive } from "./gps.ts";
-import { realTimes, type LiveAnswers } from "./ontime.ts";
+import { realTimes, tripLive, type LiveAnswers } from "./ontime.ts";
+import { changeRisks, DOUBT, HARMLESS, HIGH, isRisky, nextAfter, oneIn, readyAt, type ChangeRisk, type Next } from "./risk.ts";
 import { alerts, knownTripUpdates, liveAnswers, liveTimes, OFF, status, tripUpdates, updateKey, vehicles, type Live } from "./realtime.ts";
 import { addDays, brusselsNow, clock, epochOf } from "./time.ts";
 
@@ -568,7 +568,7 @@ async function tripView(routeIndex: number, patternIndex: number, tripId: string
   const draw = (updates: Awaited<ReturnType<typeof tripUpdates>>, buses?: Map<string, Vehicle>) => {
     if (!list.isConnected) return;
     const update = updates?.get(updateKey(selectedTrip!, date));
-    const live = update ? liveTimes(update, ids, trip.times, date) : gpsLive(s, pattern.stops, trip.times, date, buses?.get(selectedTrip!));
+    const live = tripLive(m, s, pattern.stops, trip.times, date, update, buses?.get(selectedTrip!));
     // On its way without a GPS position: the map shows where the timetable puts it.
     $("#estimated").textContent = live.some(Boolean) ? tr("Position d’après le retard en direct") : tr("Position estimée");
     // The STIB gives the positions of a line without saying which trip they are.
@@ -622,6 +622,8 @@ const journeyState: {
   from?: Place; to?: Place; results?: Journey[]; when?: string; note?: string; date?: string; sort: Sort; open?: string;
   /** "Arriver à" rather than "Partir à" (with `when`); `by` is the arrival time of the results shown, in minutes. */
   arrive?: boolean; by?: number;
+  /** The journey advised, so that it stays first through small changes of the live times. */
+  first?: string;
 } = { sort: "best" };
 /** What was in the two fields when a network was added (activate). */
 let typed: { from: string; to: string; active: "from" | "to" } | undefined;
@@ -779,13 +781,51 @@ const delayText = (delay: number) => delay > 0 ? `+${delay} min` : delay < 0 ? `
 /** Live times of a leg's boarding and alighting stops, in minutes on the journey's date. */
 function legLive(m: Meta, s: Stops, l: Leg, updates: Map<string, TripUpdate> | undefined, buses?: Map<string, Vehicle>): { dep?: Live; arr?: Live } {
   const id = fullTripId(m, l.route, l.trip);
-  const update = updates?.get(updateKey(id, l.date));
-  const bus = buses?.get(id);
-  const live = update ? liveTimes(update, [...l.pattern.stops].map(i => fullStopId(m, s, i)), l.trip.times, l.date)
-    : bus && (!bus.trip.startDate || bus.trip.startDate === l.date.replace(/-/g, "")) ? gpsLive(s, l.pattern.stops, l.trip.times, l.date, bus) : [];
+  const live = tripLive(m, s, l.pattern.stops, l.trip.times, l.date, updates?.get(updateKey(id, l.date)), buses?.get(id));
   const shift = (x?: Live) => x && { ...x, minutes: x.minutes - l.shift };
   return { dep: shift(live[l.from]), arr: shift(live[l.to]) };
 }
+
+/** The vehicle after each doubtful change, looked up once: null when there is none. */
+const nexts = new Map<string, Next | null>();
+const nextKey = (l: Leg, date: string) => `${date}|${l.route.index}|${l.pattern.index}|${l.trip.id}|${l.from}|${l.to}|${l.shift}`;
+/** `lost`: the minutes that missing it costs, by the next vehicle or any other way on; Infinity without any, undefined while unknown. */
+type Risk = ChangeRisk & { next?: Next | null; back?: number; lost?: number; risky: boolean };
+
+/** The risk of the first vehicle and of each change of a journey, from leg `first` on, and of all together; `missing` gets the legs whose next vehicle is still to be looked up. */
+function journeyRisks(j: Journey, date: string, lives: { dep?: Live; arr?: Live }[], missing?: Leg[], first = 0): { start: Risk; risks: Risk[]; total: number; costly: number; off: number } {
+  const { start, changes, total, off } = changeRisks(j, lives, date, first);
+  const cost = (r: ChangeRisk, after: Leg, back: number | undefined): Risk => {
+    const next = nexts.get(nextKey(after, date));
+    if (next === undefined && (r.broken || r.chance >= DOUBT)) missing?.push(after);
+    const ways = [next === null ? Infinity : next?.lost, back === undefined ? undefined : Math.max(0, back - j.arrive)].filter(x => x !== undefined);
+    const lost = ways.length ? Math.min(...ways) : undefined;
+    return { ...r, next, back, lost, risky: isRisky(r, lost) };
+  };
+  const risks = changes.map((r, i) => cost(r, j.legs[i + 1], j.transfers[i].back));
+  const away = { chance: start, broken: false }, own = j.legs.length ? cost(away, j.legs[0], j.back) : { ...away, risky: false };
+  // The chance that one of those that cost something is missed.
+  const costly = 1 - [own, ...risks].reduce((ok, r) => r.lost !== undefined && r.lost < HARMLESS ? ok : ok * (1 - r.chance), 1);
+  return { start: own, total, costly, off, risks };
+}
+
+/** Reads the timetables of these lines (the journey uses them already); true when something new is known. */
+async function findNexts(m: Meta, s: Stops, legs: Leg[], date: string): Promise<boolean> {
+  const found = await Promise.all(legs.map(async l => {
+    try { nexts.set(nextKey(l, date), await nextAfter(m, s, l, date)); return true; } catch { return false; } // offline: not known
+  }));
+  return found.some(Boolean);
+}
+
+const missedText = (r: Risk) => r.broken ? tr("D’après le direct, elle sera ratée.") : tr("Elle est ratée environ 1 fois sur {0}.", oneIn(r.chance));
+/** How often the whole journey goes as planned. */
+const successText = (total: number) => total < 0.05 ? tr("Ce trajet se passe comme prévu plus de 9 fois sur 10.")
+  : tr("Ce trajet se passe comme prévu environ {0} fois sur 10.", Math.max(0, Math.min(9, Math.round(10 * (1 - total)))));
+/** What comes after a missed vehicle: the next one of its line, or another way on when that is sooner. */
+const nextText = (l: Leg, { next, back, lost }: Risk) => back !== undefined && lost !== undefined && (next === null || (next && next.lost > lost + 2))
+  ? tr("Sinon, par un autre trajet : arrivée vers {0}, {1} plus tard.", clock(back), duration(lost))
+  : next === undefined ? "" : next === null ? tr("Pas d’autre {0} dans les 3 heures qui suivent.", lineName(l.route))
+  : tr("{0} suivant : {1}, arrivée {2} min plus tard.", lineName(l.route), clock(next.depart), next.lost);
 
 /** The place's position, for the walks drawn at both ends of a journey. */
 function endPoint(s: Stops, place: Place | undefined): [number, number] | undefined {
@@ -1061,7 +1101,7 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
     const buses = results.filter(j => j.legs.length);
     journeyState.results = results;
     journeyState.date = date;
-    journeyState.open = undefined;
+    journeyState.open = journeyState.first = undefined;
     // Late in the evening, the first journeys found may be tomorrow's.
     journeyState.by = arrive ? h * 60 + mi : undefined;
     journeyState.note = arrive ? tr("Pour arriver au plus tard à {0} : les départs les plus tardifs d’abord.", clock(h * 60 + mi))
@@ -1138,7 +1178,17 @@ function renderJourneys(m: Meta, s: Stops, updates?: Map<string, TripUpdate>, bu
   const arriveBy = journeyState.by !== undefined;
   const labels = SORTS.map(([key, label]): [Sort, string] => [key, arriveBy && key === "arrival" ? tr("Départ le plus tard") : label]);
   sorts.innerHTML = labels.map(([key, label]) => `<button class="chip${journeyState.sort === key ? " on" : ""}" data-sort="${key}" aria-pressed="${journeyState.sort === key}">${esc(label)}</button>`).join("");
-  const list = sortJourneys(all, journeyState.sort, arriveBy).slice(0, 8);
+  // What to expect of each one moves with the live times: so does the order.
+  const day = journeyState.date ?? brusselsNow().date;
+  if (updates) for (const j of all) if (j.legs.length) {
+    const { start, risks, off } = journeyRisks(j, day, j.legs.map(l => legLive(m, s, l, updates, buses)));
+    j.outlook = outlookOf(j, start.chance, risks, off);
+  }
+  const list = sortJourneys(all, journeyState.sort, journeyState.by).slice(0, 8);
+  // The one advised gives way to another only when that one is clearly better: no swapping back and forth.
+  const kept = list.findIndex(j => journeyKey(j) === journeyState.first);
+  if (journeyState.sort === "best" && !arriveBy && kept > 0 && score(list[kept]) < score(list[0]) + 3) list.unshift(...list.splice(kept, 1));
+  journeyState.first = journeyState.sort === "best" && list.length ? journeyKey(list[0]) : undefined;
   const sortLabel = labels.find(([key]) => key === journeyState.sort)?.[1] ?? "";
   if (!list.length) {
     box.innerHTML = `<p class="empty">${tr(arriveBy ? "Aucun itinéraire trouvé pour arriver à cette heure (8 h de trajet au plus), avec {0} correspondances au maximum. Essayez une autre heure ou un arrêt proche."
@@ -1149,29 +1199,48 @@ function renderJourneys(m: Meta, s: Stops, updates?: Map<string, TripUpdate>, bu
   const to = journeyState.to, from = journeyState.from;
   // Live refreshes redraw the list: keep the keyboard focus on the same journey and control.
   const active = document.activeElement as HTMLElement | null;
-  const activeKey = active && box.contains(active) ? active.closest<HTMLElement>("details")?.dataset.key : undefined;
+  const activeKey = active && box.contains(active) ? active.closest<HTMLElement>("details")?.dataset.key ?? active.dataset.map ?? active.dataset.follow : undefined;
+  const activeQuick = !!active?.closest(".quick");
   const activePart = active?.matches("summary") ? "summary" : active?.matches("[data-map]") ? "[data-map]" : active?.matches("[data-follow]") ? "[data-follow]" : active?.matches("a") ? "a" : undefined;
+  const date = journeyState.date ?? brusselsNow().date, missing: Leg[] = [];
+  const seen = list.map(j => {
+    const lives = j.legs.map(l => legLive(m, s, l, updates, buses));
+    return { lives, ...journeyRisks(j, date, lives, missing), cancelled: lives.some(x => x.dep?.cancelled || x.dep?.skipped || x.arr?.skipped) };
+  });
+  if (missing.length) {
+    const results = journeyState.results;
+    findNexts(m, s, missing, date).then(news => { if (news && box.isConnected && journeyState.results === results) renderJourneys(m, s, updates, buses); });
+  }
+  /** Instead of a journey with a change, or its first vehicle, at risk (`risks`): the first to arrive without one, if it does better than missing the change. */
+  const saferThan = (j: Journey, risks: Risk[]) => {
+    const lost = Math.max(0, ...risks.filter(r => r.risky || r.chance >= DOUBT).map(r => r.lost ?? 0));
+    return list.filter((o, i) => o !== j && !seen[i].cancelled && !seen[i].start.risky && !seen[i].risks.some(r => r.risky) && seen[i].costly < HIGH && o.arrive < j.arrive + lost).sort((a, b) => a.arrive - b.arrive)[0];
+  };
   box.innerHTML = list.map((j, n) => {
     const key = journeyKey(j);
-    const lives = j.legs.map(l => legLive(m, s, l, updates, buses));
+    const { lives, start, risks, total, costly, cancelled } = seen[n];
     const firstDep = lives[0]?.dep, lastArr = lives[lives.length - 1]?.arr;
-    const departLive = firstDep && !firstDep.cancelled && !firstDep.skipped ? firstDep.minutes - j.walkStart : undefined;
+    // When to leave: before a late vehicle does, for it may make up some of its delay.
+    const ready = firstDep && !firstDep.cancelled && !firstDep.skipped ? readyAt(j.legs[0], lives[0], date, j.walkStart) : undefined;
+    const departLive = ready !== undefined ? ready - j.walkStart : undefined;
     const arriveLive = lastArr && !lastArr.cancelled && !lastArr.skipped ? lastArr.minutes + j.walkEnd : undefined;
-    const cancelled = lives.some(x => x.dep?.cancelled || x.dep?.skipped || x.arr?.skipped);
-    // A change is at risk when the first bus, late, arrives after the second one leaves (walk included).
-    const risky = j.transfers.some((t, i) => {
-      const arrive = lives[i].arr?.minutes ?? j.legs[i].arrive, leave = lives[i + 1].dep?.minutes ?? j.legs[i + 1].depart;
-      return arrive + t.walk > leave;
-    });
+    const broken = risks.some(r => r.broken), risky = risks.filter(r => r.risky);
     const delay = firstDep ? Math.round(firstDep.delay / 60) : undefined;
     const liveTag = cancelled ? `<span class="tag bad">${tr("Course supprimée")}</span>`
-      : risky ? `<span class="tag bad">${tr("Correspondance compromise")}</span>`
+      : broken ? `<span class="tag bad">${tr("Correspondance compromise")}</span>`
       : delay !== undefined ? `<span class="tag ${delayClass(delay)}">${tr("Départ {0}", delayText(delay))}</span>` : "";
+    const doubtful = start.risky || risky.length > 0 || costly >= HIGH;
+    const riskTag = !cancelled && !broken && doubtful
+      ? `<span class="tag risk">${icon("alert")} ${tr(start.chance >= DOUBT || !risks.length ? "Trajet risqué · un départ raté 1 fois sur {0}" : risks.length > 1 ? "Correspondances risquées · une ratée 1 fois sur {0}" : "Correspondance risquée · ratée 1 fois sur {0}", oneIn(costly))}</span>` : "";
+    const safer = !cancelled && doubtful ? saferThan(j, [start, ...risks]) : undefined;
     const times = `${clock(departLive ?? j.depart)} → ${clock(arriveLive ?? j.arrive)}`;
     const strip = j.legs.length
       ? j.legs.map((l, i) => `<span class="legchip ${legClass(i)}">${badge(l.route, "mini")}</span>`).join(`<span class="legsep" aria-hidden="true">›</span>`)
       : `<span class="legchip walkchip">${icon("walk")}</span>`;
     const walkTotal = journeyWalk(j);
+    const early = ready !== undefined && Math.round(firstDep!.minutes) - Math.round(ready) >= 1;
+    const startNote = (early ? `<small>${tr("Soyez à l’arrêt vers {0} : le retard peut se réduire.", clock(ready))}</small>` : "")
+      + (start.risky && !cancelled ? `<small class="late">${tr("Ce départ est raté environ 1 fois sur {0}.", oneIn(start.chance))} ${nextText(j.legs[0], start)}</small>` : "");
     const steps: string[] = [];
     const stopName = (stop: number) => esc(s.name[stop]);
     if (!j.legs.length) {
@@ -1180,39 +1249,41 @@ function renderJourneys(m: Meta, s: Stops, updates?: Map<string, TripUpdate>, bu
     j.legs.forEach((l, i) => {
       const color = legClass(i), live = lives[i];
       const boardStop = l.pattern.stops[l.from], alightStop = l.pattern.stops[l.to];
-      if (i === 0 && j.walkStart > 0) steps.push(`<li class="walk"><span class="at">${clock(j.depart)}</span><span class="name">${tr("À pied jusqu’à {0}", stopName(boardStop))}<small>${tr("env. {0} min", j.walkStart)}</small></span></li>`);
+      if (i === 0 && j.walkStart > 0) steps.push(`<li class="walk"><span class="at">${clock(departLive ?? j.depart)}</span><span class="name">${tr("À pied jusqu’à {0}", stopName(boardStop))}<small>${tr("env. {0} min", j.walkStart)}</small></span></li>`);
       if (i > 0) {
         const t = j.transfers[i - 1];
-        const arrive = lives[i - 1].arr?.minutes ?? j.legs[i - 1].arrive, leave = live.dep?.minutes ?? l.depart;
-        const late = arrive + t.walk > leave;
-        steps.push(`<li class="walk"><span class="at"></span><span class="name">${late ? `<b class="very-late">${tr("Correspondance compromise par le retard")}</b>` : tr("Correspondance · {0} min d’attente", t.wait)}<small>${t.walk ? tr("{0} min à pied ({1} m) jusqu’à {2}", t.walk, t.meters, stopName(boardStop)) : tr("au même arrêt")}</small></span></li>`);
+        const r = risks[i - 1];
+        steps.push(`<li class="walk"><span class="at"></span><span class="name">${r.broken ? `<b class="very-late">${tr("Correspondance compromise par le retard")}</b>` : tr("Correspondance · {0} min d’attente", t.wait)}<small>${t.walk ? tr("{0} min à pied ({1} m) jusqu’à {2}", t.walk, t.meters, stopName(boardStop)) : tr("au même arrêt")}</small>${r.risky ? `<small class="${r.broken ? "very-late" : "late"}">${esc(`${missedText(r)} ${nextText(l, r)}`.trim())}</small>` : ""}</span></li>`);
       }
       const ride = l.arrive - l.depart, count = l.to - l.from;
-      steps.push(`<li class="board ${color}">${atCell(l.depart, live.dep)}<span class="name">${tr("Monter à {0}", stopName(boardStop))}</span></li>`);
+      steps.push(`<li class="board ${color}">${atCell(l.depart, live.dep)}<span class="name">${tr("Monter à {0}", stopName(boardStop))}${i ? "" : startNote}</span></li>`);
       steps.push(`<li class="leg ${color}"><span class="at"></span><a class="name" href="#t/${l.route.index}/${l.pattern.index}/${encodeURIComponent(l.trip.id)}/${l.date}/${l.from}">${badge(l.route, "mini")}<span>${tr("Direction {0}", esc(headsignOf(s, l.pattern)))}<small>${netTag(l.route.net)}${trn(count, "{0} arrêt", "{0} arrêts")} · ${duration(ride)}${(live.dep ?? live.arr)?.gps ? tr(" · estim. GPS") : (live.dep ?? live.arr)?.carried ? tr(" · estimation") : live.dep || live.arr ? tr(" · direct") : tr(" · prévu")}</small></span></a>${icon("chevron")}</li>`);
       steps.push(`<li class="alight ${color}">${atCell(l.arrive, live.arr)}<span class="name">${tr("Descendre à {0}", stopName(alightStop))}</span></li>`);
     });
     if (j.legs.length && j.walkEnd > 0) steps.push(`<li class="walk"><span class="at">${clock(arriveLive ?? j.arrive)}</span><span class="name">${tr("À pied jusqu’à {0}", esc(to?.label ?? tr("la destination")))}<small>${tr("env. {0} min", j.walkEnd)}</small></span></li>`);
+    // At the top of an open journey, and under the first one while it is closed: no need to open it to be guided.
+    const actions = `${safer ? `<button class="outline safer" data-safer="${esc(journeyKey(safer))}">${icon("check")} ${tr("Plus sûr : {0} → {1}", clock(safer.depart), clock(safer.arrive))}</button>` : ""}
+        <button class="outline" data-map="${esc(key)}">${icon("pin")} ${tr("Voir sur la carte")}</button>
+        ${!j.legs.length ? "" : followable(j) ? `<button class="go-here" data-follow="${esc(key)}">${icon("directions")} ${tr("Lancer le suivi")}</button>`
+          : `<p class="muted small">${tr("Le suivi pas à pas se lance au plus tôt 6 h avant le départ.")}</p>`}`;
     return `
     <details class="journey" data-key="${esc(key)}"${journeyState.open === key ? " open" : ""}>
       <summary>
         <span class="grow"><b>${times}</b>
           <small>${duration((arriveLive ?? j.arrive) - (departLive ?? j.depart))} · ${changes(j)}${j.legs.length && walkTotal ? ` · ${tr("{0} min à pied", walkTotal)}` : ""}</small>
-          <span class="tags">${n === 0 ? `<span class="tag best">${esc(sortLabel)}</span>` : ""}${liveTag}</span></span>
+          <span class="tags">${n === 0 ? `<span class="tag best">${esc(sortLabel)}</span>` : ""}${liveTag}${riskTag}</span></span>
         <span class="legs">${strip}</span>
       </summary>
+      <div class="jactions">${actions}</div>
+      ${j.legs.length && !broken && !cancelled ? `<p class="legend chances">${successText(total)}</p>` : ""}
       <ol class="timeline jl">${steps.join("")}</ol>
       <p class="legend">${tr(j.legs.length ? "Sur la carte : une couleur par étape, les pointillés pour la marche, et les bus du trajet en direct." : "Sur la carte : une couleur par étape, les pointillés pour la marche.")}</p>
-      <div class="jactions">
-        <button class="outline" data-map>${icon("pin")} ${tr("Voir sur la carte")}</button>
-        ${j.legs.length && followable(j) ? `<button class="go-here" data-follow>${icon("directions")} ${tr("Lancer le suivi")}</button>` : ""}
-      </div>
-    </details>`;
+    </details>${n === 0 ? `<div class="jactions quick">${actions}</div>` : ""}`;
   }).join("");
 
   if (activeKey && activePart) {
     const details = [...box.querySelectorAll<HTMLElement>("details")].find(d => d.dataset.key === activeKey);
-    details?.querySelector<HTMLElement>(activePart)?.focus({ preventScroll: true });
+    (activeQuick ? box.querySelector(".quick") : details)?.querySelector<HTMLElement>(activePart)?.focus({ preventScroll: true });
   }
   const byKey = new Map(list.map(j => [journeyKey(j), j]));
   box.querySelectorAll<HTMLDetailsElement>("details").forEach(d => d.addEventListener("toggle", () => {
@@ -1223,13 +1294,20 @@ function renderJourneys(m: Meta, s: Stops, updates?: Map<string, TripUpdate>, bu
     drawJourney(s, byKey.get(d.dataset.key!)!, from, to);
   }));
   box.querySelectorAll<HTMLButtonElement>("[data-map]").forEach(b => b.addEventListener("click", () => {
-    const j = byKey.get(b.closest<HTMLElement>("details")!.dataset.key!)!;
+    const key = b.dataset.map!;
     if (!wide()) setSheet("half");
-    drawJourney(s, j, from, to);
-    b.closest("details")!.scrollIntoView({ block: "start" });
+    drawJourney(s, byKey.get(key)!, from, to);
+    [...box.querySelectorAll<HTMLElement>("details")].find(d => d.dataset.key === key)?.scrollIntoView({ block: "start" });
+  }));
+  box.querySelectorAll<HTMLButtonElement>("[data-safer]").forEach(b => b.addEventListener("click", () => {
+    const other = [...box.querySelectorAll<HTMLDetailsElement>("details")].find(d => d.dataset.key === b.dataset.safer);
+    if (!other) return;
+    other.open = true;
+    other.querySelector("summary")!.focus({ preventScroll: true });
+    other.scrollIntoView({ block: "start" });
   }));
   box.querySelectorAll<HTMLButtonElement>("[data-follow]").forEach(b => b.addEventListener("click", () => {
-    startFollow(byKey.get(b.closest<HTMLElement>("details")!.dataset.key!)!);
+    startFollow(byKey.get(b.dataset.follow!)!);
   }));
   sorts.querySelectorAll<HTMLButtonElement>("[data-sort]").forEach(b => b.addEventListener("click", () => {
     journeyState.sort = b.dataset.sort as Sort;
@@ -1978,10 +2056,42 @@ async function followView() {
     const m = await meta();
     const live = step.kind === "ride" ? legLive(m, s, f.journey.legs[step.leg], followUpdates, followBuses).arr : undefined;
     f.progress(live && !live.cancelled ? live.minutes : undefined);
+    const missing: Leg[] = [];
+    followRisk(f, m, s, missing);
+    if (missing.length) await findNexts(m, s, missing, f.state.date);
+    if (follower !== f) return;
+    const danger = followRisk(f, m, s);
+    if (danger) {
+      const l = f.journey.legs[danger.change + 1];
+      f.warn(danger.change, danger.risk.broken, danger.risk.broken ? tr("Correspondance compromise") : tr("Correspondance risquée"),
+        `${lineName(l.route)}, ${s.name[l.pattern.stops[l.from]]}. ${missedText(danger.risk)} ${nextText(l, danger.risk)}`.trim());
+    }
     if (hash() === "#s") drawFollow(f);
   };
   tick();
   poll(tick, 15_000);
+}
+
+/** The first change ahead worth a warning, seen from the step the traveller is at. */
+function followRisk(f: Follower, m: Meta, s: Stops, missing?: Leg[]): { change: number; risk: Risk } | undefined {
+  const step = f.step, j = f.journey;
+  const leg = step.kind === "arrive" || step.leg < 0 ? j.legs.length : step.leg;
+  if (leg >= j.legs.length) return undefined;
+  const { risks } = journeyRisks(j, f.state.date, j.legs.map(l => legLive(m, s, l, followUpdates, followBuses)), missing, leg);
+  const change = risks.findIndex((r, i) => i >= leg && r.risky);
+  return change < 0 ? undefined : { change, risk: risks[change] };
+}
+
+/** Another journey for what is left: from the next stop to get off at, or from the stop where the traveller waits. */
+async function planAgain(f: Follower, m: Meta, s: Stops) {
+  const step = f.step;
+  if (step.kind === "arrive" || step.leg < 0) return;
+  const l = f.journey.legs[step.leg], riding = step.kind === "ride";
+  const [from, to] = await Promise.all([placeFromPlace(s.place[l.pattern.stops[riding ? l.to : l.from]]), placeFromPoint(f.state.to.label, f.state.to.lat, f.state.to.lon)]);
+  const at = riding ? f.at(step.leg, "to", legLive(m, s, l, followUpdates, followBuses).arr?.minutes) : 0;
+  const when = at > Date.now() ? brusselsNow(at) : undefined;
+  Object.assign(journeyState, { from, to, results: undefined, open: undefined, arrive: false, by: undefined, when: when && `${when.date}T${clock(when.minutes)}` });
+  go("#j");
 }
 
 /** What a step says, as in the Android app ("Montez à…", "Préparez-vous à descendre à…"). */
@@ -2035,6 +2145,11 @@ async function drawFollow(f: Follower) {
   const said = `${index}|${f.approach ?? ""}`;
   if (said !== lastFollowAnnounce) { lastFollowAnnounce = said; announce(tr("Étape {0} sur {1} : {2}.", index + 1, total, text.title)); }
   const upcoming = f.steps.slice(index + 1).map(x => { const t = stepText(f, x, m, s); return `<li class="${t.color ?? ""}">${icon(t.icon)}<span>${esc(t.title)}</span></li>`; }).join("");
+  const danger = followRisk(f, m, s), riskLeg = danger && f.journey.legs[danger.change + 1];
+  const warning = danger && riskLeg ? `<div class="risk-card${danger.risk.broken ? " broken" : ""}">${icon("alert")}<div class="grow">
+        <p><b>${danger.risk.broken ? tr("Correspondance compromise") : tr("Correspondance risquée")}</b> · ${esc(`${lineName(riskLeg.route)}, ${s.name[riskLeg.pattern.stops[riskLeg.from]]}`)}</p>
+        <p>${esc(`${missedText(danger.risk)} ${nextText(riskLeg, danger.risk)}`.trim())}</p>
+        <button id="plan-again" class="outline">${icon("directions")} ${tr("Chercher un autre trajet")}</button></div></div>` : "";
   const keepPanel = view.querySelector(".follow") !== null;
   const html = `${keepPanel ? "" : head(tr("Suivi d’itinéraire"))}
     <div class="pad follow">
@@ -2043,6 +2158,7 @@ async function drawFollow(f: Follower) {
         <span class="step-icon">${icon(text.icon)}</span>
         <div class="grow"><p class="step-title">${esc(text.title)}</p>${text.lines.map(x => `<p class="step-line">${esc(x)}</p>`).join("")}</div>
       </div>
+      ${warning}
       <button id="step-next" class="go-here wide-btn">${icon(step.kind === "arrive" ? "check" : "next")} ${esc(text.action)}</button>
       <p class="note">${f.positionError ? esc(f.positionError) : f.fix ? (f.automatic ? `${icon("locate")} ${tr("Position suivie : les étapes avancent toutes seules. Gardez cette page ouverte.")}` : `${icon("locate")} ${tr("Position suivie.")}`) : tr("Recherche de votre position…")}</p>
       ${upcoming ? `<h3>${tr("Ensuite")}</h3><ol class="steps">${upcoming}</ol>` : ""}
@@ -2056,6 +2172,7 @@ async function drawFollow(f: Follower) {
     if (f.step.kind === "arrive") { stopFollow(); go("#"); return; }
     f.next();
   });
+  document.getElementById("plan-again")?.addEventListener("click", () => planAgain(f, m, s));
   $("#follow-stop").addEventListener("click", () => { stopFollow(); go("#j"); });
 }
 
