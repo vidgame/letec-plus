@@ -144,7 +144,7 @@ Le même workflow publie le site sur le Worker `letec` (`web/wrangler.jsonc`, fi
 
 1. **Cloudflare → Workers et Pages** : créer le Worker `letec`, puis dans **Paramètres → Compilations → Jeton API pour CI/CD externe**, créer un jeton limité à ce Worker.
 2. **GitHub → Settings → Secrets and variables → Actions** : deux secrets, `CLOUDFLARE_API_TOKEN` (ce jeton) et `CLOUDFLARE_ACCOUNT_ID` (l’identifiant du compte).
-3. Lancer **Actions → Site web → Run workflow**, vérifier l’adresse `workers.dev`, puis ajouter le domaine personnalisé `halte.norlide.com` au Worker (**Paramètres → Domaines et routes → Ajouter → Domaine personnalisé**).
+3. Lancer **Actions → Site web → Run workflow**, puis ajouter le domaine personnalisé `halte.norlide.com` au Worker (**Paramètres → Domaines et routes → Ajouter → Domaine personnalisé**). L’adresse `workers.dev` de ce Worker est coupée (`web/wrangler.jsonc`) ; celles de `letec-relay` et `halte-post` servent et restent.
 
 Les favoris sont enregistrés par adresse : ceux de `vidgame.github.io` ne suivent pas.
 
