@@ -268,6 +268,7 @@ The last command must return the new `update.json`. Do not mark the release as a
 - `app/src/main/java/be/letecplus/tec/`: TEC data, GTFS in SQLite, live data, journey planning
 - `app/src/main/java/be/letecplus/`: the Android screens. Their state and rules go into plain Kotlin classes, tested without Android (for example `tec/JourneyFollowState.kt` for journey tracking and `PanelMotion.kt` for the sliding panels), and the screens only build the views. Keep new files under about 800 lines.
 - `server/`: live data relay (Python or Cloudflare Worker) and timetable publication on GitHub Pages
+- `docs/algorithme-itineraires.md`: how the website searches, rates and picks journeys, the experiments behind its settings and how to repeat them (in French)
 - `docs/prevision-retards.md`: delay prediction (history collected by the Cloudflare relay, weekly export and evaluation by the « Retards TEC » workflow; in French)
 
 ## Data
