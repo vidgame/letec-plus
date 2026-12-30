@@ -158,7 +158,7 @@ export function lijnVehicles(m: Meta, s: Stops, data: LijnTrips, now = Date.now(
     const [a, b] = [served[next - 1], served[next]], from = at.get(`delijn:${a[1]}`)?.[0], to = at.get(`delijn:${b[1]}`)?.[0];
     if (from === undefined || to === undefined) continue;
     const f = b[2] > a[2] ? Math.min(1, Math.max(0, (seconds - a[2]) / (b[2] - a[2]))) : 0;
-    out.push({ id: `delijn|${id}|${startDate}`, label: "", estimated: true, timestamp: data.t, stopSequence: b[0],
+    out.push({ id: `delijn|${id}|${startDate}`, label: "", estimated: true, delay: b[3], timestamp: data.t, stopSequence: b[0],
       lat: s.lat[from] + f * (s.lat[to] - s.lat[from]), lon: s.lon[from] + f * (s.lon[to] - s.lon[from]),
       trip: { tripId: n.trip + id, startDate, routeId: n.route + id.split("_")[0], canceled: false } });
   }

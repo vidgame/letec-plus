@@ -108,7 +108,7 @@ test("De Lijn: short trip ids, and vehicles between two stops", async () => {
   assert.deepEqual(live.map(x => x && [x.minutes, x.skipped]), [[481, false], [485, false], [490, true]]);
   const [v, ...others] = lijnVehicles(m, s, data, at(483));
   assert.equal(others.length, 0);
-  assert.deepEqual([+v.lat.toFixed(4), v.estimated, v.stopSequence], [50.805, true, 2]);
+  assert.deepEqual([+v.lat.toFixed(4), v.estimated, v.stopSequence, v.delay], [50.805, true, 2, 0]);
   assert.equal(lijnVehicles(m, s, data, at(490)).length, 0, "arrived");
 });
 

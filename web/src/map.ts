@@ -51,16 +51,17 @@ function outline(g: CanvasRenderingContext2D, net: string, radius: number, y = 1
   } else g.arc(16, y, radius, 0, Math.PI * 2);
 }
 
-/** Map images "letec-<network>-<kind>", "-est" (timetable estimate, with a clock, as the app's ic_tec_bus_estimated), "-sel"
- * (selected) and "-sel-est", drawn at 2x for sharp screens. The
+/** Map images "letec-<network>-<kind>", "-est" (timetable estimate, with a clock, as the app's ic_tec_bus_estimated), "-live" (placed from
+ * its live delay, with a green dot), "-sel" (selected), "-sel-est" and "-sel-live", drawn at 2x for sharp screens. The
  * prefix matters: the base map style has images of its own called "bus" and "tram". */
 function vehicleIcons(): [string, ImageData][] {
   const out: [string, ImageData][] = [];
   for (const net of chosenNetworks()) for (const kind of Object.keys(GLYPHS) as VehicleKind[]) {
     const own = vehicleColour(net, kind);
-    // Yellow does not show on white: De Lijn's is black on yellow, estimated or not (it publishes no position).
+    // Yellow does not show on white: De Lijn's is black on yellow, pale when it is only the timetable's.
     const yellow = net === "delijn", colour = yellow ? LIJN_INK : own;
-    for (const [suffix, fill, ring, glyph] of [["", own, yellow ? LIJN_INK : "#ffffff", yellow ? LIJN_INK : "#ffffff"], ["-est", yellow ? own : "#ffffff", colour, colour], ["-sel", PRIMARY, "#ffffff", "#ffffff"], ["-sel-est", PRIMARY, "#ffffff", "#ffffff"]]) {
+    for (const [suffix, fill, ring, glyph] of [["", own, yellow ? LIJN_INK : "#ffffff", yellow ? LIJN_INK : "#ffffff"], ["-est", yellow ? "#fdf6cf" : "#ffffff", colour, colour],
+      ["-live", own, yellow ? LIJN_INK : "#ffffff", yellow ? LIJN_INK : "#ffffff"], ["-sel", PRIMARY, "#ffffff", "#ffffff"], ["-sel-est", PRIMARY, "#ffffff", "#ffffff"], ["-sel-live", PRIMARY, "#ffffff", "#ffffff"]]) {
       const outlined = suffix === "-est", clock = suffix.endsWith("-est");
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = 64;
@@ -78,6 +79,10 @@ function vehicleIcons(): [string, ImageData][] {
         g.beginPath(); g.arc(25.5, 25.5, 5.3, 0, Math.PI * 2); g.fillStyle = outlined ? colour : PRIMARY; g.fill();
         g.lineWidth = 1.6; g.strokeStyle = "#ffffff"; g.stroke();
         g.lineWidth = 1.3; g.lineCap = g.lineJoin = "round"; g.stroke(new Path2D("M25.5,22.8 V25.5 L27.3,26.6"));
+      }
+      if (suffix.endsWith("-live")) {
+        g.beginPath(); g.arc(25.5, 25.5, 4.6, 0, Math.PI * 2); g.fillStyle = "#12804a"; g.fill();
+        g.lineWidth = 1.8; g.strokeStyle = "#ffffff"; g.stroke();
       }
       out.push([`letec-${net}-${kind}${suffix}`, g.getImageData(0, 0, 64, 64)]);
     }
@@ -303,7 +308,7 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
         // Live positions above estimated ones.
         "symbol-sort-key": ["case", ["get", "faded"], 0, ["get", "estimated"], 1, 2],
         // The number as soon as the vehicle shows; where they crowd, the map leaves out those that would overlap.
-        "text-field": ["get", "line"], "text-font": ["Noto Sans Bold"], "text-size": ["interpolate", ["linear"], ["zoom"], 9, 11, 13.5, 12.5],
+        "text-field": ["get", "label"], "text-font": ["Noto Sans Bold"], "text-size": ["interpolate", ["linear"], ["zoom"], 9, 11, 13.5, 12.5],
         "text-anchor": "top", "text-offset": ["interpolate", ["linear"], ["zoom"], 8, ["literal", [0, 0.95]], 11, ["literal", [0, 1.2]], 14, ["literal", [0, 1.4]], 17, ["literal", [0, 1.55]]], "text-optional": true, "text-padding": 1,
       },
       paint: {

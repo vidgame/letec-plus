@@ -178,10 +178,11 @@ function liveCaption(features: Feature[], selection: boolean, problem: string | 
     const b = appMap.map.getBounds();
     seen = features.filter(f => b.contains((f.geometry as GeoJSON.Point).coordinates as [number, number]));
   }
-  const live = seen.filter(f => !f.properties.estimated).length, estimated = seen.length > live;
+  const tracked = seen.filter(f => f.properties.tracked).length, live = seen.filter(f => !f.properties.estimated).length - tracked, estimated = seen.length > live + tracked;
   if (problem === OFF) return estimated ? tr("Direct éteint · positions estimées") : OFF;
   if (problem) return estimated ? tr("Direct indisponible · positions estimées") : tr("Positions en direct indisponibles");
   if (live) return trn(live, "{0} véhicule en direct", "{0} véhicules en direct");
+  if (tracked) return trn(tracked, "{0} véhicule suivi d’après son retard", "{0} véhicules suivis d’après leur retard");
   return estimated ? tr("Aucun GPS visible · positions estimées") : tr("Aucun véhicule visible");
 }
 
@@ -222,21 +223,23 @@ async function refreshVehicles() {
 
 function drawVehicles(m: Meta, s: Stops, list: Vehicle[], day: DayTrips, wanted: number[] | undefined) {
   const byId = new Map(m.routes.map(r => [r.id, r]));
-  const feature = (id: string, tripId: string, r: Route | undefined, lon: number, lat: number, estimated: boolean): Feature => {
+  const feature = (id: string, tripId: string, r: Route | undefined, lon: number, lat: number, estimated: boolean, delay?: number): Feature => {
+    // Its network publishes its delay, not its position.
+    const tracked = delay !== undefined, late = Math.round((delay ?? 0) / 60);
     const kind = kindOf(r), selected = selectedTrips ? selectedTrips.has(tripId) : !!selectedTrip && tripId === selectedTrip;
     return {
       type: "Feature", geometry: { type: "Point", coordinates: [lon, lat] },
-      properties: { id, trip: tripId, trips: r ? day.trips(r.index) : 0, line: r?.short ?? "", kind, estimated, color: vehicleColour(r?.net ?? TEC, kind),
-        icon: `${r?.net ?? TEC}-${kind}` + (selected ? "-sel" : "") + (estimated ? "-est" : ""), selected, faded: !!selectedTrip && !selected && !!tripId },
+      properties: { id, trip: tripId, trips: r ? day.trips(r.index) : 0, line: r?.short ?? "", label: (r?.short ?? "") + (late ? ` ${late > 0 ? "+" : "−"}${Math.abs(late)}` : ""), kind, estimated, tracked, color: vehicleColour(r?.net ?? TEC, kind),
+        icon: `${r?.net ?? TEC}-${kind}` + (selected ? "-sel" : "") + (estimated ? "-est" : tracked ? "-live" : ""), selected, faded: !!selectedTrip && !selected && !!tripId },
     };
   };
   const trips = selectedTrips;
   const shown = trips ? list.filter(v => trips.has(v.trip.tripId)) : selectedRoute ? list.filter(v => v.trip.routeId === selectedRoute) : list;
-  const features = shown.map(v => feature(v.id, v.trip.tripId, byId.get(v.trip.routeId), v.lon, v.lat, !!v.estimated));
+  const features = shown.map(v => feature(v.id, v.trip.tripId, byId.get(v.trip.routeId), v.lon, v.lat, !!v.estimated && v.delay === undefined, v.delay));
   // The others are placed from the timetable, unless a GPS position shows them already or the TEC cancelled them.
   const updates = knownTripUpdates();
-  const live = shown.filter(v => !v.estimated).length;
-  let estimated = shown.length - live;
+  const live = shown.filter(v => !v.estimated).length, tracked = features.filter(f => f.properties.tracked).length;
+  let estimated = shown.length - live - tracked;
   // The STIB does not say which trip a vehicle runs: it stands for its whole line, but not for the trip of a journey.
   for (const e of withoutLive(day.at(s, brusselsNow().seconds, wanted), trips ? list.filter(v => v.trip.tripId) : list)) {
     const { tripId } = e;
@@ -253,6 +256,7 @@ function drawVehicles(m: Meta, s: Stops, list: Vehicle[], day: DayTrips, wanted:
   const where = trips ? tr(" sur ce trajet") : selectedRoute ? tr(" sur cette ligne") : "";
   $("#vehicles-label").textContent = `${tr("Véhicules")}${line ? ` · ${line}` : ""}`;
   $("#vehicles-chip").title = (problem ?? trn(live, "{0} véhicule en direct", "{0} véhicules en direct") + where) +
+    (tracked ? ` · ${trn(tracked, "{0} véhicule placé d’après son retard en direct (point vert)", "{0} véhicules placés d’après leur retard en direct (point vert)")}` : "") +
     (estimated ? ` · ${trn(estimated, "{0} véhicule estimé d’après les horaires (icône avec horloge)", "{0} véhicules estimés d’après les horaires (icône avec horloge)")}` : "");
   drawLiveCaption = () => { $("#live").textContent = liveCaption(features, selection, list.length ? undefined : problem); };
   drawLiveCaption();
@@ -1393,7 +1397,7 @@ const isOff = (id: string) => publishedNetworks.some(n => n.id === id) && !chose
 const NETWORK_NOTES: Record<string, { where: string; live: string }> = {
   tec: { where: tr("Bus et métro de Charleroi, tram de Liège : la Wallonie"), live: tr("Positions des véhicules en direct (GPS du réseau).") },
   stib: { where: tr("Métro, tram et bus de Bruxelles"), live: tr("Positions des véhicules en direct (GPS du réseau).") },
-  delijn: { where: tr("Bus et tram de Flandre"), live: tr("Pas de position publiée : les véhicules sont placés d’après leurs passages annoncés, avec une petite horloge.") },
+  delijn: { where: tr("Bus et tram de Flandre"), live: tr("Pas de position publiée : les véhicules sont placés d’après leur retard en direct (point vert, avec les minutes de retard) ou, à défaut, d’après l’horaire (petite horloge).") },
 };
 
 /** One row for each network that is off: to look there too, and what it costs. Only those running around `places`, if given. */

@@ -68,6 +68,8 @@ export interface TripUpdate {
 export interface Vehicle { id: string; label: string; trip: TripDescriptor; lat: number; lon: number; bearing?: number; timestamp?: number; stopSequence?: number;
   /** Placed from the times of its trip: the network publishes no position (De Lijn). */
   estimated?: boolean;
+  /** Seconds late at its next stop, where the position comes from that. */
+  delay?: number;
 }
 export interface Alert { id: string; header: string; description: string; url: string; periods: [number, number][]; routes: string[]; stops: string[];
   /** Its network when it is not the TEC, and the names of the stops concerned, which its text does not give. */

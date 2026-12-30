@@ -119,6 +119,16 @@ test("lines and disruptions, by network", async ({ page }) => {
   await expect(page.locator("#alerts")).not.toContainText("Flagey");
 });
 
+test("De Lijn on the map: followed by its live delay, told apart from the timetable alone", async ({ page }) => {
+  await published(page, ["delijn"]);
+  // The 09:45 left 12 minutes late: on its way.
+  await page.route("**/v1/delijn/trip-update", route => route.fulfill({ json: { t: T, u: [["2001_585", TODAY, 0, [[1, "101", -160, 720], [2, "102", 440, 720]]]] } }));
+  await page.addInitScript(() => localStorage.setItem("letec.view", JSON.stringify({ c: [3.716, 51.045], z: 13 })));
+  await open(page);
+  await expect(page.locator("#live")).toHaveText("1 véhicule suivi d’après son retard");
+  await expect(page.locator("#vehicles-chip")).toHaveAttribute("title", /1 véhicule placé d’après son retard en direct/);
+});
+
 test("a favourite of a network turned off is said to be off, not gone", async ({ page }) => {
   await published(page);
   await page.addInitScript(() => localStorage.setItem("letec.favs", JSON.stringify([{ stopId: "stib:0010F", name: "Flagey" }])));
