@@ -21,7 +21,8 @@
   "include": [
     "src",
     "social/select.ts",
-    "social/instagram.ts"
+    "social/instagram.ts",
+    "social/facebook.ts"
   ],
   "exclude": [
     "src/**/*.test.ts"

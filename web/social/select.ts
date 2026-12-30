@@ -122,10 +122,13 @@ export function shorten(text: string, max: number) {
 export const moreText = (n: number) => `Et ${n} autre${n > 1 ? "s" : ""} perturbation${n > 1 ? "s" : ""} du jour, à voir sur le site.`;
 export const tripsText = (n: number) => `${n} voyage${n > 1 ? "s" : ""} annulé${n > 1 ? "s" : ""}`;
 
-/** Instagram's limit is 2,200 characters; links in a caption cannot be tapped, so the address is written out. */
-export function caption(m: Morning, site: string) {
-  // The first line names the day: publish.ts looks for it. The address comes next, before Instagram folds the caption.
-  const parts = [`Perturbations sur le réseau TEC, ${dateText(m.at)}.\n👉 Votre bus en direct : ${site} (lien dans la bio)`];
+export type Network = "instagram" | "facebook";
+
+/** Instagram's limit is 2,200 characters; links in a caption cannot be tapped, so the address is written out. On Facebook,
+ *  `site` is the whole address, which can be tapped. */
+export function caption(m: Morning, site: string, network: Network = "instagram") {
+  // The first line names the day: publish.ts looks for it. The address comes next, before the caption is folded.
+  const parts = [`Perturbations sur le réseau TEC, ${dateText(m.at)}.\n👉 Votre bus en direct : ${site}${network === "instagram" ? " (lien dans la bio)" : ""}`];
   for (const i of m.items) {
     parts.push(`▪️ ${[i.area ? `${i.place} (${i.area})` : i.place, i.reason].filter(Boolean).join(", ")}${i.lines ? ` : ${i.lines}` : ""}\n${i.when}.${i.text ? ` ${shorten(i.text, 200)}` : ""}`);
   }
