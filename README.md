@@ -6,7 +6,7 @@
 | | Latest version | Updated | |
 | --- | :---: | :---: | --- |
 | 📱 **Phone** (Android) | ![Android version](https://img.shields.io/github/v/release/vidgame/letec-plus?label=&color=2ea44f) | ![Release date](https://img.shields.io/github/release-date/vidgame/letec-plus?label=) | [Download the APK](https://github.com/vidgame/letec-plus/releases/latest) |
-| 🌐 **Website** (1.0 RC) | ![Website deploy](https://img.shields.io/github/actions/workflow/status/vidgame/letec-plus/web.yml?branch=main&label=) | ![Last website change](https://img.shields.io/github/last-commit/vidgame/letec-plus/main?path=web&label=) | [Open the site](https://halte.norlide.com/) |
+| 🌐 **Website** (Halte, 1.2.1 beta) | ![Website deploy](https://img.shields.io/github/actions/workflow/status/vidgame/letec-plus/web.yml?branch=main&label=) | ![Last website change](https://img.shields.io/github/last-commit/vidgame/letec-plus/main?path=web&label=) | [Open the site](https://halte.norlide.com/) |
 
 [![Last update](https://img.shields.io/github/last-commit/vidgame/letec-plus/main?label=last%20update)](https://github.com/vidgame/letec-plus/commits/main)
 [![Android build](https://img.shields.io/github/actions/workflow/status/vidgame/letec-plus/android.yml?branch=main&label=Android%20build)](https://github.com/vidgame/letec-plus/actions/workflows/android.yml)
@@ -19,7 +19,7 @@ Android app and website for the TEC public transport network in Wallonia, Belgiu
 
 Both are in French.
 
-**Website, now called Halte (1.0 release candidate): [halte.norlide.com](https://halte.norlide.com/)** ([open the app](https://halte.norlide.com/app/)). It works in any recent browser, on a phone or a computer, and can be installed as an app (PWA). See [LETEC+ web](#letec-web).
+**Website, now called Halte (1.2.1 beta): [halte.norlide.com](https://halte.norlide.com/)** ([open the app](https://halte.norlide.com/app/)). It works in any recent browser, on a phone or a computer, and can be installed as an app (PWA). See [LETEC+ web](#letec-web).
 
 Made by [Norlide](https://norlide.com/). LETEC+ is an independent, unofficial app. It is not published, endorsed or supported by LETEC (TEC), the OTW or Belgian Mobility.
 
@@ -34,7 +34,7 @@ Made by [Norlide](https://norlide.com/). LETEC+ is an independent, unofficial ap
 
 ## LETEC+ web
 
-The website is the 1.0 release candidate of LETEC+ for browsers, in [`web/`](web/README.md). It runs with no server of its own: static files on GitHub Pages, and the same relay as the app for live data.
+The website, called Halte, is the browser version of LETEC+, in [`web/`](web/README.md) ([release notes](web/CHANGELOG.md)). It runs with no server of its own: static files on Cloudflare (`halte.norlide.com`), and the same relay as the app for live data. GitHub Pages still serves the app at its old address, `vidgame.github.io/letec-plus`.
 
 What it does:
 

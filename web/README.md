@@ -1,4 +1,4 @@
-# Halte, site web (version candidate 1.2)
+# Halte, site web
 
 *Horaires de bus en Wallonie, application non officielle.* Anciennement LETEC+, puis Interligne ; « Halte », compris en français comme en néerlandais, est un nom provisoire.
 
@@ -11,7 +11,7 @@ C’est la **version 1.2.1 bêta 2** (`1.2.1-beta.2`) : tout ce qui est décrit 
 | Besoin | Solution | Coût |
 | --- | --- | --- |
 | Horaires | `tools/build_data.py` convertit le GTFS TEC en fichiers JSON statiques (**≈ 1 Mo compressé** pour tout le réseau, puis seulement ce qui change) | GitHub Actions |
-| Site | Fichiers statiques (Vite + TypeScript, sans framework) | GitHub Pages ou Cloudflare Pages, gratuits |
+| Site | Fichiers statiques (Vite + TypeScript, sans framework) | Cloudflare (Worker `letec`, fichiers statiques) et GitHub Pages (ancienne adresse), gratuits |
 | Temps réel | Le relais existant (`server/cloudflare`), qui partage déjà un cache entre tous les utilisateurs | Offre gratuite Cloudflare |
 | Itinéraires, recherche | Calculés dans le navigateur | 0 |
 | Carte | OpenFreeMap (tuiles vectorielles gratuites, sans clé), fond simple ou détaillé | 0 |
@@ -127,6 +127,8 @@ Le relais temps réel par défaut est `https://letec-relay.zanoni-louis.workers.
 2. Sur GitHub, créer un jeton à accès limité (« fine-grained ») pour ce seul dépôt, avec la permission **Actions : Read and write**. Le donner au Worker : `npx wrangler secret put GITHUB_DISPATCH_TOKEN --config server/social/wrangler.toml`. Sans lui, pas de signal à 6h ; noter sa date d’expiration.
 3. Quand le post convient, **Settings → Secrets and variables → Actions → Variables** : `INSTAGRAM_PUBLISH` = `true`.
 
+La variable `INSTAGRAM_IMAGE_HOST` est facultative : l’adresse du Worker `halte-post`, si elle change (par défaut `https://halte-post.zanoni-louis.workers.dev`).
+
 Pour Facebook :
 
 1. Avoir une **Page** (l’API ne publie pas sur un profil) et, dans Meta Business, donner à l’utilisateur système l’accès à cette seule Page, avec la création de contenu.
@@ -134,13 +136,13 @@ Pour Facebook :
 3. Lancer le workflow sans cocher « Publier » : la tâche `facebook-token` contrôle le jeton et l’artefact montre le post.
 4. Créer la variable `FACEBOOK_PUBLISH` = `true`. Vérifier le premier post sans être connecté à Facebook : si l’application Meta n’est pas en mode « Live », il risque de n’être visible que de ses administrateurs.
 
-Pour tout arrêter : supprimer ces variables. Un lancement à la main ne publie que si la case « Publier » est cochée.
+Pour tout arrêter : supprimer les variables `INSTAGRAM_PUBLISH` et `FACEBOOK_PUBLISH`. Un lancement à la main ne publie que si la case « Publier » est cochée.
 
 ## Mettre en ligne
 
 ### Relais : autoriser le site à lire le temps réel
 
-Le site appelle le relais depuis le navigateur, ce qui demande des en-têtes CORS. Cette branche les ajoute aux flux publics (`/v1/tec/*`) du Worker et du serveur Python. `/admin` n’en reçoit pas. Redéploie le Worker une fois :
+Le site appelle le relais depuis le navigateur, ce qui demande des en-têtes CORS. Le Worker et le serveur Python les ajoutent aux flux publics (`/v1/tec/*`), pas à `/admin`. Le relais n’est pas publié par GitHub : après une modification de `server/cloudflare/`, le déployer à la main :
 
 ```sh
 npx wrangler deploy --config server/cloudflare/wrangler.toml
@@ -156,16 +158,14 @@ Le même workflow publie le site sur le Worker `letec` (`web/wrangler.jsonc`, fi
 
 Les favoris sont enregistrés par adresse : ceux de `vidgame.github.io` ne suivent pas.
 
-### Site : GitHub Pages
+### Ancienne adresse : GitHub Pages
 
 Le workflow `.github/workflows/web.yml` teste, génère les horaires, construit et publie le site à chaque push sur `main` qui touche `web/`.
 
 1. **Settings → Pages → Source : GitHub Actions**.
-2. Fusionne la branche dans `main` : le premier push sur `main` qui touche `web/` publie le site (ou lance **Actions → Site web → Run workflow** sur `main`).
+2. Pour publier sans attendre : **Actions → Site web → Run workflow** sur `main`.
 
-Le site sera à `https://vidgame.github.io/letec-plus/`. Le build fonctionne aussi à la racine d’un domaine (Cloudflare Pages : dossier `web`, commande `npm ci && python3 tools/build_data.py --output public/data && npm run build`, sortie `dist-site` avec la présentation, ou `dist` pour l’app seule).
-
-La mise à jour quotidienne des horaires (`schedule`) ne démarre qu’une fois le workflow sur la branche par défaut : c’est une limite de GitHub. D’ici là, relance le workflow à la main.
+L’app y est à `https://vidgame.github.io/letec-plus/`. Le build fonctionne aussi à la racine d’un domaine (Cloudflare Pages : dossier `web`, commande `npm ci && python3 tools/build_data.py --output public/data && npm run build`, sortie `dist-site` avec la présentation, ou `dist` pour l’app seule).
 
 ## Format des données
 
