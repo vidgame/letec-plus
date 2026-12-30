@@ -108,9 +108,9 @@ Ne pas renommer : les clés `letec.*` du stockage local et les caches `letec-*` 
 
 Le relais temps réel par défaut est `https://letec-relay.zanoni-louis.workers.dev`. Pour en utiliser un autre : `VITE_LETEC_API_BASE_URL=https://mon-relais.example npm run build`. Sans relais joignable, le site affiche les horaires théoriques.
 
-## Post Instagram du matin
+## Post du matin : Instagram et Facebook
 
-`npm run social` prépare le post des perturbations du jour dans `social-out/` : `image.jpg` (1080 × 1350), `legende.txt` et `selection.json`. Cette commande ne publie rien. Le workflow « Instagram » la lance chaque matin, garde le résultat 14 jours en artefact, puis publie **seulement si la variable GitHub `INSTAGRAM_PUBLISH` vaut `true`**.
+`npm run social` prépare le post des perturbations du jour dans `social-out/` : `image.jpg` (1080 × 1350), `legende.txt`, leurs variantes `image-facebook.jpg` et `legende-facebook.txt` (adresse cliquable, sans « lien dans la bio ») et `selection.json`. Cette commande ne publie rien. Le workflow « Instagram » la lance chaque matin, garde le résultat 14 jours en artefact, puis publie **seulement là où la variable GitHub `INSTAGRAM_PUBLISH` ou `FACEBOOK_PUBLISH` vaut `true`**.
 
 - `social/select.ts` choisit : ce qui commence (hier ou aujourd’hui), les événements de 7 jours au plus et, pendant deux semaines, les grèves, intempéries et lignes à l’arrêt. Les chantiers ouverts depuis longtemps et les marchés hebdomadaires sont écartés, les chantiers annoncés ligne par ligne sont réunis. Un seul post pour toute la Wallonie : fin décembre 2026, chaque région n’avait que 0 à 3 nouveautés par jour. Les voyages annulés sont comptés par ligne.
 - Matin calme (moins de 20 voyages annulés et aucune perturbation sérieuse ou d’au moins 3 lignes) : l’image est faite, mais le résultat dit que rien ne serait publié.
@@ -118,6 +118,7 @@ Le relais temps réel par défaut est `https://letec-relay.zanoni-louis.workers.
 - `npm run social -- --feed alert.pb --at 2026-12-30T05:00:00Z` rejoue un flux enregistré.
 - `social/check.ts` contrôle le secret GitHub `INSTAGRAM_TOKEN` en lecture seule : compte ouvert, droit de publier, posts restants.
 - `social/publish.ts` publie, une fois par jour au plus : il cherche d’abord le post du jour sur le compte. Sans réponse claire d’Instagram, il ne renvoie jamais le post et demande de vérifier.
+- `social/check-facebook.ts` et `social/publish-facebook.ts` font de même pour la Page Facebook, avec le secret `FACEBOOK_TOKEN`. L’image y est envoyée directement, sans passer par le Worker. Les deux réseaux sont indépendants : l’échec de l’un n’arrête pas l’autre.
 - `server/social/` est un Worker à part, `halte-post` : il lance le workflow à 6h en Belgique, été comme hiver, et garde l’image à une adresse publique pour qu’Instagram vienne la chercher. Le planning de GitHub (6h30 l’hiver, 7h30 l’été) sert de secours.
 
 ### Activer la publication
@@ -126,7 +127,14 @@ Le relais temps réel par défaut est `https://letec-relay.zanoni-louis.workers.
 2. Sur GitHub, créer un jeton à accès limité (« fine-grained ») pour ce seul dépôt, avec la permission **Actions : Read and write**. Le donner au Worker : `npx wrangler secret put GITHUB_DISPATCH_TOKEN --config server/social/wrangler.toml`. Sans lui, pas de signal à 6h ; noter sa date d’expiration.
 3. Quand le post convient, **Settings → Secrets and variables → Actions → Variables** : `INSTAGRAM_PUBLISH` = `true`.
 
-Pour tout arrêter : supprimer cette variable. Un lancement à la main ne publie que si la case « Publier » est cochée.
+Pour Facebook :
+
+1. Avoir une **Page** (l’API ne publie pas sur un profil) et, dans Meta Business, donner à l’utilisateur système l’accès à cette seule Page, avec la création de contenu.
+2. Générer son jeton avec `pages_show_list`, `pages_read_engagement` et `pages_manage_posts`, et l’enregistrer dans les secrets GitHub sous le nom `FACEBOOK_TOKEN`.
+3. Lancer le workflow sans cocher « Publier » : la tâche `facebook-token` contrôle le jeton et l’artefact montre le post.
+4. Créer la variable `FACEBOOK_PUBLISH` = `true`. Vérifier le premier post sans être connecté à Facebook : si l’application Meta n’est pas en mode « Live », il risque de n’être visible que de ses administrateurs.
+
+Pour tout arrêter : supprimer ces variables. Un lancement à la main ne publie que si la case « Publier » est cochée.
 
 ## Mettre en ligne
 

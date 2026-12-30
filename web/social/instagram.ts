@@ -1,35 +1,8 @@
 // The Instagram API (Meta "Unified login"): the few calls of the morning post. Tested in instagram.test.ts.
-import { brusselsNow } from "../src/time.ts";
+import { Graph, isPostOfDay, Refused, type Fetch } from "./graph.ts";
 
-const API = "https://graph.facebook.com/v27.0";
-type Fetch = (url: string, options?: RequestInit) => Promise<Response>;
-
-/** A refusal by Instagram: nothing was done. Any other error (network, 5xx) leaves a doubt. */
-export class Refused extends Error {}
-
-export class Instagram {
-  private readonly token: string;
-  private readonly fetch: Fetch;
-  private readonly wait: (ms: number) => Promise<unknown>;
-  constructor(token: string | undefined, fetcher: Fetch = fetch, wait = (ms: number) => new Promise(done => setTimeout(done, ms))) {
-    if (!token?.trim()) throw new Error("INSTAGRAM_TOKEN est absent.");
-    this.token = token.trim();
-    this.fetch = fetcher;
-    this.wait = wait;
-  }
-
-  /** The token goes in a header, never in an address or a message. */
-  async call(path: string, body?: object): Promise<any> {
-    const response = await this.fetch(`${API}/${path}`, {
-      method: body ? "POST" : "GET", signal: AbortSignal.timeout(30_000),
-      headers: { Authorization: `Bearer ${this.token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
-    const answer: any = await response.json().catch(() => ({}));
-    if (response.ok && !answer.error) return answer;
-    const message = `${path.split("?")[0]} : réponse ${response.status}, code ${answer.error?.code ?? "?"}, ${answer.error?.message ?? "sans détail"}`;
-    throw response.status >= 400 && response.status < 500 ? new Refused(message) : new Error(message);
-  }
+export class Instagram extends Graph {
+  constructor(token: string | undefined, fetcher?: Fetch, wait?: (ms: number) => Promise<unknown>) { super("INSTAGRAM_TOKEN", token, fetcher, wait); }
 
   /** The one account the token opens. With several, publishing on the wrong one would be too easy. */
   async account(): Promise<{ id: string; username: string }> {
@@ -40,9 +13,8 @@ export class Instagram {
 
   /** Today's post, recognised by the first line of its caption, which names the day. */
   async postOfDay(account: string, caption: string, at: number): Promise<{ id: string; permalink?: string } | undefined> {
-    const title = caption.split("\n")[0], today = brusselsNow(at).date;
     const posts = (await this.call(`${account}/media?fields=id,caption,timestamp,permalink&limit=25`)).data ?? [];
-    return posts.find((p: any) => p.caption?.startsWith(title) && brusselsNow(Date.parse(p.timestamp.replace(/\+0000$/, "Z"))).date === today);
+    return posts.find((p: any) => isPostOfDay(p.caption, p.timestamp, caption, at));
   }
 
   /** Publishes once. `upload` puts the picture at a public address, only when there is something to publish. */

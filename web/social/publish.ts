@@ -1,18 +1,11 @@
 // Publishes on Instagram the post prepared by morning.ts. Only run by the « Instagram » workflow, once the INSTAGRAM_PUBLISH
 // variable is "true" (web/README.md).   node --experimental-strip-types social/publish.ts <folder of the post>
-import { appendFileSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { brusselsNow } from "../src/time.ts";
 import { Instagram } from "./instagram.ts";
-import { dateText, tripsText, type Morning } from "./select.ts";
+import { readPost, report } from "./post.ts";
 
 if (process.env.INSTAGRAM_PUBLISH !== "true") throw new Error("Publication désactivée (variable INSTAGRAM_PUBLISH).");
-const folder = process.argv[2] ?? "social-out";
 const HOST = (process.env.IMAGE_HOST || "https://halte-post.zanoni-louis.workers.dev").replace(/\/$/, "");
-const morning: Morning = JSON.parse(readFileSync(join(folder, "selection.json"), "utf8"));
-const caption = readFileSync(join(folder, "legende.txt"), "utf8"), image = readFileSync(join(folder, "image.jpg"));
-if (!morning.publish) throw new Error("Matin calme : rien à publier.");
-if (Date.now() - morning.at > 60 * 60_000 || brusselsNow().date !== brusselsNow(morning.at).date) throw new Error("Post préparé il y a trop longtemps.");
+const { at, altText, caption, image } = readPost(process.argv[2] ?? "social-out");
 
 /** Puts the picture on the Worker (server/social), which knows this workflow by its GitHub token: no shared secret. */
 async function upload(): Promise<string> {
@@ -29,9 +22,5 @@ async function upload(): Promise<string> {
   return url;
 }
 
-const altText = [`Perturbations TEC du ${dateText(morning.at)}`, ...morning.items.map(i => [i.place, i.reason, i.lines].filter(Boolean).join(", ")),
-  ...(morning.cancelled.total ? [tripsText(morning.cancelled.total)] : [])].join(". ").slice(0, 900);
-const { already, username, permalink } = await new Instagram(process.env.INSTAGRAM_TOKEN).publish(caption, altText, morning.at, upload);
-const verdict = `${already ? "Déjà publié aujourd’hui, rien de plus envoyé" : "Publié"} sur @${username}${permalink ? ` : ${permalink}` : ""}`;
-console.log(verdict);
-if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## ${verdict}\n`);
+const { already, username, permalink } = await new Instagram(process.env.INSTAGRAM_TOKEN).publish(caption, altText, at, upload);
+report(already, `@${username}`, permalink);

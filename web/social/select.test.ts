@@ -96,3 +96,13 @@ test("the caption fits Instagram and says it is unofficial", () => {
   assert.match(text, /non officiel/);
   assert.equal(shorten("Un deux trois quatre", 12), "Un deux…");
 });
+
+test("on Facebook the address can be tapped, and there is no bio", () => {
+  const morning = selectMorning([alert("Mons | Travaux | Ligne 1", "2026-12-29T23:01:00Z", FOREVER)], AT);
+  const text = caption(morning, "https://halte.norlide.com/", "facebook");
+  assert.match(text, /en direct : https:\/\/halte\.norlide\.com\/\n/);
+  assert.doesNotMatch(text, /bio/);
+  assert.match(caption(morning, "halte.norlide.com"), /lien dans la bio/);
+  // Both start alike: the first line is how today's post is recognised.
+  assert.equal(text.split("\n")[0], caption(morning, "halte.norlide.com").split("\n")[0]);
+});
