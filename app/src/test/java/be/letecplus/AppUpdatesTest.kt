@@ -22,6 +22,32 @@ class AppUpdatesTest {
         assertEquals("Corrections", release.notes)
     }
 
+    @Test fun theReplacedAppIsNamedByTheCallerNotByTheFile() {
+        val successor = json().dropLast(1) + ""","appName":" Nouveau nom ","packageName":"evil.example"}"""
+        val release = AppUpdates.parse(successor, "com.norlide.transit")
+        assertEquals("com.norlide.transit", release.packageName)
+        assertEquals("Nouveau nom", release.appName)
+        assertEquals(BuildConfig.APPLICATION_ID, AppUpdates.parse(json()).packageName)
+        assertEquals("", AppUpdates.parse(json()).appName)
+    }
+
+    @Test fun eachAppReadsItsOwnUpdateFile() {
+        val file = BuildConfig.UPDATE_URL.substringAfterLast('/')
+        when (BuildConfig.APPLICATION_ID) {
+            // Installed copies of the former app read update.json: it can never describe another application id.
+            "be.letecplus" -> {
+                assertEquals("update.json", file)
+                assertEquals("com.norlide.transit", BuildConfig.SUCCESSOR_ID)
+                assertEquals("update-transit.json", BuildConfig.SUCCESSOR_URL.substringAfterLast('/'))
+            }
+            "com.norlide.transit" -> {
+                assertEquals("update-transit.json", file)
+                assertEquals("", BuildConfig.SUCCESSOR_ID)
+            }
+            else -> throw AssertionError("Identifiant inattendu : ${BuildConfig.APPLICATION_ID}")
+        }
+    }
+
     @Test fun onlyGithubOverHttpsIsTrusted() {
         assertTrue(AppUpdates.isTrustedUrl("https://github.com/vidgame/letec-plus/releases/latest/download/update.json"))
         assertTrue(AppUpdates.isTrustedUrl("https://objects.githubusercontent.com/github-production-release-asset/x"))

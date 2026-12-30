@@ -33,19 +33,44 @@ android {
     namespace = "be.letecplus"
     compileSdk = 36
     defaultConfig {
-        applicationId = "be.letecplus"
         minSdk = 26
         targetSdk = 36
-        // Each GitHub release needs a higher versionCode: the app only installs newer versions.
-        // tools/LetecPublisher.ps1 passes the next version with -PletecVersionCode / -PletecVersionName.
-        versionCode = providers.gradleProperty("letecVersionCode").orNull?.toInt() ?: 10
-        versionName = providers.gradleProperty("letecVersionName").orNull ?: "1.0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "LETEC_API_BASE_URL", "\"$normalizedApiBaseUrl\"")
-        buildConfigField("String", "UPDATE_URL",
-            "\"https://github.com/vidgame/letec-plus/releases/latest/download/update.json\"")
         // Phones (arm64-v8a, armeabi-v7a) and current emulators (x86_64); 32-bit x86 emulators are not supported.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+    }
+    // Two application ids from the same code. For Android they are two different apps, so each reads its own update
+    // file, and every GitHub release carries both files (tools/LetecPublisher.ps1).
+    //  - transit: the app. Its id is neutral on purpose and never changes, whatever the app is called.
+    //  - legacy: last version of the former app (be.letecplus). It announces the new one and hands over the
+    //    favourites (AppTransition.kt). To be removed, with src/legacy, once everybody has moved.
+    // Each GitHub release needs a higher versionCode: the app only installs newer versions.
+    // tools/LetecPublisher.ps1 passes the next version with -PletecVersionCode / -PletecVersionName.
+    val releases = "https://github.com/vidgame/letec-plus/releases/latest/download"
+    flavorDimensions += "identity"
+    productFlavors {
+        create("transit") {
+            dimension = "identity"
+            isDefault = true
+            applicationId = "com.norlide.transit"
+            versionCode = providers.gradleProperty("letecVersionCode").orNull?.toInt() ?: 12
+            versionName = providers.gradleProperty("letecVersionName").orNull ?: "2.0.0"
+            buildConfigField("String", "UPDATE_URL", "\"$releases/update-transit.json\"")
+            buildConfigField("String", "PREDECESSOR_ID", "\"be.letecplus\"")
+            buildConfigField("String", "SUCCESSOR_ID", "\"\"")
+            buildConfigField("String", "SUCCESSOR_URL", "\"\"")
+        }
+        create("legacy") {
+            dimension = "identity"
+            applicationId = "be.letecplus"
+            versionCode = providers.gradleProperty("letecVersionCode").orNull?.toInt() ?: 11
+            versionName = providers.gradleProperty("letecVersionName").orNull ?: "1.1.0"
+            buildConfigField("String", "UPDATE_URL", "\"$releases/update.json\"")
+            buildConfigField("String", "PREDECESSOR_ID", "\"\"")
+            buildConfigField("String", "SUCCESSOR_ID", "\"com.norlide.transit\"")
+            buildConfigField("String", "SUCCESSOR_URL", "\"$releases/update-transit.json\"")
+        }
     }
     signingConfigs {
         if (releaseSigning.getProperty("storeFile") != null) create("release") {

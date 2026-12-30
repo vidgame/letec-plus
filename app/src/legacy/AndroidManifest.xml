@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- The app that replaces this one: seen to open it, and to check who asks for the favourites. -->
+    <queries>
+        <package android:name="com.norlide.transit" />
+    </queries>
+    <application>
+        <!-- No manifest permission: the provider itself only answers apps signed with the same key. -->
+        <provider android:name=".TransferProvider" android:authorities="${applicationId}.transfer"
+            android:exported="true" tools:ignore="ExportedContentProvider" />
+    </application>
+</manifest>

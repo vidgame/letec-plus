@@ -1,5 +1,4 @@
 <resources>
-    <string name="explorer_tagline">Bus et métro en Wallonie</string>
     <string name="explorer_search">Rechercher un itinéraire</string>
     <string name="explorer_vehicles_line">Véhicules · %1$s</string>
     <string name="explorer_map_expand">Agrandir la carte</string>

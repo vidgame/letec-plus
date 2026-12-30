@@ -14,7 +14,7 @@ import org.junit.rules.TemporaryFolder
 /**
  * Runs the app's update pipeline on two real successive publications and prints timings.
  *
- *     gradlew testDebugUnitTest --tests '*ScheduleRealDataTest*' -PletecPublications=<folder with a/ and b/>
+ *     gradlew testTransitDebugUnitTest --tests '*ScheduleRealDataTest*' -PletecPublications=<folder with a/ and b/>
  *
  * Each of a/ and b/ is an output folder of server/publish_schedule.py (b/ published with --previous a/).
  */

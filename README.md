@@ -1,4 +1,6 @@
-# LETEC+
+# Halte
+
+*Horaires de bus en Wallonie, application non officielle.* Formerly LETEC+, then Interligne; « Halte » is a provisional name.
 
 <!-- Status shown automatically (shields.io badges, refreshed by GitHub on every view) -->
 <div align="center">
@@ -19,9 +21,9 @@ Android app and website for the TEC public transport network in Wallonia, Belgiu
 
 Both are in French.
 
-**Website, now called Halte (1.0 release candidate): [halte.norlide.com](https://halte.norlide.com/)** ([open the app](https://halte.norlide.com/app/)). It works in any recent browser, on a phone or a computer, and can be installed as an app (PWA). See [LETEC+ web](#letec-web).
+**Website (1.0 release candidate): [halte.norlide.com](https://halte.norlide.com/)** ([open the app](https://halte.norlide.com/app/)). It works in any recent browser, on a phone or a computer, and can be installed as an app (PWA). See [Website](#website).
 
-Made by [Norlide](https://norlide.com/). LETEC+ is an independent, unofficial app. It is not published, endorsed or supported by LETEC (TEC), the OTW or Belgian Mobility.
+Made by [Norlide](https://norlide.com/). Halte is an independent, unofficial app. It is not published, endorsed or supported by LETEC (TEC), the OTW or Belgian Mobility.
 
 ## Features
 
@@ -32,9 +34,9 @@ Made by [Norlide](https://norlide.com/). LETEC+ is an independent, unofficial ap
 - Favourites (stops, lines, journeys) and departure reminders
 - Background timetable updates, on Wi-Fi by default. Mobile data can be enabled in **Paramètres → Données et horaires** (Settings → Data and timetables), with a size limit. When the installed timetables are more than 7 days behind, the app offers to update them.
 
-## LETEC+ web
+## Website
 
-The website is the 1.0 release candidate of LETEC+ for browsers, in [`web/`](web/README.md). It runs with no server of its own: static files on GitHub Pages, and the same relay as the app for live data.
+The website is the 1.0 release candidate of the app for browsers, in [`web/`](web/README.md). It runs with no server of its own: static files on GitHub Pages, and the same relay as the app for live data.
 
 What it does:
 
@@ -70,9 +72,24 @@ Details (data format, offline cache, using another relay): [web/README.md](web/R
 JDK 17 or 21, Android SDK 36, Android 8.0 (API 26) minimum.
 
 ```sh
-./gradlew testDebugUnitTest assembleDebug
-./gradlew installDebug
+./gradlew testTransitDebugUnitTest assembleTransitDebug
+./gradlew installTransitDebug
 ```
+
+The project builds two apps from the same code (product flavors in `app/build.gradle.kts`):
+
+| Flavor | Application id | Update file | |
+| --- | --- | --- | --- |
+| `transit` | `com.norlide.transit` | `update-transit.json` | the app |
+| `legacy` | `be.letecplus` | `update.json` | last version of the former app, see [Moving from the former app](#moving-from-the-former-app) |
+
+### Changing the app's name
+
+1. `app/src/main/res/values/identity.xml`: `app_name` and the tagline. The launcher, the header, the texts, the legal notices, the publishing tool and the APK file name follow.
+2. `app/src/main/res/drawable/ic_launcher_foreground.xml`: the icon, if it changes too.
+3. This README. The website has its own constant, see [web/README.md](web/README.md).
+
+Never change the application id, the `LETEC_*` variables or the signing key: installed apps would no longer update.
 
 The release build goes through R8, which removes unused code and resources but keeps class names; the rules are in [`app/proguard-rules.pro`](app/proguard-rules.pro). After changing a dependency, check a release build on a phone: map, timetable import, live data, journey tracking and app update.
 
@@ -110,7 +127,7 @@ By default, the app calls the relay set in `gradle.properties` (`LETEC_API_BASE_
 
 1. Deploy the relay from `server/` (Cloudflare Worker, Python or Docker), see [api.md](api.md).
 2. Build with its HTTPS address. Sources are read in this order of priority:
-   - `./gradlew assembleDebug -PLETEC_API_BASE_URL=https://my-relay.example`
+   - `./gradlew assembleTransitDebug -PLETEC_API_BASE_URL=https://my-relay.example`
    - the `LETEC_API_BASE_URL` environment variable (and the repository variable of the same name for GitHub Actions)
    - the value in `gradle.properties`
 3. To run without a relay, build with `-PLETEC_API_BASE_URL=`: the app then calls the public Belgian Mobility feeds directly, limited to 80 calls per installation over 24 hours.
@@ -119,23 +136,39 @@ To publish your own timetables, see the GitHub Pages section of [api.md](api.md)
 
 ## App updates
 
-LETEC+ updates itself from [GitHub releases](https://github.com/vidgame/letec-plus/releases). The app reads `update.json` from the latest release, downloads the APK and checks its size, SHA-256 hash, package name, version and certificate (which must match the installed app) before installing it. It checks for updates at launch, daily in the background on Wi-Fi, and from **Paramètres → Application** (Settings → App).
+The app updates itself from [GitHub releases](https://github.com/vidgame/letec-plus/releases). It reads `update-transit.json` from the latest release, downloads the APK and checks its size, SHA-256 hash, package name, version and certificate (which must match the installed app) before installing it. It checks for updates at launch, daily in the background on Wi-Fi, and from **Paramètres → Application** (Settings → App).
 
-To publish a version, double-click **`Publier-LETEC.cmd`**: drop a release APK (or click « Compiler depuis le projet », which builds from the project and raises the version automatically), write the release notes, then click « Signer et publier » (sign and publish). The tool reads the latest version published on GitHub and refuses any version that is lower or equal. It checks the APK (package, not a debug build), signs it with the release key, generates `update.json`, creates a draft release, uploads the files with a progress bar, publishes the release and checks what the apps see. Older releases stay on GitHub. It also runs from the console: `tools\LetecPublisher.ps1 -Build -Notes "…" -Publish`.
+To publish a version, double-click **`Publier-LETEC.cmd`**: drop a release APK (or click « Compiler depuis le projet », which builds from the project and raises the version automatically), write the release notes, then click « Signer et publier » (sign and publish). The tool reads the latest version published on GitHub and refuses any version that is lower or equal. It checks the APK (package, not a debug build), signs it with the release key, generates `update-transit.json`, takes over the former app's `update.json` from the previous release, creates a draft release, uploads the files with a progress bar, publishes the release and checks what the apps see. Older releases stay on GitHub. It also runs from the console: `tools\LetecPublisher.ps1 -Build -Notes "…" -Publish`.
 
 The signing key stays on the publishing PC (`%USERPROFILE%\.letec`). Back it up: without it, installed apps can no longer be updated.
 
+## Moving from the former app
+
+The app used to be published as LETEC+, with the id `be.letecplus`. For Android, another id is another app: it cannot replace the installed one, and installed copies refuse it. The move goes through a last version of the former app:
+
+- **Announcement.** LETEC+ 1.1.0 (flavor `legacy`) is a normal update for installed copies. It looks for `update-transit.json` in the latest release: nothing shows while that file does not exist, then it announces the new app under the name written in the file, installs it after the same checks (size, SHA-256, package name, same signing certificate) and opens it.
+- **Favourites and settings.** At its first start, the new app offers to take them over. It reads them directly from LETEC+, which only answers apps signed with the same key (`TransferProvider` in `AppTransition.kt`). **Paramètres → Favoris et réglages** does it again later, and saves or reads them as a file. Departure reminders are not taken over: they would ring in both apps.
+- **Releases.** `releases/latest` serves both apps, so every release must carry both update files, whichever app it publishes. `LetecPublisher.ps1` copies the other app's file from the most recent release that has it.
+
+Order of publication, once:
+
+1. `tools\LetecPublisher.ps1 -Legacy -Build -Notes "…" -Publish` (or tick « Ancienne application » in the window): LETEC+ 1.1.0. Check that an installed 1.0.1 updates to it.
+2. `tools\LetecPublisher.ps1 -Build -Notes "…" -Publish`: version 2.0.0 of the app. The tool refuses this step before the first one.
+3. In `web/src/app.ts`, set `ANDROID_APP_NAME` to the new name.
+
+Once everybody has moved, the `legacy` flavor, `app/src/legacy`, `AppTransition.kt`'s provider and the predecessor's row in the settings can go. Keep `update.json` in the releases as long as old copies may still be installed.
+
 ## Publishing your own self-updating build
 
-A fork can ship its own signed APKs and have its installed apps update themselves from its own GitHub releases. This section covers the whole chain: signing key, build settings, the `update.json` file, the release, and the checks the app makes.
+A fork can ship its own signed APKs and have its installed apps update themselves from its own GitHub releases. This section covers the whole chain: signing key, build settings, the update file, the release, and the checks the app makes.
 
 ### How the app updates itself
 
-1. The app downloads `UPDATE_URL`, by default `https://github.com/vidgame/letec-plus/releases/latest/download/update.json`. GitHub redirects `releases/latest/download/<file>` to that file in the most recent published release; drafts and pre-releases are ignored.
-2. It parses `update.json` and keeps the release only if its `versionCode` is higher than the installed one.
+1. The app downloads `UPDATE_URL`, by default `https://github.com/vidgame/letec-plus/releases/latest/download/update-transit.json`. GitHub redirects `releases/latest/download/<file>` to that file in the most recent published release; drafts and pre-releases are ignored.
+2. It parses this file and keeps the release only if its `versionCode` is higher than the installed one.
 3. It downloads the APK from the `url` field. That URL, and every redirect it follows, must be HTTPS on `github.com`, `objects.githubusercontent.com` or `release-assets.githubusercontent.com` (`TRUSTED_HOSTS` in `AppUpdates.kt`). Updates are therefore hosted on GitHub releases; another host requires changing that list.
 4. Before installing, it checks the downloaded APK: exact `size`, SHA-256 equal to `sha256`, package name equal to the installed app's, `versionCode` equal to the one announced and higher than the installed one, and **a signing certificate identical to the installed app's** (a rotated key is accepted when its signing history contains the installed certificate).
-5. It installs through Android's `PackageInstaller`. The first time, Android asks the user to allow LETEC+ to install apps and to confirm the installation. On Android 12 and later, once LETEC+ has installed an update itself, the following ones can install without a prompt.
+5. It installs through Android's `PackageInstaller`. The first time, Android asks the user to allow the app to install apps and to confirm the installation. On Android 12 and later, once the app has installed an update itself, the following ones can install without a prompt.
 
 The check runs at launch (at most every 6 hours), once a day in the background on an unmetered network with battery not low, and from **Paramètres → Application**. Automatic installation can be turned off there.
 
@@ -170,8 +203,9 @@ Gradle looks for this file at `~/.letec/release.properties`, or at the path in t
 
 In `app/build.gradle.kts`:
 
-- `UPDATE_URL`: replace `vidgame/letec-plus` with your `owner/repo`. The URL must stay `https://github.com/<owner>/<repo>/releases/latest/download/update.json`.
-- `applicationId` (optional): give your fork its own package name, for example `org.example.letec`, so it can be installed next to the official app. Then also change `$Package` at the top of `tools/LetecPublisher.ps1`, which refuses any other package.
+- `releases`: replace `vidgame/letec-plus` with your `owner/repo`. The URL must stay `https://github.com/<owner>/<repo>/releases/latest/download`.
+- `legacy` flavor: remove it, with `app/src/legacy` and `PREDECESSOR_ID`'s value: your fork has no former app.
+- `applicationId` (optional): give your fork its own package name, for example `org.example.letec`, so it can be installed next to the official app. Then also change it in `tools/AppIdentity.ps1`: the publishing tool refuses any other package.
 - `versionCode` / `versionName`: defaults used when the build gets no `-PletecVersionCode` / `-PletecVersionName`. Every release needs a strictly higher `versionCode` than the previous one, or installed apps ignore it.
 
 ### 3. Publish with the Windows tool
@@ -185,11 +219,11 @@ Requirements: Windows with PowerShell 5.1, a JDK (Android Studio's is detected a
 The tool then:
 
 - reads the latest release of the repository and computes the next version (`versionCode` + 1 and the next patch `versionName`), unless the project already declares a higher one;
-- builds with `gradlew testDebugUnitTest assembleRelease -PletecVersionCode=… -PletecVersionName=…`, so failing unit tests block the release;
+- builds with `gradlew testTransitDebugUnitTest assembleTransitRelease -PletecVersionCode=… -PletecVersionName=…`, so failing unit tests block the release;
 - refuses debug APKs, another package name, or a version that is not higher than the published one (both `versionCode` and `versionName`);
 - aligns the APK with `zipalign` and signs it with `apksigner` and your key, then checks the result;
-- writes `dist/update.json`;
-- creates a draft release tagged `v<versionName>` on `main`, uploads the APK and `update.json`, publishes it as the latest release, and waits until `releases/latest/download/update.json` returns the new version;
+- writes `dist/update-transit.json`;
+- creates a draft release tagged `v<versionName>` on `main`, uploads the APK and the update files, publishes it as the latest release, and waits until `releases/latest/download/update-transit.json` returns the new version;
 - leaves the older releases and their tags on GitHub (`-KeepOld` is still accepted but has no effect).
 
 Console equivalents:
@@ -197,36 +231,36 @@ Console equivalents:
 ```powershell
 tools\LetecPublisher.ps1 -Build -Notes "Fixes" -Repo owner/repo                 # build, check and sign, publish nothing
 tools\LetecPublisher.ps1 -Build -Notes "Fixes" -Repo owner/repo -Publish        # … and publish
-tools\LetecPublisher.ps1 -Apk app-release.apk -Notes "Fixes" -Repo owner/repo -Publish
+tools\LetecPublisher.ps1 -Apk app-transit-release.apk -Notes "Fixes" -Repo owner/repo -Publish
 ```
 
 `-SigningProperties <path>` selects another `release.properties`.
 
 ### 4. Publish by hand (any OS)
 
-Without the Windows tool, the same steps with the command line. Gradle only writes `app-release.apk` when it finds your `release.properties`; otherwise it writes an unsigned `app-release-unsigned.apk`, which must be signed with `apksigner sign` first.
+Without the Windows tool, the same steps with the command line. Gradle only writes `app-transit-release.apk` when it finds your `release.properties`; otherwise it writes an unsigned `app-transit-release-unsigned.apk`, which must be signed with `apksigner sign` first.
 
 ```sh
 # Build and sign (Gradle signs with ~/.letec/release.properties or $LETEC_RELEASE_PROPERTIES)
-./gradlew testDebugUnitTest assembleRelease -PletecVersionCode=7 -PletecVersionName=0.3.1
+./gradlew testTransitDebugUnitTest assembleTransitRelease -PletecVersionCode=7 -PletecVersionName=0.3.1
 mkdir -p dist
-cp app/build/outputs/apk/release/app-release.apk dist/LETEC-plus-0.3.1.apk
+cp app/build/outputs/apk/transit/release/app-transit-release.apk dist/MyApp-0.3.1.apk
 
 # Check the signature and note the certificate digest
-apksigner verify --print-certs dist/LETEC-plus-0.3.1.apk
+apksigner verify --print-certs dist/MyApp-0.3.1.apk
 
-# Size and SHA-256 for update.json
-wc -c < dist/LETEC-plus-0.3.1.apk
-shasum -a 256 dist/LETEC-plus-0.3.1.apk
+# Size and SHA-256 for update-transit.json
+wc -c < dist/MyApp-0.3.1.apk
+shasum -a 256 dist/MyApp-0.3.1.apk
 ```
 
-Write `dist/update.json`:
+Write `dist/update-transit.json`:
 
 ```json
 {
   "versionCode": 7,
   "versionName": "0.3.1",
-  "url": "https://github.com/owner/repo/releases/download/v0.3.1/LETEC-plus-0.3.1.apk",
+  "url": "https://github.com/owner/repo/releases/download/v0.3.1/MyApp-0.3.1.apk",
   "sha256": "<64 lowercase hexadecimal characters>",
   "size": 12345678,
   "notes": "What changed in this version."
@@ -245,21 +279,21 @@ Write `dist/update.json`:
 The whole file must stay under 64 KB. Then publish both files in one release marked as latest:
 
 ```sh
-gh release create v0.3.1 dist/LETEC-plus-0.3.1.apk dist/update.json \
-  --repo owner/repo --title "LETEC+ 0.3.1" --notes "What changed in this version." --latest
-curl -sL https://github.com/owner/repo/releases/latest/download/update.json
+gh release create v0.3.1 dist/MyApp-0.3.1.apk dist/update-transit.json \
+  --repo owner/repo --title "MyApp 0.3.1" --notes "What changed in this version." --latest
+curl -sL https://github.com/owner/repo/releases/latest/download/update-transit.json
 ```
 
-The last command must return the new `update.json`. Do not mark the release as a pre-release: `releases/latest` ignores pre-releases.
+The last command must return the new `update-transit.json`. While the former app exists, add its `update.json`, unchanged, to every release. Do not mark the release as a pre-release: `releases/latest` ignores pre-releases.
 
 ### Checklist when an update does not arrive
 
-- `versionCode` is higher than the installed one, in both the APK and `update.json`.
+- `versionCode` is higher than the installed one, in both the APK and `update-transit.json`.
 - The installed app was signed with the same key as the new APK (`apksigner verify --print-certs` on both).
 - `UPDATE_URL` in the installed build points to the repository where the release was published.
 - The release is published (not a draft or pre-release) and is the latest one.
 - `size` and `sha256` were computed on the exact file uploaded, after signing.
-- On the phone, LETEC+ is allowed to install apps (Android settings → Apps → Special access → Install unknown apps).
+- On the phone, the app is allowed to install apps (Android settings → Apps → Special access → Install unknown apps).
 
 ## Project layout
 
@@ -276,12 +310,12 @@ Timetables and positions: [LETEC – Open Data via Belgian Mobility](https://dat
 
 ## License
 
-LETEC+ is licensed under the **GNU General Public License v3.0** ([GPL-3.0](LICENSE)).
+Halte is licensed under the **GNU General Public License v3.0** ([GPL-3.0](LICENSE)).
 
-The LETEC+ source code (Android app, website, relay servers and tools) is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License, version 3, as published by the Free Software Foundation. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
+The source code (Android app, website, relay servers and tools) is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License, version 3, as published by the Free Software Foundation. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
 
 Copyright (C) 2026 vidgame.
 
 The app shows these credits, the licences of the bundled third-party libraries (MapLibre Native under BSD-2-Clause, Protocol Buffers under BSD-3-Clause, AndroidX, Kotlin, kotlinx.coroutines and GTFS Realtime Bindings under Apache 2.0, XZ for Java under 0BSD) and the full Apache 2.0 text in **Paramètres → À propos → Mentions légales et licences** (`app/src/main/res/raw/legal_notices.txt`). Update that file when a dependency is added.
 
-This license covers the code only. TEC timetables and live data are published by LETEC under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) through Belgian Mobility (LETEC+ converts them into compressed blocks, search indexes and estimates), and map data is © OpenStreetMap contributors; see [Data](#data).
+This license covers the code only. TEC timetables and live data are published by LETEC under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) through Belgian Mobility (the app converts them into compressed blocks, search indexes and estimates), and map data is © OpenStreetMap contributors; see [Data](#data).

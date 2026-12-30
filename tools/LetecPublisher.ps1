@@ -1,18 +1,24 @@
-﻿# Publie une version signée de LETEC+ sur GitHub ; les apps installées se mettent à jour depuis la dernière release.
+﻿# Publie une version signée de l'app sur GitHub ; les apps installées se mettent à jour depuis la dernière release.
 #
 #   Publier-LETEC.cmd                                              fenêtre
 #   tools\LetecPublisher.ps1 -Build -Notes "…"                     compile, vérifie, signe, sans publier
 #   tools\LetecPublisher.ps1 -Build -Notes "…" -Publish            … et publie
 #   tools\LetecPublisher.ps1 -Apk chemin.apk -Notes "…" -Publish   publie une APK de release existante
+#   … -Legacy                                                      l'ancienne application (be.letecplus)
+#
+# Deux applications, deux fichiers de mise à jour (AppIdentity.ps1), mais une seule « dernière release » sur GitHub :
+# chaque release reprend donc aussi le fichier de l'autre application, sinon ses installations ne trouveraient plus rien.
+# L'ancienne application doit être publiée avant la nouvelle : c'est elle qui l'annonce.
 #
 # Chaque publication : lit la dernière version sur GitHub, refuse une version inférieure ou égale, signe avec la clé
-# de release (%USERPROFILE%\.letec), crée la release en brouillon, envoie l'APK et update.json, la rend publique,
+# de release (%USERPROFILE%\.letec), crée la release en brouillon, envoie l'APK et les fichiers de mise à jour, la rend publique,
 # vérifie ce que voient les apps. Les anciennes releases restent sur GitHub.
 param(
     [string]$Apk,
     [switch]$Build,
     [string]$Notes = '',
     [switch]$Publish,
+    [switch]$Legacy, # publie l'ancienne application au lieu de la nouvelle
     [switch]$KeepOld, # sans effet : les anciennes releases ne sont plus supprimées
     # Dépôt GitHub de destination (propriétaire/nom) et fichier release.properties de la clé ; mémorisés pour la suite.
     [string]$Repo,
@@ -36,7 +42,8 @@ $DefaultSigning = if ($env:LETEC_RELEASE_PROPERTIES) { $env:LETEC_RELEASE_PROPER
 $saved = if (Test-Path -LiteralPath $SettingsFile) { try { Get-Content -LiteralPath $SettingsFile -Raw | ConvertFrom-Json } catch { $null } }
 if (!$Repo) { $Repo = if ($saved -and $saved.repo) { [string]$saved.repo } else { $DefaultRepo } }
 if (!$SigningProperties) { $SigningProperties = if ($saved -and $saved.signing) { [string]$saved.signing } else { $DefaultSigning } }
-$Package = 'be.letecplus'
+. (Join-Path $PSScriptRoot 'AppIdentity.ps1')
+$App = Get-AppIdentity $Legacy.IsPresent
 $Root = Split-Path -Parent $PSScriptRoot
 $Dist = Join-Path $Root 'dist'
 $Gui = -not ($Apk -or $Build)
@@ -96,7 +103,7 @@ function Assert-RepoName([string]$Name) {
 # Dépôt où l'app installée cherche ses mises à jour (UPDATE_URL dans app\build.gradle.kts).
 function Get-AppUpdateRepo {
     $gradle = Get-Content (Join-Path $Root 'app\build.gradle.kts') -Raw -ErrorAction SilentlyContinue
-    [regex]::Match([string]$gradle, 'github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/releases/latest/download/update\.json').Groups[1].Value
+    [regex]::Match([string]$gradle, 'github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/releases/latest/download').Groups[1].Value
 }
 
 function Assert-Repo {
@@ -114,7 +121,7 @@ function Assert-Repo {
 function Get-SigningConfig {
     $path = $SigningProperties
     if (!(Test-Path -LiteralPath $path)) {
-        Stop-Publish "La clé de signature de LETEC+ est introuvable ($path)." `
+        Stop-Publish "La clé de signature de l'app est introuvable ($path)." `
             'Choisis le bon fichier release.properties dans « Clé de signature », ou restaure le dossier .letec depuis ta sauvegarde. Sans cette clé, les apps installées refuseront la mise à jour.'
     }
     $config = @{}
@@ -196,7 +203,7 @@ function Get-ApkInfo([string]$Path, $Tools) {
     $badging = Invoke-Tool $Tools.Aapt2 @('dump', 'badging', $Path)
     $text = ($badging.Output + $badging.Errors) -join "`n"
     if ($text -notmatch "package: name='([^']+)' versionCode='(\d+)' versionName='([^']*)'") {
-        Stop-Publish "$(Split-Path $Path -Leaf) n'est pas une APK Android lisible." 'Choisis le fichier .apk produit par la compilation (app\build\outputs\apk\release).'
+        Stop-Publish "$(Split-Path $Path -Leaf) n'est pas une APK Android lisible." "Choisis le fichier .apk produit par la compilation (app\build\outputs\apk\$($App.Flavor)\release)."
     }
     $info = @{ Package = $Matches[1]; Code = [int]$Matches[2]; Name = $Matches[3]; Debuggable = $text -match 'application-debuggable' }
     $certs = Invoke-Tool $Tools.Apksigner @('verify', '--print-certs', $Path)
@@ -233,30 +240,49 @@ function Assert-GitHub {
     }
 }
 
-# Dernière release publiée et son update.json, ou $null quand il n'y en a pas encore.
-function Get-PublishedVersion {
-    $result = Invoke-Tool 'gh' @('api', "repos/$Repo/releases/latest")
+# Release publiée la plus récente qui contient le fichier de mise à jour $UpdateFile, ou $null s'il n'y en a pas encore.
+function Get-PublishedVersion([string]$UpdateFile = $App.UpdateFile) {
+    $result = Invoke-Tool 'gh' @('api', "repos/$Repo/releases?per_page=100")
     if ($result.Code -ne 0) {
-        if (($result.Errors -join ' ') -match '404|Not Found') { return $null }
         Stop-Publish 'Impossible de lire la dernière version sur GitHub.' "Vérifie ta connexion Internet et que « gh auth status » fonctionne. Détail : $(($result.Errors | Select-Object -First 2) -join ' ')"
     }
-    $release = ($result.Output -join "`n") | ConvertFrom-Json
-    $asset = $release.assets | Where-Object { $_.name -eq 'update.json' } | Select-Object -First 1
-    $published = @{ Tag = $release.tag_name; Date = [datetime]$release.published_at; Id = $release.id; Code = $null; Name = $null }
-    if ($asset) {
-        $json = Get-UrlJson $asset.browser_download_url
-        $published.Code = [int]$json.versionCode
-        $published.Name = [string]$json.versionName
-    }
-    $published
+    # PowerShell 5.1 renvoie le tableau JSON d'un bloc : l'affecter d'abord permet de le parcourir.
+    $releases = ($result.Output -join "`n") | ConvertFrom-Json
+    $release = $releases | Where-Object { !$_.draft -and !$_.prerelease -and ($_.assets | Where-Object { $_.name -eq $UpdateFile }) } |
+        Sort-Object { [datetime]$_.published_at } | Select-Object -Last 1
+    if (!$release) { return $null }
+    $url = ($release.assets | Where-Object { $_.name -eq $UpdateFile } | Select-Object -First 1).browser_download_url
+    $json = Get-UrlJson $url
+    @{ Tag = $release.tag_name; Date = [datetime]$release.published_at; Id = $release.id; Url = $url
+       Code = [int]$json.versionCode; Name = [string]$json.versionName }
 }
 
-function Get-ProjectVersion {
+# Fichier de mise à jour de l'autre application, à reprendre dans cette release ; $null si elle n'a jamais été publiée.
+function Get-OtherUpdate {
+    $other = Get-PublishedVersion $App.OtherUpdateFile
+    if (!$Legacy) {
+        # Les anciennes installations doivent d'abord pouvoir recevoir la version qui annonce la nouvelle application.
+        $needed = Get-ProjectVersion 'legacy'
+        if ($other -and $other.Code -lt $needed.Code) {
+            Stop-Publish "La dernière version de l'ancienne application ($($needed.Name)) n'est pas encore publiée : sur GitHub, c'est $($other.Name)." `
+                "Publie-la d'abord (case « Ancienne application », ou -Legacy) : sans elle, les apps déjà installées n'annonceraient pas la nouvelle."
+        }
+    }
+    if (!$other) { return $null }
+    New-Item -ItemType Directory -Force $Dist | Out-Null
+    $file = Join-Path $Dist $App.OtherUpdateFile
+    $client = New-Object Net.WebClient
+    $client.Headers.Add('User-Agent', 'LETEC-Publisher')
+    try { $client.DownloadFile($other.Url, $file) } finally { $client.Dispose() }
+    Write-Log "Reprise de $($App.OtherUpdateFile) : l'autre application reste en $($other.Name) (versionCode $($other.Code))."
+    @{ Path = $file; Code = $other.Code }
+}
+
+function Get-ProjectVersion([string]$Flavor = $App.Flavor) {
     $gradle = Get-Content (Join-Path $Root 'app\build.gradle.kts') -Raw
-    $code = [regex]::Match($gradle, 'letecVersionCode"\)\.orNull\?\.toInt\(\)\s*\?:\s*(\d+)').Groups[1].Value
-    if (!$code) { $code = [regex]::Match($gradle, 'versionCode\s*=\s*(\d+)').Groups[1].Value }
-    $name = [regex]::Match($gradle, 'letecVersionName"\)\.orNull\s*\?:\s*"([^"]+)"').Groups[1].Value
-    if (!$name) { $name = [regex]::Match($gradle, 'versionName\s*=\s*"([^"]+)"').Groups[1].Value }
+    $block = [regex]::Match($gradle, "(?s)create\(""$Flavor""\)\s*\{(.*?)\n        \}").Groups[1].Value
+    $code = [regex]::Match($block, 'letecVersionCode"\)\.orNull\?\.toInt\(\)\s*\?:\s*(\d+)').Groups[1].Value
+    $name = [regex]::Match($block, 'letecVersionName"\)\.orNull\s*\?:\s*"([^"]+)"').Groups[1].Value
     if (!$code -or !$name) { Stop-Publish 'Version introuvable dans app\build.gradle.kts.' }
     @{ Code = [int]$code; Name = $name }
 }
@@ -288,13 +314,13 @@ function Assert-Newer($Info, $Published) {
 function Invoke-BuildFromSource($Version) {
     $gradle = Join-Path $Root 'gradlew.bat'
     $properties = @("-PletecVersionCode=$($Version.Code)", "-PletecVersionName=$($Version.Name)")
-    $tasks = @('testDebugUnitTest', 'assembleRelease')
+    $tasks = @("test$($App.Task)DebugUnitTest", "assemble$($App.Task)Release")
     # Gradle signe avec la clé choisie dans la fenêtre, pas seulement avec celle de l'emplacement par défaut.
     $environment = @{ LETEC_RELEASE_PROPERTIES = (Resolve-Path -LiteralPath $SigningProperties).Path }
     # Une APK laissée par une compilation précédente ne doit jamais être prise pour la nouvelle.
-    $outputs = Join-Path $Root 'app\build\outputs\apk\release'
+    $outputs = Join-Path $Root "app\build\outputs\apk\$($App.Flavor)\release"
     Remove-Item (Join-Path $outputs '*.apk') -ErrorAction SilentlyContinue
-    Set-Progress "Compilation de LETEC+ $($Version.Name)" -1 'Préparation (calcul des étapes)…'
+    Set-Progress "Compilation : $($App.Name) $($Version.Name)" -1 'Préparation (calcul des étapes)…'
     # Un essai à blanc donne le nombre de tâches : il sert de base à la barre de progression.
     $plan = Invoke-Tool 'cmd.exe' (@('/c', $gradle) + $tasks + $properties + @('--dry-run', '--console=plain')) -Environment $environment
     $total = @($plan.Output | Where-Object { $_ -match '^:\S+ SKIPPED$' }).Count
@@ -305,7 +331,7 @@ function Invoke-BuildFromSource($Version) {
         param($line)
         if ($line -match '^> Task (\S+)') {
             $script:BuildDone++
-            Set-Progress "Compilation de LETEC+ $($Version.Name)" ([math]::Min(99, 100 * $script:BuildDone / $total)) $Matches[1]
+            Set-Progress "Compilation : $($App.Name) $($Version.Name)" ([math]::Min(99, 100 * $script:BuildDone / $total)) $Matches[1]
         }
     }
     $result = Invoke-Tool 'cmd.exe' (@('/c', $gradle) + $tasks + $properties + @('--console=plain')) $onLine $environment
@@ -317,9 +343,9 @@ function Invoke-BuildFromSource($Version) {
             else { 'Ouvre le projet dans Android Studio pour voir l''erreur de compilation, corrige-la puis relance.' }
         Stop-Publish "La compilation a échoué. $(($reasons | Select-Object -First 2) -join ' ')" $hint
     }
-    Set-Progress "Compilation de LETEC+ $($Version.Name)" 100 'Terminée'
-    # Sans configuration de signature lisible par Gradle, l'APK s'appelle app-release-unsigned.apk ; elle est re-signée ensuite.
-    $apk = @('app-release.apk', 'app-release-unsigned.apk') | ForEach-Object { Join-Path $outputs $_ } |
+    Set-Progress "Compilation : $($App.Name) $($Version.Name)" 100 'Terminée'
+    # Sans configuration de signature lisible par Gradle, l'APK s'appelle app-transit-release-unsigned.apk ; elle est re-signée ensuite.
+    $apk = @("app-$($App.Flavor)-release.apk", "app-$($App.Flavor)-release-unsigned.apk") | ForEach-Object { Join-Path $outputs $_ } |
         Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
     if (!$apk) { Stop-Publish 'La compilation n''a pas produit d''APK de release.' 'Vérifie que la variante release est configurée dans app\build.gradle.kts.' }
     $apk
@@ -329,7 +355,7 @@ function Invoke-BuildFromSource($Version) {
 function Test-Candidate([string]$Path, $Published, $Tools) {
     $info = Get-ApkInfo $Path $Tools
     Write-Log "APK : $($info.Package) $($info.Name) (versionCode $($info.Code))"
-    if ($info.Package -ne $Package) { Stop-Publish "Cette APK n'est pas LETEC+ (paquet $($info.Package))." 'Choisis une APK de LETEC+ (paquet be.letecplus).' }
+    if ($info.Package -ne $App.Package) { Stop-Publish "Cette APK n'est pas $($App.Name) (paquet $($info.Package))." "Choisis une APK de $($App.Name) (paquet $($App.Package)), ou change d'application avec « Ancienne application »." }
     if ($info.Debuggable) {
         Stop-Publish "C'est une APK de debug : elle ne peut pas être publiée." 'Utilise « Compiler depuis le projet », ou compile la variante release dans Android Studio.'
     }
@@ -344,7 +370,7 @@ function Invoke-Sign([string]$Path, $Info, $Tools) {
     $config = Get-SigningConfig
     New-Item -ItemType Directory -Force $Dist | Out-Null
     $aligned = Join-Path $Dist 'aligned.apk'
-    $signed = Join-Path $Dist "LETEC-plus-$($Info.Name).apk"
+    $signed = Join-Path $Dist "$($App.FilePrefix)-$($Info.Name).apk"
     Set-Progress 'Signature avec la clé de release' -1
     $align = Invoke-Tool $Tools.Zipalign @('-f', '-p', '4', $Path, $aligned)
     if ($align.Code -ne 0) { Stop-Publish "L'alignement de l'APK a échoué : $(($align.Errors + $align.Output) -join ' ')" }
@@ -367,12 +393,13 @@ function Write-UpdateJson($Signed, $Info, [string]$ReleaseNotes) {
     $update = [ordered]@{
         versionCode = $Info.Code
         versionName = $Info.Name
+        appName = $App.Name
         url = "https://github.com/$Repo/releases/download/v$($Info.Name)/$(Split-Path $Signed.Path -Leaf)"
         sha256 = $hash
         size = $size
         notes = $ReleaseNotes
     }
-    $json = Join-Path $Dist 'update.json'
+    $json = Join-Path $Dist $App.UpdateFile
     [IO.File]::WriteAllText($json, ($update | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
     Write-Log "Prêt : $(Split-Path $Signed.Path -Leaf) ($([math]::Round($size / 1MB, 1)) Mo), SHA-256 $hash"
     $json
@@ -432,7 +459,7 @@ function Send-Asset($Release, [string]$Path, [string]$ContentType, [string]$Toke
 }
 
 # Crée la release en brouillon, envoie les fichiers, la rend publique et vérifie ce que voient les apps.
-function Publish-Release($Signed, [string]$UpdateJson, $Info, [string]$ReleaseNotes) {
+function Publish-Release($Signed, [string]$UpdateJson, $Info, [string]$ReleaseNotes, $Other) {
     $tag = "v$($Info.Name)"
     $token = ((Invoke-Tool 'gh' @('auth', 'token')).Output -join '').Trim()
     if (!$token) { Stop-Publish 'Impossible d''obtenir le jeton GitHub.' 'Lance « gh auth login » dans un terminal.' }
@@ -440,10 +467,11 @@ function Publish-Release($Signed, [string]$UpdateJson, $Info, [string]$ReleaseNo
     [IO.File]::WriteAllText($body, $ReleaseNotes, (New-Object Text.UTF8Encoding $false))
     Set-Progress 'Création de la release (brouillon)' -1
     $release = Invoke-GhApi @('-X', 'POST', "repos/$Repo/releases", '-f', "tag_name=$tag", '-f', 'target_commitish=main',
-        '-f', "name=LETEC+ $($Info.Name)", '-F', "body=@$body", '-F', 'draft=true') 'La création de la release'
+        '-f', "name=$($App.Name) $($Info.Name)", '-F', "body=@$body", '-F', 'draft=true') 'La création de la release'
     try {
         Send-Asset $release $Signed.Path 'application/vnd.android.package-archive' $token "Envoi de l'APK sur GitHub"
-        Send-Asset $release $UpdateJson 'application/json' $token 'Envoi de update.json'
+        Send-Asset $release $UpdateJson 'application/json' $token "Envoi de $($App.UpdateFile)"
+        if ($Other) { Send-Asset $release $Other.Path 'application/json' $token "Envoi de $($App.OtherUpdateFile)" }
         Set-Progress 'Publication de la release' -1
         Invoke-GhApi @('-X', 'PATCH', "repos/$Repo/releases/$($release.id)", '-F', 'draft=false', '-f', 'make_latest=true') 'La publication de la release' | Out-Null
     } catch {
@@ -455,10 +483,17 @@ function Publish-Release($Signed, [string]$UpdateJson, $Info, [string]$ReleaseNo
     $seen = $null
     for ($try = 0; $try -lt 12 -and (!$seen -or $seen.versionCode -ne $Info.Code); $try++) {
         if ($try) { Start-Sleep -Seconds 5 }
-        try { $seen = Get-UrlJson "https://github.com/$Repo/releases/latest/download/update.json" } catch { $seen = $null }
+        try { $seen = Get-UrlJson "https://github.com/$Repo/releases/latest/download/$($App.UpdateFile)" } catch { $seen = $null }
     }
     if (!$seen -or $seen.versionCode -ne $Info.Code) {
         Stop-Publish 'La release est publiée, mais GitHub ne la montre pas encore comme la dernière version.' 'Attends quelques minutes puis vérifie la page des releases.'
+    }
+    if ($Other) {
+        try { $kept = Get-UrlJson "https://github.com/$Repo/releases/latest/download/$($App.OtherUpdateFile)" } catch { $kept = $null }
+        if (!$kept -or $kept.versionCode -ne $Other.Code) {
+            Stop-Publish "La release est publiée, mais $($App.OtherUpdateFile) n'y est pas lisible : l'autre application ne trouve plus ses mises à jour." `
+                "Ajoute à la main dist\$($App.OtherUpdateFile) aux fichiers de la release $tag."
+        }
     }
     Write-Log "Publiée : https://github.com/$Repo/releases/tag/$tag"
     $release
@@ -472,13 +507,14 @@ function Invoke-Pipeline([string]$ApkPath, [bool]$FromSource, [string]$ReleaseNo
     Get-SigningConfig | Out-Null
     Assert-GitHub
     Assert-Repo
-    Write-Log "Destination : $Repo"
+    Write-Log "Application : $($App.Name) ($($App.Package)), destination : $Repo"
     $appRepo = Get-AppUpdateRepo
     if ($appRepo -and $appRepo -ne $Repo) {
         Write-Log "Attention : l'app cherche ses mises à jour dans $appRepo, pas dans $Repo."
     }
     $published = Get-PublishedVersion
     Write-Log $(if ($published -and $published.Code) { "Sur GitHub : $($published.Name) (versionCode $($published.Code))" } else { 'Aucune version publiée sur GitHub pour le moment.' })
+    $other = Get-OtherUpdate
     if ($FromSource) {
         $version = Get-NextVersion $published (Get-ProjectVersion)
         Assert-Newer $version $published
@@ -493,8 +529,8 @@ function Invoke-Pipeline([string]$ApkPath, [bool]$FromSource, [string]$ReleaseNo
         Set-Progress 'Test terminé : rien n''a été publié' 100 $Dist
         return @{ Info = $info; Url = $null }
     }
-    $release = Publish-Release $signed $json $info $notesText
-    Set-Progress "LETEC+ $($info.Name) est publiée" 100
+    $release = Publish-Release $signed $json $info $notesText $other
+    Set-Progress "$($App.Name) $($info.Name) est publiée" 100
     @{ Info = $info; Url = "https://github.com/$Repo/releases/tag/v$($info.Name)" }
 }
 
@@ -529,7 +565,7 @@ $green = [System.Drawing.Color]::FromArgb(25, 125, 70)
 function New-Font([float]$Size, [System.Drawing.FontStyle]$Style = 'Regular') { New-Object System.Drawing.Font('Segoe UI', $Size, $Style) }
 
 $form = New-Object System.Windows.Forms.Form -Property @{
-    Text = 'Publier LETEC+'; ClientSize = '760,880'; StartPosition = 'CenterScreen'; Font = (New-Font 10)
+    Text = "Publier $($App.Name)"; ClientSize = '760,880'; StartPosition = 'CenterScreen'; Font = (New-Font 10)
     MinimumSize = '700,720'; AllowDrop = $true; BackColor = $paper; AutoScaleMode = 'Dpi'
 }
 $layout = New-Object System.Windows.Forms.TableLayoutPanel -Property @{ Dock = 'Fill'; ColumnCount = 1; Padding = '16,12,16,12'; AutoScroll = $true }
@@ -556,7 +592,8 @@ function New-Button([string]$Text, [bool]$Primary = $false) {
 }
 
 $header = New-Object System.Windows.Forms.Panel -Property @{ Height = 64; Dock = 'Top'; BackColor = $blue; Margin = '0,0,0,12' }
-$header.Controls.Add((New-Object System.Windows.Forms.Label -Property @{ Text = 'Publier LETEC+'; AutoSize = $true; Location = '16,8'; Font = (New-Font 16 'Bold'); ForeColor = [System.Drawing.Color]::White }))
+$title = New-Object System.Windows.Forms.Label -Property @{ Text = "Publier $($App.Name)"; AutoSize = $true; Location = '16,8'; Font = (New-Font 16 'Bold'); ForeColor = [System.Drawing.Color]::White }
+$header.Controls.Add($title)
 $header.Controls.Add((New-Object System.Windows.Forms.Label -Property @{ Text = 'Signe une version et l''envoie sur GitHub : les apps installées se mettent à jour toutes seules.'; AutoSize = $true; Location = '18,40'; ForeColor = [System.Drawing.Color]::FromArgb(220, 228, 255) }))
 $form.Controls.Add($header)
 
@@ -576,11 +613,14 @@ $keyStatus = New-Text '' 9 $muted
 $settings.Controls.AddRange(@($repoRow, $repoWarning, $keyRow, $keyStatus))
 
 $versions = New-Card 'Versions'
+$legacyBox = New-Object System.Windows.Forms.CheckBox -Property @{
+    Text = "Ancienne application : $((Get-AppIdentity $true).Name) (be.letecplus)"; AutoSize = $true; Checked = $Legacy.IsPresent; Margin = '0,0,0,4'
+}
 $githubLabel = New-Text 'Sur GitHub : lecture…'
 $projectLabel = New-Text 'Projet : lecture…'
 $targetLabel = New-Text 'À publier : choisis une source ci-dessous.' 10 $ink 'Bold'
 $refresh = New-Button 'Actualiser'
-$versions.Controls.AddRange(@($githubLabel, $projectLabel, $targetLabel, $refresh))
+$versions.Controls.AddRange(@($legacyBox, $githubLabel, $projectLabel, $targetLabel, $refresh))
 
 $source = New-Card 'Source'
 $sourceButtons = New-Object System.Windows.Forms.FlowLayoutPanel -Property @{ AutoSize = $true; AutoSizeMode = 'GrowAndShrink'; WrapContents = $true; Margin = '0,0,0,0' }
@@ -622,7 +662,7 @@ $script:Project = $null
 function Show-Status([string]$Text, [System.Drawing.Color]$Color) { $status.Text = $Text; $status.ForeColor = $Color }
 
 function Set-Busy([bool]$Busy) {
-    foreach ($control in $choose, $buildButton, $go, $notesBox, $testOnly, $refresh, $repoBox, $repoSave, $keyBrowse) { $control.Enabled = -not $Busy }
+    foreach ($control in $choose, $buildButton, $go, $notesBox, $testOnly, $refresh, $repoBox, $repoSave, $keyBrowse, $legacyBox) { $control.Enabled = -not $Busy }
     if (-not $Busy) {
         $go.Enabled = [bool]($script:ChosenApk -or $script:FromSource)
         if ($bar.Style -eq 'Marquee') { $bar.Style = 'Continuous'; $bar.Value = 0 }
@@ -687,7 +727,7 @@ function Select-Apk([string]$Path) {
     try {
         $info = Get-ApkInfo $Path (Get-BuildTools)
         $selected.Text = "$(Split-Path $Path -Leaf) : $($info.Package), version $($info.Name) (versionCode $($info.Code))"
-        $problem = if ($info.Package -ne $Package) { "ce n'est pas LETEC+" }
+        $problem = if ($info.Package -ne $App.Package) { "ce n'est pas $($App.Name)" }
             elseif ($info.Debuggable) { "c'est une APK de debug" }
             elseif ($script:Published -and $script:Published.Code -and $info.Code -le $script:Published.Code) {
                 "versionCode $($info.Code) n'est pas supérieur à celui publié ($($script:Published.Code))"
@@ -707,6 +747,16 @@ function Select-Apk([string]$Path) {
 }
 
 $refresh.Add_Click({ Update-Versions })
+$legacyBox.Add_CheckedChanged({
+    $script:Legacy = $legacyBox.Checked
+    $script:App = Get-AppIdentity $legacyBox.Checked
+    $title.Text = $form.Text = "Publier $($App.Name)"
+    # Une APK choisie pour l'autre application n'est plus valable.
+    $script:ChosenApk = $null
+    $selected.Text = 'Ou glisse une APK de release dans cette fenêtre.'
+    if (!$script:FromSource) { $targetLabel.Text = 'À publier : choisis une source ci-dessous.'; $targetLabel.ForeColor = $ink }
+    Update-Versions
+})
 $repoSave.Add_Click({
     $name = $repoBox.Text.Trim()
     try { Assert-RepoName $name } catch { Show-Error $_ 'Dépôt invalide'; return }
@@ -717,7 +767,7 @@ $repoSave.Add_Click({
 $keyBrowse.Add_Click({
     $dialog = New-Object System.Windows.Forms.OpenFileDialog -Property @{
         Filter = 'Réglages de signature (release.properties)|*.properties|Tous les fichiers|*.*'
-        Title = 'Choisir le fichier release.properties de la clé de LETEC+'
+        Title = 'Choisir le fichier release.properties de la clé de signature'
     }
     $folder = Split-Path $SigningProperties
     if (Test-Path $folder) { $dialog.InitialDirectory = $folder }
@@ -736,8 +786,8 @@ $keyBrowse.Add_Click({
     }
 })
 $choose.Add_Click({
-    $dialog = New-Object System.Windows.Forms.OpenFileDialog -Property @{ Filter = 'APK Android (*.apk)|*.apk'; Title = 'Choisir une APK de release de LETEC+' }
-    $release = Join-Path $Root 'app\build\outputs\apk\release'
+    $dialog = New-Object System.Windows.Forms.OpenFileDialog -Property @{ Filter = 'APK Android (*.apk)|*.apk'; Title = "Choisir une APK de release : $($App.Name)" }
+    $release = Join-Path $Root "app\build\outputs\apk\$($App.Flavor)\release"
     if (Test-Path $release) { $dialog.InitialDirectory = $release }
     if ($dialog.ShowDialog($form) -eq 'OK') { Select-Apk $dialog.FileName }
 })
@@ -757,8 +807,8 @@ $go.Add_Click({
     $send = -not $testOnly.Checked
     if ($send) {
         $answer = [System.Windows.Forms.MessageBox]::Show($form,
-            "Publier cette version sur GitHub ? Elle sera proposée à toutes les apps installées.",
-            'Publier LETEC+', 'YesNo', 'Question')
+            "Publier cette version de $($App.Name) sur GitHub ? Elle sera proposée à toutes ses installations.",
+            "Publier $($App.Name)", 'YesNo', 'Question')
         if ($answer -ne 'Yes') { return }
     }
     $link.Visible = $false
@@ -770,9 +820,9 @@ $go.Add_Click({
         if ($result.Url) {
             $link.Text = $result.Url
             $link.Visible = $true
-            Show-Status "LETEC+ $($result.Info.Name) est publiée." $green
+            Show-Status "$($App.Name) $($result.Info.Name) est publiée." $green
         } else {
-            Show-Status "Test réussi : LETEC+ $($result.Info.Name) est prête dans dist\, rien n'a été publié." $green
+            Show-Status "Test réussi : $($App.Name) $($result.Info.Name) est prête dans dist\, rien n'a été publié." $green
         }
     } catch {
         Show-Error $_ 'Publication impossible'

@@ -1,14 +1,12 @@
+<!-- An "h" that is also a bus line, from the pole to its stop: same drawing as web/public/icon.svg. The line stops at the
+     ring, whose centre stays transparent: this is also the notification icon, where only the shape shows. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <group android:scaleX="0.55" android:scaleY="0.55"
-        android:translateX="26.5" android:translateY="27.2">
-        <path android:fillColor="#FFFFFF"
-            android:pathData="M20,19 H71 V15.4 C71,14.3 72.2,13.8 73.1,14.4
-                L89.2,24.7 C90.2,25.3 90.2,26.7 89.2,27.3
-                L73.1,37.6 C72.2,38.2 71,37.7 71,36.6 V33 H58
-                C56.2,33 55,34.2 55,36 V73.2 C55,74.2 54.5,75.1 53.7,75.7
-                L44.3,82 C42.8,83 41,82 41,80.1 V36 C41,34.2 39.8,33 38,33
-                H12.4 C11.1,33 10.4,31.5 11.2,30.4 L18.1,20 C18.5,19.4 19.2,19 20,19 Z" />
+    <group android:scaleX="0.145" android:scaleY="0.145" android:translateX="15.94" android:translateY="17.53">
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="58" android:strokeLineCap="round"
+            android:pathData="M158,104 V404 M158,292 a88,88 0 0,1 176,0 V302" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="34"
+            android:pathData="M289,366 a45,45 0 1,0 90,0 a45,45 0 1,0 -90,0" />
     </group>
 </vector>

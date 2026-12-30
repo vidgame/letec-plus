@@ -1,0 +1,33 @@
+<!-- Moving from the former application id to the new one, and the favourites file. -->
+<resources>
+    <string name="successor_title">%1$s change de nom</string>
+    <string name="successor_new_app">la nouvelle application</string>
+    <string name="successor_install_text">L’application s’appelle maintenant « %1$s ». Pour Android, c’est une nouvelle application : installez-la (%3$s Mo), puis ouvrez-la pour reprendre vos favoris et vos réglages.\n\n%2$s ne recevra plus de nouveautés. Gardez-la jusqu’à cette reprise : la désinstaller avant effacerait vos favoris.</string>
+    <string name="successor_install">Installer</string>
+    <string name="successor_installed_text">« %1$s » est installée. Ouvrez-la pour reprendre vos favoris et vos réglages. Vous pourrez ensuite désinstaller %2$s.</string>
+    <string name="successor_open">Ouvrir</string>
+    <string name="successor_ready_title">Nouvelle application installée</string>
+    <string name="successor_ready_text">Touchez pour l’ouvrir et reprendre vos favoris.</string>
+
+    <string name="backup_section">Favoris et réglages</string>
+    <string name="backup_export">Enregistrer dans un fichier</string>
+    <string name="backup_import">Reprendre depuis un fichier</string>
+    <string name="backup_file_name">favoris-et-reglages.json</string>
+    <string name="backup_exported">Favoris et réglages enregistrés.</string>
+    <string name="backup_export_failed">Impossible d’enregistrer le fichier.</string>
+    <string name="backup_import_failed">Ce fichier ne contient pas de favoris lisibles.</string>
+    <string name="backup_import_title">Reprendre les favoris et réglages ?</string>
+    <string name="backup_import_text">%1$s. Vos favoris actuels sont conservés ; les réglages enregistrés remplacent les vôtres.</string>
+    <string name="backup_import_confirm">Reprendre</string>
+    <plurals name="backup_favorites">
+        <item quantity="one">%1$d favori trouvé</item>
+        <item quantity="other">%1$d favoris trouvés</item>
+    </plurals>
+    <string name="backup_no_favorites">Aucun favori trouvé, seulement des réglages</string>
+    <string name="backup_imported">Favoris et réglages repris.</string>
+
+    <string name="predecessor_import">Reprendre depuis l’ancienne application</string>
+    <string name="predecessor_reminders">Les rappels de départ ne sont pas repris : ils continuent de sonner dans %1$s tant qu’elle est installée. Recréez-les ici avant de la désinstaller.</string>
+    <string name="predecessor_outdated">Pour reprendre vos favoris, mettez d’abord %1$s à jour : ouvrez-la, puis Paramètres → Application → Rechercher une mise à jour. Revenez ensuite ici, dans Paramètres → Favoris et réglages.</string>
+    <string name="predecessor_empty">%1$s ne contient ni favori ni réglage à reprendre.</string>
+</resources>

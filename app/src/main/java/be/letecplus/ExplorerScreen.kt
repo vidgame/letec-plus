@@ -989,11 +989,11 @@ internal class ExplorerScreen(
         gravity = Gravity.CENTER_VERTICAL
         setPaddingRelative(dp(16), dp(if (compact) 2 else 7), dp(14), dp(if (compact) 3 else 9))
         addView(column().apply {
-            addView(ImageView(context).apply {
-                setImageResource(R.drawable.letec_wordmark)
-                contentDescription = context.getString(R.string.app_name)
-                scaleType = ImageView.ScaleType.FIT_START
-            }, LayoutParams(dp(110), dp(20)))
+            addView(label(22, context.getColor(R.color.explorer_text)).apply {
+                setText(R.string.app_name)
+                typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
+                includeFontPadding = false
+            }, rowParams())
             addView(label(12, muted).apply {
                 setText(R.string.explorer_tagline)
                 includeFontPadding = false
