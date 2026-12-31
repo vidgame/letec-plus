@@ -96,6 +96,7 @@ Ne pas renommer : les clés `letec.*` du stockage local et les caches `letec-*` 
 | `gestures.spec.ts` | la carte au doigt sur téléphone : elle s’arrête où on la laisse après un pincement ou un glissement rapide |
 | `offline.spec.ts` | un arrêt ouvert une seule fois marche hors ligne (service worker) |
 | `maptiles.spec.ts` | la carte gardée sur l’appareil : compressée, une seule version de chaque morceau, renouvelée après un mois, limite de place, usage sans réseau |
+| `badsignal.spec.ts` | vieux téléphone et mauvais signal : navigateur d’Android 5, recherche tapée avant l’arrivée du script, connexion muette (« Réessayer », copie gardée) |
 | `nomap*.spec.ts` | le site marche sans WebGL2 et sans la bibliothèque de carte |
 | `identity.spec.ts` | nom, sous-titre et logo de l’app dans la page et le manifest, carte de l’app Android, adresse pour les moteurs de recherche |
 | `languages.spec.ts` | l’app en anglais et en néerlandais : aucun texte français oublié, noms des arrêts et des lignes intacts, choix dans les réglages, manifest |

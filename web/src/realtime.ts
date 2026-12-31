@@ -1,6 +1,7 @@
 // Live data. The TEC's comes through the app's relay (the Cloudflare Worker in server/cloudflare), the STIB's and De
 // Lijn's through the one of the site itself (server/networks), only for the networks chosen. The relays share one cache
 // and one Belgian Mobility quota between every user.
+import { download } from "./download.ts";
 import { meta, published, routesRead, stops, version } from "./data.ts";
 import { decodeFeed, type Alert, type Feed, type TripUpdate, type Vehicle } from "./gtfsrt.ts";
 import { tr } from "./i18n.ts";
@@ -49,12 +50,12 @@ async function ask<N extends Name>(name: N): Promise<Answers[N] | undefined> {
       // The relay spaces its calls upstream: when its copy is due for a refresh and it must wait a few seconds, it
       // answers "busy, retry in N s" (429 or 503 with Retry-After). That is not an outage: wait and ask again,
       // twice at most, before telling the user anything.
-      let response = await fetch(url);
+      let response = await download(url);
       for (let attempt = 0; attempt < 2 && (response.status === 429 || response.status === 503); attempt++) {
         const wait = Number(response.headers.get("Retry-After")) || 0;
         if (wait < 1 || wait > 12) break;
         await new Promise(resolve => setTimeout(resolve, wait * 1000 + 300));
-        response = await fetch(url);
+        response = await download(url);
       }
       if (!response.ok) {
         const retry = Number(response.headers.get("Retry-After")) || 30;

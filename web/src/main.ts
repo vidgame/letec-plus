@@ -11,6 +11,7 @@ import {
   favouriteJourneys, favouriteLines, favouriteStops, followSettings, isFavouriteJourney, removeFavouriteJourney, renewFavouriteLines, saveFavouriteStops,
   saveFollowSettings, setDetailedMap, detailedMap, toggleFavouriteJourney, toggleFavouriteLine,
 } from "./favourites.ts";
+import { askAgain } from "./download.ts";
 import { Follower, readFollow, type Step } from "./follow.ts";
 import type { Alert, TripUpdate, Vehicle } from "./gtfsrt.ts";
 import { changeLanguage, decimal, HOME_PAGE, LANG, LANGUAGES, LOCALE, PRIVACY_PAGE, TAGLINE, tr, translatePage, trn, type Lang } from "./i18n.ts";
@@ -2389,6 +2390,8 @@ function setupSearch() {
   document.addEventListener("keydown", e => {
     if (e.key === "/" && !(e.target as Element).closest?.("input, textarea")) { e.preventDefault(); q.focus(); }
   });
+  // On a slow connection the box is there well before this script: what was typed meanwhile is searched now.
+  if (document.activeElement === q) update().catch(console.error);
 }
 
 function setupPanel() {
@@ -2597,6 +2600,7 @@ function chooseLineView(m: Meta, address: string, found: number[]) {
 }
 
 let routeGeneration = 0;
+const SLOW_MS = 15_000;
 async function route_() {
   const generation = ++routeGeneration;
   viewScope.abort();
@@ -2612,6 +2616,16 @@ async function route_() {
   meta().then(m => { shownMeta = m; }, () => {});
   if (kind !== "m") appMap?.pin(null);
   drawFollowChip();
+  // Still loading after a while: said, with a way out. The downloads go on: slow, they may well end.
+  let slow: HTMLElement | undefined;
+  const slowTimer = setTimeout(() => {
+    if (generation !== routeGeneration) return;
+    slow = document.createElement("div");
+    slow.setAttribute("role", "status");
+    slow.innerHTML = `<p class="empty">${tr("La connexion est lente ou ne répond plus.")}</p><button class="wide">${tr("Réessayer")}</button>`;
+    slow.querySelector("button")!.addEventListener("click", askAgain);
+    view.append(slow);
+  }, SLOW_MS);
   try {
     if (kind === "p") {
       const place = await placeOf(args[0]);
@@ -2675,7 +2689,11 @@ async function route_() {
       view.innerHTML = `<p class="empty">${tr("Nouveaux horaires : rechargement…")}</p>`;
       return;
     }
-    view.innerHTML = `<p class="empty">${tr(navigator.onLine ? "Impossible de charger les horaires." : "Impossible de charger les horaires hors ligne : ouvrez cette page une fois connecté.")}</p>`;
+    view.innerHTML = `<p class="empty">${tr(navigator.onLine ? "Impossible de charger les horaires." : "Impossible de charger les horaires hors ligne : ouvrez cette page une fois connecté.")}</p><button id="again" class="wide">${tr("Réessayer")}</button>`;
+    $("#again").addEventListener("click", () => { loading(); route_(); });
+  } finally {
+    clearTimeout(slowTimer);
+    slow?.remove();
   }
   // A trip has gone to the stop it is at.
   if (kind !== "t") view.scrollTop = 0;

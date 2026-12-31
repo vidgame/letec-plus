@@ -3,6 +3,7 @@
 // Each network (TEC, STIB, De Lijn) has an index, which names the content of every part (a line, or up to 128 stops) by its
 // hash. Files never change, so a new timetable only costs the parts whose hash is new. "Bundles" hold every part of a
 // kind in one download, smaller than hundreds of parts one by one: used when most of them are missing.
+import { download, SilentConnection } from "./download.ts";
 import { chosenNetworks } from "./networks.ts";
 
 export interface RawLine {
@@ -66,7 +67,9 @@ function once<T>(key: string, load: () => Promise<T>): Promise<T> {
 /** What the site publishes, whatever the networks chosen. */
 export function published(): Promise<Version> {
   if (!publishedPromise) {
-    publishedPromise = fetch(DATA + "version.json", { cache: "no-cache" }).then(r => {
+    const ask = (): Promise<Response> => download(DATA + "version.json", { cache: "no-cache" })
+      .catch(error => { if (error instanceof SilentConnection && error.asked) return ask(); throw error; });
+    publishedPromise = ask().then(r => {
       if (!r.ok) throw new Error(`${r.status} version.json`);
       return r.json() as Promise<Version>;
     }).then(v => {
@@ -116,7 +119,7 @@ export async function newerVersion(): Promise<boolean> {
   const loaded = await versionPromise?.catch(() => undefined);
   if (!loaded) return false;
   try {
-    const response = await fetch(DATA + "version.json?check", { cache: "no-store" });
+    const response = await download(DATA + "version.json?check", { cache: "no-store" });
     return response.ok && chosen((await response.json()) as Version).v !== loaded.v;
   } catch {
     return false;
@@ -130,10 +133,15 @@ async function read(name: string): Promise<string> {
     let failure: unknown;
     try {
       // Tried again past the browser's cache: it may have kept a "404" given while the site was being updated.
-      const response = await fetch(DATA + name, attempt ? { cache: "reload" } : undefined);
+      const response = await download(DATA + name, attempt ? { cache: "reload" } : undefined);
       if (response.ok) return await response.text();
       failure = new Error(`${response.status} ${name}`);
     } catch (error) { failure = error; }
+    // A silent connection already took its time: asked once more, on a new one, then the page says so.
+    if (failure instanceof SilentConnection) {
+      if (attempt && !failure.asked) throw failure;
+      continue;
+    }
     if (await newerVersion()) throw new OutdatedTimetable();
     if (attempt >= RETRY_MS.length || globalThis.navigator?.onLine === false) throw failure;
     await new Promise(resolve => setTimeout(resolve, RETRY_MS[attempt]));
@@ -206,7 +214,7 @@ export async function ensure(n: NetworkFiles, kind: Kind, hashes = hashesOf(n, k
       await readBundle(n, kind, n.raw.bundles[kind]);
     } catch (error) {
       // Offline, say: some of the parts may have been kept one by one.
-      if (isOutdated(error)) throw error;
+      if (isOutdated(error) || error instanceof SilentConnection) throw error;
     }
     missing = left();
   }

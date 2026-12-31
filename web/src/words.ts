@@ -287,6 +287,7 @@ export const WORDS = {
   "Le téléchargement des horaires n’a pas abouti ({0}).": ["The timetables could not be downloaded ({0}).", "Het downloaden van de dienstregeling is niet gelukt ({0})."],
   "de nouveaux horaires ont été publiés": ["new timetables have been published", "er is een nieuwe dienstregeling verschenen"],
   "Réessayer": ["Try again", "Opnieuw proberen"],
+  "La connexion est lente ou ne répond plus.": ["The connection is slow or no longer responds.", "De verbinding is traag of reageert niet meer."],
   "L’économiseur de données est actif : seuls les arrêts et lignes consultés restent disponibles sans réseau.": ["Data saver is on: only the stops and lines you have opened stay available offline.", "Databesparing staat aan: alleen de haltes en lijnen die je hebt bekeken, blijven offline beschikbaar."],
   "Les arrêts et lignes consultés restent disponibles sans réseau.": ["The stops and lines you have opened stay available offline.", "De haltes en lijnen die je hebt bekeken, blijven offline beschikbaar."],
   "Tous les horaires pèsent environ 1 Mo.": ["All timetables together take about 1 MB.", "De volledige dienstregeling is ongeveer 1 MB groot."],
