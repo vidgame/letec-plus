@@ -2,7 +2,7 @@
 // line 1 (10:00) reaches Gare du Sud a few minutes before line 52 leaves (10:20), the next one being at 10:40.
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page } from "@playwright/test";
-import { open, TODAY } from "./helpers.ts";
+import { answerOutside, open, TODAY } from "./helpers.ts";
 
 const late = (delay: number) => ({ trips: [
   { tripId: "gt:tec:1-0-1000-W", startDate: TODAY, routeId: "gr:tec:1", delay },
@@ -62,6 +62,20 @@ test("followed: one alert for the change at risk, and another journey from there
   await expect(page).toHaveURL(/#j/);
   await expect(page.locator("#from")).toHaveValue(/Gare du Sud/);
   await expect(page.locator("#view details.journey").first()).toContainText("52");
+});
+
+test("half an hour late since the search: the next bus is one that has not left yet", async ({ page }) => {
+  const journey = await search(page, 0);
+  await journey.locator("summary").click();
+  await journey.getByRole("button", { name: "Lancer le suivi" }).click();
+  await expect(page.locator("#step-next")).toBeVisible();
+  // Line 1 now reaches Gare du Sud at 10:47 or so: the 52 of 10:20 and of 10:40 have left.
+  await answerOutside(page, late(1800));
+  await page.reload();
+  const card = page.locator(".risk-card");
+  await expect(card).toContainText("Correspondance compromise");
+  await expect(card).toContainText("Bus 52 suivant : 11:00, arrivée 40 min plus tard.");
+  await expect(card).not.toContainText("10:40");
 });
 
 test("a first bus said to be late: the time to leave keeps a margin", async ({ page }) => {

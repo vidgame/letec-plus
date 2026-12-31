@@ -25,10 +25,10 @@ import { legClass, legColor, routeColour, vehicleColour } from "./palette.ts";
 import { debounced, searchAddresses, type FoundPlace } from "./places.ts";
 import {
   centreOf, journeyKey, journeyWalk, MAX_TRANSFERS, placeFromPlace, placeFromPoint, loadJourney, outlookOf, placeFromRef, plan, planArriving, type PlaceRef, type SavedJourney, score, sortJourneys,
-  type Journey, type Leg, type Place, type Sort,
+  type Journey, type Leg, type Place, type Sort, type Transfer,
 } from "./planner.ts";
 import { realTimes, tripLive, type LiveAnswers } from "./ontime.ts";
-import { changeRisks, DOUBT, HARMLESS, HIGH, isRisky, nextAfter, oneIn, readyAt, type ChangeRisk, type Next } from "./risk.ts";
+import { backFrom, changeRisks, DOUBT, HARMLESS, HIGH, isRisky, nextAfter, oneIn, readyAt, type ChangeRisk, type Next } from "./risk.ts";
 import { alerts, knownTripUpdates, liveAnswers, liveTimes, OFF, status, tripUpdates, updateKey, vehicles, type Live } from "./realtime.ts";
 import { addDays, brusselsNow, clock, epochOf } from "./time.ts";
 
@@ -788,31 +788,39 @@ function legLive(m: Meta, s: Stops, l: Leg, updates: Map<string, TripUpdate> | u
 
 /** The vehicle after each doubtful change, looked up once: null when there is none. */
 const nexts = new Map<string, Next | null>();
-const nextKey = (l: Leg, date: string) => `${date}|${l.route.index}|${l.pattern.index}|${l.trip.id}|${l.from}|${l.to}|${l.shift}`;
+/** A leg whose next vehicle is wanted, for someone at its stop from `there` on. */
+interface Missed { leg: Leg; there: number }
+const nextKey = ({ leg: l, there }: Missed, date: string) => `${date}|${there}|${l.route.index}|${l.pattern.index}|${l.trip.id}|${l.from}|${l.to}|${l.shift}`;
 /** `lost`: the minutes that missing it costs, by the next vehicle or any other way on; Infinity without any, undefined while unknown. */
 type Risk = ChangeRisk & { next?: Next | null; back?: number; lost?: number; risky: boolean };
+type ChangeOf = Risk & { /** the arrival once it is missed, for the outlook */ onward?: number };
 
-/** The risk of the first vehicle and of each change of a journey, from leg `first` on, and of all together; `missing` gets the legs whose next vehicle is still to be looked up. */
-function journeyRisks(j: Journey, date: string, lives: { dep?: Live; arr?: Live }[], missing?: Leg[], first = 0): { start: Risk; risks: Risk[]; total: number; costly: number; off: number } {
+/** The risk of the first vehicle and of each change of a journey, from leg `first` on, and of all together; `missing` gets those whose next vehicle is still to be looked up. */
+function journeyRisks(j: Journey, date: string, lives: { dep?: Live; arr?: Live }[], missing?: Missed[], first = 0): { start: Risk; risks: ChangeOf[]; total: number; costly: number; off: number } {
   const { start, changes, total, off } = changeRisks(j, lives, date, first);
-  const cost = (r: ChangeRisk, after: Leg, back: number | undefined): Risk => {
-    const next = nexts.get(nextKey(after, date));
-    if (next === undefined && (r.broken || r.chance >= DOUBT)) missing?.push(after);
+  const cost = (r: ChangeRisk, leg: Leg, back: number | undefined, wanted = false): Risk => {
+    const missed = { leg, there: r.there }, next = nexts.get(nextKey(missed, date));
+    if (next === undefined && (wanted || r.broken || r.chance >= DOUBT)) missing?.push(missed);
     const ways = [next === null ? Infinity : next?.lost, back === undefined ? undefined : Math.max(0, back - j.arrive)].filter(x => x !== undefined);
     const lost = ways.length ? Math.min(...ways) : undefined;
     return { ...r, next, back, lost, risky: isRisky(r, lost) };
   };
-  const risks = changes.map((r, i) => cost(r, j.legs[i + 1], j.transfers[i].back));
-  const away = { chance: start, broken: false }, own = j.legs.length ? cost(away, j.legs[0], j.back) : { ...away, risky: false };
+  const change = (r: ChangeRisk, leg: Leg, t: Transfer): ChangeOf => {
+    // The way on of the search may have left before the traveller, late since, gets there: the next vehicle takes its place.
+    const back = backFrom(t, r.there), gone = back !== t.back, risk = cost(r, leg, back, gone), { next } = risk;
+    return { ...risk, onward: !gone || next === undefined ? t.back : next ? j.arrive + next.lost : undefined };
+  };
+  const risks = changes.map((r, i) => change(r, j.legs[i + 1], j.transfers[i]));
+  const away = { chance: start, broken: false, there: j.legs[0]?.depart ?? 0 }, own = j.legs.length ? cost(away, j.legs[0], j.back) : { ...away, risky: false };
   // The chance that one of those that cost something is missed.
   const costly = 1 - [own, ...risks].reduce((ok, r) => r.lost !== undefined && r.lost < HARMLESS ? ok : ok * (1 - r.chance), 1);
   return { start: own, total, costly, off, risks };
 }
 
 /** Reads the timetables of these lines (the journey uses them already); true when something new is known. */
-async function findNexts(m: Meta, s: Stops, legs: Leg[], date: string): Promise<boolean> {
-  const found = await Promise.all(legs.map(async l => {
-    try { nexts.set(nextKey(l, date), await nextAfter(m, s, l, date)); return true; } catch { return false; } // offline: not known
+async function findNexts(m: Meta, s: Stops, list: Missed[], date: string): Promise<boolean> {
+  const found = await Promise.all(list.map(async x => {
+    try { nexts.set(nextKey(x, date), await nextAfter(m, s, x.leg, date, x.there)); return true; } catch { return false; } // offline: not known
   }));
   return found.some(Boolean);
 }
@@ -1179,10 +1187,10 @@ function renderJourneys(m: Meta, s: Stops, updates?: Map<string, TripUpdate>, bu
   const labels = SORTS.map(([key, label]): [Sort, string] => [key, arriveBy && key === "arrival" ? tr("Départ le plus tard") : label]);
   sorts.innerHTML = labels.map(([key, label]) => `<button class="chip${journeyState.sort === key ? " on" : ""}" data-sort="${key}" aria-pressed="${journeyState.sort === key}">${esc(label)}</button>`).join("");
   // What to expect of each one moves with the live times: so does the order.
-  const day = journeyState.date ?? brusselsNow().date;
+  const date = journeyState.date ?? brusselsNow().date, missing: Missed[] = [];
   if (updates) for (const j of all) if (j.legs.length) {
-    const { start, risks, off } = journeyRisks(j, day, j.legs.map(l => legLive(m, s, l, updates, buses)));
-    j.outlook = outlookOf(j, start.chance, risks, off);
+    const { start, risks, off } = journeyRisks(j, date, j.legs.map(l => legLive(m, s, l, updates, buses)), missing);
+    j.outlook = outlookOf(j, start.chance, risks, off, risks.map(r => r.onward));
   }
   const list = sortJourneys(all, journeyState.sort, journeyState.by).slice(0, 8);
   // The one advised gives way to another only when that one is clearly better: no swapping back and forth.
@@ -1202,7 +1210,6 @@ function renderJourneys(m: Meta, s: Stops, updates?: Map<string, TripUpdate>, bu
   const activeKey = active && box.contains(active) ? active.closest<HTMLElement>("details")?.dataset.key ?? active.dataset.map ?? active.dataset.follow : undefined;
   const activeQuick = !!active?.closest(".quick");
   const activePart = active?.matches("summary") ? "summary" : active?.matches("[data-map]") ? "[data-map]" : active?.matches("[data-follow]") ? "[data-follow]" : active?.matches("a") ? "a" : undefined;
-  const date = journeyState.date ?? brusselsNow().date, missing: Leg[] = [];
   const seen = list.map(j => {
     const lives = j.legs.map(l => legLive(m, s, l, updates, buses));
     return { lives, ...journeyRisks(j, date, lives, missing), cancelled: lives.some(x => x.dep?.cancelled || x.dep?.skipped || x.arr?.skipped) };
@@ -2056,7 +2063,7 @@ async function followView() {
     const m = await meta();
     const live = step.kind === "ride" ? legLive(m, s, f.journey.legs[step.leg], followUpdates, followBuses).arr : undefined;
     f.progress(live && !live.cancelled ? live.minutes : undefined);
-    const missing: Leg[] = [];
+    const missing: Missed[] = [];
     followRisk(f, m, s, missing);
     if (missing.length) await findNexts(m, s, missing, f.state.date);
     if (follower !== f) return;
@@ -2073,7 +2080,7 @@ async function followView() {
 }
 
 /** The first change ahead worth a warning, seen from the step the traveller is at. */
-function followRisk(f: Follower, m: Meta, s: Stops, missing?: Leg[]): { change: number; risk: Risk } | undefined {
+function followRisk(f: Follower, m: Meta, s: Stops, missing?: Missed[]): { change: number; risk: Risk } | undefined {
   const step = f.step, j = f.journey;
   const leg = step.kind === "arrive" || step.leg < 0 ? j.legs.length : step.leg;
   if (leg >= j.legs.length) return undefined;
@@ -2137,7 +2144,9 @@ const lineName = (r: Route) => `${modeName(r)} ${several() ? `${netName(r.net)} 
 
 let lastFollowAnnounce = "";
 async function drawFollow(f: Follower) {
-  const [m, s] = await Promise.all([meta(), stops()]);
+  const [m, s] = await Promise.all([meta(), stops()]), missing: Missed[] = [];
+  followRisk(f, m, s, missing);
+  if (missing.length) await findNexts(m, s, missing, f.state.date);
   if (hash() !== "#s" || follower !== f) return;
   const step = f.step, text = stepText(f, step, m, s);
   const total = f.steps.length, index = f.state.step;

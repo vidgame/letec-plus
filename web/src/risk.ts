@@ -1,7 +1,7 @@
 // How likely a change is to be missed, from how wrong the forecasts of each network turn out to be, and what missing it
 // costs: the next vehicle of the same line, or none before the next day.
 import { canAlight, canBoard, route, runs, type Meta, type Stops } from "./data.ts";
-import type { Journey, Leg } from "./planner.ts";
+import type { Journey, Leg, Transfer } from "./planner.ts";
 import { FORECAST, RIDE, USUAL } from "./delays.ts";
 import { addDays, brusselsNow, epochOf } from "./time.ts";
 
@@ -120,9 +120,13 @@ export interface Next { depart: number; arrive: number; lost: number }
 /** Beyond this wait, the vehicle missed is as good as the last one. */
 const LAST = 180;
 
-/** `date` is the day the journey's minutes count from; null when nothing else runs within three hours. */
-export async function nextAfter(m: Meta, s: Stops, leg: Leg, date: string): Promise<Next | null> {
+/**
+ * `date` is the day the journey's minutes count from; `there`, when the traveller who missed the leg stands at its stop: a
+ * vehicle gone by then is no way on. Null when nothing else runs within three hours.
+ */
+export async function nextAfter(m: Meta, s: Stops, leg: Leg, date: string, there = leg.depart): Promise<Next | null> {
   const from = s.place[leg.pattern.stops[leg.from]], to = s.place[leg.pattern.stops[leg.to]];
+  const since = Math.max(there, leg.depart);
   let best: Next | null = null;
   for (const pattern of (await route(leg.route.index)).patterns) {
     const places = Array.from(pattern.stops, stop => s.place[stop]);
@@ -133,7 +137,7 @@ export async function nextAfter(m: Meta, s: Stops, leg: Leg, date: string): Prom
       for (const [day, shift] of [[addDays(date, -1), 1440], [date, 0], [addDays(date, 1), -1440]] as const) {
         for (const trip of pattern.trips) {
           const depart = trip.times[i] - shift, arrive = trip.times[end] - shift;
-          if (depart <= leg.depart || depart > leg.depart + LAST || (best && arrive >= best.arrive) || !runs(m, trip.service, day)) continue;
+          if (depart <= leg.depart || depart < since || depart > since + LAST || (best && arrive >= best.arrive) || !runs(m, trip.service, day)) continue;
           best = { depart, arrive, lost: Math.max(0, arrive - leg.arrive) };
         }
       }
@@ -173,7 +177,12 @@ export interface ChangeRisk {
   chance: number;
   /** By the live times, the second vehicle leaves first: missed, unless it waits. */
   broken: boolean;
+  /** When a traveller who misses it stands at the stop, in whole minutes: what left before is no way on. */
+  there: number;
 }
+
+/** The arrival by the way on found at the search, unless a delay known since makes the traveller miss that one too. */
+export const backFrom = (t: Transfer, there: number): number | undefined => t.backBy !== undefined && t.backBy < there ? undefined : t.back;
 
 /** The live times of a leg, when known. */
 export interface Known { dep?: { minutes: number }; arr?: { minutes: number } }
@@ -194,12 +203,17 @@ export function rideOf(leg: Leg, live: Known, date: string, now = Date.now()): R
  * The first vehicle and every change of a journey, and all of them together (`total`). From leg `first` on: the ones before
  * are behind the traveller, and so is the start.
  */
-export function changeRisks(j: Pick<Journey, "legs" | "transfers"> & { walkStart?: number }, lives: Known[], date: string, first = 0, now = Date.now()): { start: number; changes: ChangeRisk[]; total: number; stuck: number[]; off: number } {
+export function changeRisks(j: Pick<Journey, "legs" | "transfers"> & { walkStart?: number }, lives: Known[], date: string, first = 0, now = Date.now()): { start: number; changes: ChangeRisk[]; total: number; off: number } {
   const rides = j.legs.map((l, i) => rideOf(l, lives[i], date, now)), walks = j.transfers.map(t => t.walk);
   const { changes, total, stuck, off } = journeyRisk(rides.slice(first), walks.slice(first));
   const start = first === 0 && j.legs.length ? firstRisk(j.legs[0], lives[0], date, j.walkStart, now) : 0;
-  return { start, total: 1 - (1 - start) * (1 - total), stuck, off, changes: walks.map((walk, i) => i < first ? { chance: 0, broken: false }
-    : { chance: changes[i - first], broken: rides[i].alight.at + walk > rides[i + 1].board.at }) };
+  return { start, total: 1 - (1 - start) * (1 - total), off, changes: walks.map((walk, i) => {
+    const planned = j.legs[i + 1].depart + 1;
+    if (i < first) return { chance: 0, broken: false, there: planned };
+    const arrive = rides[i].alight.at + walk, broken = arrive > rides[i + 1].board.at;
+    // Never before the arrival announced, when that one is already too late.
+    return { chance: changes[i - first], broken, there: Math.ceil(Math.max(planned, stuck[i - first], broken ? arrive : 0)) };
+  }) };
 }
 
 /** From this chance on, a change is worth a look at the vehicle after it. */
@@ -213,7 +227,7 @@ export const HARMLESS = 5;
  * Worth a warning: missed one time in four or more, whatever follows; or one in ten, when that costs half an hour or
  * there is nothing after; never when the next way on arrives about as soon. `lost` is what missing it costs, Infinity without any way on, undefined while it is not known.
  */
-export const isRisky = (r: ChangeRisk, lost: number | undefined) =>
+export const isRisky = (r: Pick<ChangeRisk, "chance" | "broken">, lost: number | undefined) =>
   r.broken || (r.chance >= HIGH && (lost === undefined || lost >= HARMLESS)) || (r.chance >= DOUBT && lost !== undefined && lost >= LONG);
 
 /** "1 time in N": 2 to 10. */

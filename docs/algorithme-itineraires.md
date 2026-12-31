@@ -100,6 +100,8 @@ Pour chaque véhicule du trajet, on cherche le meilleur trajet de rattrapage **d
 - `spread` : l'écart type ;
 - `miss` : la chance de rater au moins un véhicule.
 
+Si un retard connu après la recherche fait arriver le voyageur trop tard pour ce rattrapage (`backBy`), il est remplacé par le véhicule suivant de la même ligne qui part après son arrivée réelle à l'arrêt (`there`, `nextAfter`).
+
 `GONE` (2 %) ajoute, à chaque correspondance, la chance que le véhicule ne vienne jamais. `STRANDED` (240 min) est la perte comptée quand rien ne permet de continuer, et la perte maximale dans les autres cas.
 
 ## 3. Noter

@@ -22,6 +22,8 @@ export interface Transfer {
   walk: number; meters: number; wait: number;
   /** The arrival at the destination by the best way on once this change is missed; none when undefined. */
   back?: number;
+  /** When to be at the stop of the change, at the latest, to take that way on. */
+  backBy?: number;
 }
 export interface Journey {
   legs: Leg[]; depart: number; arrive: number; walkStart: number; walkEnd: number;
@@ -424,12 +426,14 @@ async function search(origin: Place, destination: Place, date: string, after: nu
     }
     const onward = wayOn(ctx, standard);
     for (const [key, { known, ...j }] of found) {
-      const { start, changes, stuck, off } = changeRisks(j, known, date);
+      const { start, changes, off } = changeRisks(j, known, date);
       const [first] = j.legs;
-      j.back = onward(first.pattern.stops[first.from], Math.ceil(j.depart + j.walkStart) + 1);
+      j.back = onward(first.pattern.stops[first.from], Math.ceil(j.depart + j.walkStart) + 1)?.arrive;
       j.transfers.forEach((t, i) => {
         const next = j.legs[i + 1];
-        t.back = onward(next.pattern.stops[next.from], Math.max(Math.ceil(stuck[i]), next.depart + 1));
+        const way = onward(next.pattern.stops[next.from], changes[i].there);
+        t.back = way?.arrive;
+        t.backBy = way?.depart;
       });
       j.outlook = outlookOf(j, start, changes, off);
       results.set(key, j);
@@ -438,24 +442,25 @@ async function search(origin: Place, destination: Place, date: string, after: nu
   return [...results.values()];
 }
 
-/** The arrival of someone left at a stop at a given minute, their vehicle gone: by any line, from any stop around. */
+/** The way on of someone left at a stop at a given minute, their vehicle gone: by any line, from any stop around. */
 function wayOn(ctx: Context, standard: Search) {
-  const known = new Map<string, number | undefined>();
-  return (stop: number, at: number): number | undefined => {
+  const known = new Map<string, Journey | undefined>();
+  return (stop: number, at: number): Journey | undefined => {
     const key = `${stop}|${at}`;
     if (!known.has(key)) {
       const origin = new Map([[stop, 0], ...nearStops(ctx.s, ctx.net, stop).map(([near, meters]): [number, number] => [near, walkMinutes(meters)])]);
       const list = raptor(ctx, { ...standard, origin }, at).filter(j => j.arrive - at <= MAX_DURATION);
       const cost = (j: Journey) => j.arrive + 3 * j.legs.length;
-      known.set(key, list.length ? list.reduce((a, b) => cost(b) < cost(a) ? b : a).arrive : undefined);
+      known.set(key, list.length ? list.reduce((a, b) => cost(b) < cost(a) ? b : a) : undefined);
     }
     return known.get(key);
   };
 }
 
-/** What to expect of a journey, from the chance of missing its first vehicle and each of its changes (risk.ts). */
-export const outlookOf = (j: Journey, start: number, changes: { chance: number }[], off: number) =>
-  outlook(j.arrive, off + j.walkEnd, changes.map(c => c.chance), j.transfers.map(t => t.back), { chance: start, back: j.back });
+/** What to expect of a journey, from the chance of missing its first vehicle and each of its changes (risk.ts); `backs`: the
+ *  arrivals by the ways on, when the live times changed those of the search. */
+export const outlookOf = (j: Journey, start: number, changes: { chance: number }[], off: number, backs = j.transfers.map(t => t.back)) =>
+  outlook(j.arrive, off + j.walkEnd, changes.map(c => c.chance), backs, { chance: start, back: j.back });
 
 /** No night spent at a stop, no journey longer than eight hours: those are not journeys anyone would take. */
 const sensible = (j: Journey) => j.arrive - j.depart <= MAX_DURATION && j.transfers.every(t => t.wait <= MAX_WAIT);

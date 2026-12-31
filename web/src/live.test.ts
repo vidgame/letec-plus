@@ -10,7 +10,7 @@ import { realTimes, tripLive, type LiveAnswers } from "./ontime.ts";
 import { placeFromPlace, plan, sortJourneys, worthShowing, type Journey, type Leg } from "./planner.ts";
 import { liveTimes } from "./realtime.ts";
 import { FORECAST, RIDE, USUAL } from "./delays.ts";
-import { changeRisks, firstRisk, isRisky, journeyRisk, nextAfter, oneIn, outlook, periodOf, readyAt, type Ride } from "./risk.ts";
+import { backFrom, changeRisks, firstRisk, isRisky, journeyRisk, nextAfter, oneIn, outlook, periodOf, readyAt, type Ride } from "./risk.ts";
 import { epochOf } from "./time.ts";
 
 const DAY = "2026-12-07", at = (minutes: number) => epochOf(DAY, minutes) / 1000;
@@ -309,6 +309,27 @@ test("the vehicle after the one of a leg, or none", async () => {
   const legs = (await plan(from, to, DAY, 482)).filter(j => j.legs.length).map(j => j.legs[0]);
   assert.deepEqual(await nextAfter(m, s, legs[0], DAY), { depart: 500, arrive: 510, lost: 10 });
   assert.equal(await nextAfter(m, s, legs.find(l => l.depart === 510)!, DAY), null, "08:30 is the last one");
+});
+
+test("first bus 30 minutes late: the way on leaves after the traveller gets to the change", async () => {
+  serve("delijn");
+  const [m, s] = await Promise.all([meta(), stops()]);
+  const [from, to] = [await placeFromPlace(s.placeName.indexOf("Gent Sint-Pietersstation")), await placeFromPlace(s.placeName.indexOf("Zuid"))];
+  // Vehicles leave the change at 08:00, 08:10, 08:20 and 08:30; the one planned is that of 08:00.
+  const second = (await plan(from, to, DAY, 470)).map(j => j.legs[0]).find(l => l?.depart === 480)!;
+  const first = { ...second, depart: 460, arrive: 475 }, transfers = [{ walk: 2, meters: 100, wait: 3, back: 500, backBy: 490 }];
+  const there = (late: number) => changeRisks({ legs: [first, second], transfers },
+    [{ dep: { minutes: 460 + late }, arr: { minutes: 475 + late } }, {}], DAY, 0, epochOf(DAY, 455)).changes[0];
+  const late = there(30);
+  assert.equal(late.broken, true);
+  assert.ok(late.there >= 507 && late.there <= 510, `08:27, or a little later: ${late.there}`);
+  assert.deepEqual(await nextAfter(m, s, second, DAY, late.there), { depart: 510, arrive: 520, lost: 30 }, "neither 08:10 nor 08:20, already gone");
+  assert.equal(await nextAfter(m, s, second, DAY, there(40).there), null, "the last one has gone too");
+  // The other way on, found at the search, had to be taken by 08:10.
+  assert.equal(backFrom(transfers[0], late.there), undefined);
+  assert.equal(backFrom(transfers[0], 490), 500, "just in time");
+  // On time, the very next one, as before.
+  assert.equal((await nextAfter(m, s, second, DAY, there(0).there))?.depart, 490);
 });
 
 const NOON = "2026-12-10", noon = epochOf(NOON, 720);
