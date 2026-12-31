@@ -1601,10 +1601,17 @@ function switchNetwork(id: string, on: boolean, link = false): boolean {
   location.reload();
   return true;
 }
-/** Takes up what switchNetwork() kept, once. */
-async function resumeSearch() {
-  let kept: { q?: string; from?: { label: string; ref: PlaceRef }; to?: { label: string; ref: PlaceRef }; when?: string; arrive?: boolean; typed?: typeof typed } | null = null;
-  try { kept = JSON.parse(sessionStorage.getItem("letec.resume") ?? "null"); sessionStorage.removeItem("letec.resume"); } catch { /* none */ }
+interface KeptSearch { q?: string; from?: { label: string; ref: PlaceRef }; to?: { label: string; ref: PlaceRef }; when?: string; arrive?: boolean; typed?: typeof typed }
+/** Takes what switchNetwork() kept, once. At the very start of a page: one still starting when a network is chosen runs
+ *  on until the next page comes, and must not take what it has just kept for it. */
+function takeKeptSearch(): KeptSearch | null {
+  try {
+    const kept = JSON.parse(sessionStorage.getItem("letec.resume") ?? "null");
+    sessionStorage.removeItem("letec.resume");
+    return kept;
+  } catch { return null; }
+}
+async function resumeSearch(kept: KeptSearch | null) {
   if (!kept) return;
   const [from, to] = await Promise.all([kept.from, kept.to].map(p => p && placeFromRef(p.label, p.ref)));
   Object.assign(journeyState, { from, to, when: kept.when, arrive: kept.arrive });
@@ -2801,6 +2808,7 @@ function liveSwitch() {
 }
 
 async function start() {
+  const kept = takeKeptSearch();
   // Timetables first: they download while the much larger map library is still on its way.
   meta().then(m => { shownMeta = m; }, () => {});
   stops().catch(() => {});
@@ -2833,7 +2841,7 @@ async function start() {
     follower = await Follower.resume(s, v, settings.automatic, settings.alerts, followChanged);
     follower?.start();
   }
-  await resumeSearch().catch(() => {});
+  await resumeSearch(kept).catch(() => {});
   await route_();
   const [m, s] = await Promise.all([meta(), stops()]);
   appMap.showStops(s, new Map(m.routes.filter(r => kindOf(r) !== "bus").map(r => [r.index, kindOf(r)])), m.networks.map(n => n.id));
