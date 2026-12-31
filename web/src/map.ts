@@ -274,7 +274,9 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     addIcons();
     map.addLayer({
       id: "metro-signs", type: "symbol", source: "stops", minzoom: 12, filter: ["get", "metro"],
-      layout: { "icon-image": "letec-station", "icon-size": ["interpolate", ["linear"], ["zoom"], 12, 0.6, 15, 0.9, 17, 1.1], "icon-padding": 6 },
+      layout: { "icon-image": "letec-station", "icon-size": ["interpolate", ["linear"], ["zoom"], 12, 0.6, 15, 0.9, 17, 1.1], "icon-padding": 6,
+        // From close by, every platform has its sign, which the names would otherwise hide.
+        "icon-allow-overlap": ["step", ["zoom"], false, 15, true], "icon-ignore-placement": ["step", ["zoom"], false, 15, true] },
     });
     map.addLayer({
       id: "stops-label", type: "symbol", source: "stops", minzoom: 15,
