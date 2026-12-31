@@ -349,9 +349,18 @@ button.chip { border: 0; font: inherit; font-weight: 700; }
 .chip-btn .i { width: 20px; height: 20px; }
 .chip-btn[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); }
 .chip-btn.active { background: var(--primary-soft); color: var(--primary); }
-#live { margin: 0; padding: 7px 12px; border-radius: 12px; background: var(--bg); color: var(--muted); font-size: 13px; font-weight: 500; box-shadow: var(--float); font-variant-numeric: tabular-nums; }
+#live { display: inline-flex; align-items: center; gap: 6px; margin: 0; border: 0; cursor: pointer; text-align: left; padding: 7px 12px; border-radius: 12px; background: var(--bg); color: var(--muted); font-size: 13px; font-weight: 500; box-shadow: var(--float); font-variant-numeric: tabular-nums; }
 #networks-chip[hidden], #live-chip[hidden] { display: none; }
-#live:empty, .chip-btn[aria-pressed="false"] + #live { display: none; }
+#live:has(#live-text:empty), .chip-btn[aria-pressed="false"] + #live, .chip-btn[aria-pressed="false"] ~ #legend { display: none; }
+#live .i { flex: none; width: 16px; height: 16px; }
+#legend { width: 270px; padding: 12px 14px; border-radius: 14px; background: var(--bg); box-shadow: var(--float); font-size: 13px; line-height: 1.35; }
+#legend[hidden] { display: none; }
+#legend p { display: flex; gap: 10px; margin: 0 0 9px; } #legend p:last-child { margin: 0; }
+#legend b { display: block; font-weight: 600; }
+.mark { flex: none; width: 13px; height: 13px; margin-top: 2px; }
+.mark.gps { fill: #12804a; } .mark.delay { fill: none; stroke: #12804a; stroke-width: 2.6; }
+.mark.est { fill: var(--muted); } .mark.est path { fill: none; stroke: var(--bg); stroke-width: 1.4; stroke-linecap: round; }
+#estimated .mark { width: 10px; height: 10px; margin: 0; }
 #map-size { position: fixed; right: 12px; border-color: transparent; box-shadow: var(--float); }
 
 #panel { position: fixed; z-index: 3; background: var(--bg); display: flex; flex-direction: column; }
@@ -386,7 +395,9 @@ body.home #panel, body.home #panel-toggle { display: none; }
   #nav a.active { background: var(--primary-soft); }
   #nav .i, .chip-btn .i { width: 18px; height: 18px; }
   #results { top: 74px; left: 12px; width: calc(var(--panel-width) - 24px); max-height: min(70vh, 580px); }
-  #map-tools { top: 70px; left: calc(var(--panel-width) + 10px); flex-direction: row; align-items: center; }
+  #map-tools { top: 70px; left: calc(var(--panel-width) + 10px); right: 70px; flex-flow: row wrap; align-items: center; }
+  #live { flex: none; white-space: nowrap; }
+  #legend { position: absolute; top: calc(100% + 8px); left: 0; }
   body.panel-right #nav { right: calc(var(--panel-width) + 8px); }
   body:not(.home):not(.panel-hidden):not(.panel-right) #map .maplibregl-ctrl-bottom-left { left: var(--panel-width); }
   body.panel-right #map .maplibregl-ctrl-bottom-right { right: var(--panel-width); }

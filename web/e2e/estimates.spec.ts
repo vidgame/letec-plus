@@ -1,6 +1,7 @@
 // Vehicles without GPS, placed from the timetable (icon with a clock), at 10:00 on Monday 14 December 2026.
 // The map is a canvas: what it draws is read from the "Véhicules" chip, which counts live and estimated vehicles.
 import { test, expect as base, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 import { open, RELAY, TODAY } from "./helpers.ts";
 
 test.beforeEach(async ({ page }) => {
@@ -78,9 +79,40 @@ test("a trip without GPS says so; a cancelled one is not drawn", async ({ page }
   await expect(chip(page)).toHaveAttribute("title", /sur cette ligne · 1 véhicule estimé /);
 });
 
-test("a trip with a GPS position is not called estimated", async ({ page }) => {
+test("a trip whose vehicle sends its position says so", async ({ page }) => {
   await open(page, "#p/0", { vehicles: [{ id: "b2", label: "2", tripId: "gt:tec:52-0-1000-W", startDate: TODAY, routeId: "gr:tec:52", lat: 50.4045, lon: 4.4389 }] });
   await page.locator("#deps a.dep", { hasText: "COUILLET" }).first().click();
   await expect(chip(page)).toHaveAttribute("title", /^1 véhicule en direct sur cette ligne/);
-  await expect(page.locator("#estimated")).toBeHidden();
+  await expect(page.locator("#estimated")).toHaveText("Position en direct");
+  await expect(page.locator("#estimated .mark.gps")).toBeVisible();
+});
+
+test("the minutes late are asked for from close by only", async ({ page }) => {
+  let asked = 0;
+  page.on("request", r => { if (r.url().endsWith("/trip-update")) asked++; });
+  await viewAt(page, 14);
+  await open(page);
+  await expect(chip(page)).toHaveAttribute("title", /8 véhicules estimés/);
+  expect(asked).toBe(0);
+  await page.evaluate(() => localStorage.setItem("letec.view", JSON.stringify({ c: [4.45, 50.43], z: 15.5 })));
+  await page.addInitScript(() => localStorage.setItem("letec.view", JSON.stringify({ c: [4.45, 50.43], z: 15.5 })));
+  await page.reload();
+  await expect.poll(() => asked).toBeGreaterThan(0);
+});
+
+test("what the marks of the map mean, under the number of vehicles", async ({ page }) => {
+  await viewAt(page, 12);
+  await open(page);
+  const button = page.locator("#live"), legend = page.locator("#legend");
+  await expect(button).toBeVisible();
+  await expect(legend).toBeHidden();
+  await button.click();
+  await expect(legend).toContainText("Position en direct");
+  await expect(legend).toContainText("Position calculée");
+  await expect(legend).toContainText("Position estimée");
+  const { violations } = await new AxeBuilder({ page }).include("#map-tools").analyze();
+  expect(violations.map(v => v.id)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(legend).toBeHidden();
+  await expect(button).toBeFocused();
 });

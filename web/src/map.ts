@@ -1,6 +1,6 @@
 // MapLibre map: OpenFreeMap tiles (free, no key), served stops, live vehicles and the selected trip or journey.
-import { AttributionControl, GeolocateControl, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl, type GeoJSONSource, type LngLatBoundsLike, type MapLayerMouseEvent, type StyleSpecification, type SymbolLayerSpecification, type ExpressionSpecification } from "maplibre-gl";
-import { ALL_ZOOM, drawnFrom, tierOf, ZOOMS } from "./crowd.ts";
+import { AttributionControl, GeolocateControl, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl, type GeoJSONSource, type LngLatBoundsLike, type MapLayerMouseEvent, type StyleSpecification, type SymbolLayerSpecification, type ExpressionSpecification, type FilterSpecification } from "maplibre-gl";
+import { ALL_ZOOM, drawnFrom, NEAR_ZOOM, tierOf, ZOOMS } from "./crowd.ts";
 import "maplibre-gl/dist/maplibre-gl.css";
 // MapLibre looks for its worker next to its own file; once bundled it has to be told where Vite put it.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
@@ -40,6 +40,7 @@ const GLYPHS: Record<VehicleKind, string> = {
   tram: TRAM_GLYPH,
 };
 export type { VehicleKind };
+const LIVE = "#12804a";
 
 /** The outline of each network's icon, on 32 units: a disc for the TEC, a rounded square for the STIB, a hexagon for De Lijn. */
 function outline(g: CanvasRenderingContext2D, net: string, radius: number, y = 16) {
@@ -51,8 +52,13 @@ function outline(g: CanvasRenderingContext2D, net: string, radius: number, y = 1
   } else g.arc(16, y, radius, 0, Math.PI * 2);
 }
 
-/** Map images "letec-<network>-<kind>" ("letec-stib-metro-<line>" for the metro of Brussels), "-est" (timetable estimate, with a clock, as the app's ic_tec_bus_estimated), "-live" (placed from
- * its live delay, with a green dot), "-sel" (selected), "-sel-est" and "-sel-live", drawn at 2x for sharp screens. The
+/** The metro stations but those of these places; `one`: a single platform for each. */
+const signsBut = (places: number[], one = false): FilterSpecification =>
+  ["all", ["get", "metro"], ["!", ["in", ["get", "place"], ["literal", places]]], ...(one ? [["to-boolean", ["get", "sign"]] as ExpressionSpecification] : [])];
+
+/** Map images "letec-<network>-<kind>" ("letec-stib-metro-<line>" for the metro of Brussels), then where its position comes from: "-gps" (sent by the
+ * vehicle: a green dot), "-delay" (worked out from its live delay: a green ring) or "-est" (the timetable alone: a clock, as the
+ * app's ic_tec_bus_estimated); "-sel" before that when it is selected. Drawn at 2x for sharp screens. The
  * prefix matters: the base map style has images of its own called "bus" and "tram". */
 function vehicleIcons(): [string, ImageData][] {
   const out: [string, ImageData][] = [];
@@ -60,8 +66,8 @@ function vehicleIcons(): [string, ImageData][] {
     const own = vehicleColour(net, kind, line), metro = line ? STIB_METRO[line] : undefined;
     // Yellow does not show on white: De Lijn's buses are black on yellow, pale when it is only the timetable's.
     const yellow = net === "delijn" && kind !== "tram", colour = yellow ? LIJN_INK : metro?.line ?? own, ink = yellow ? LIJN_INK : metro?.ink ?? "#ffffff";
-    for (const [suffix, fill, ring, glyph] of [["", own, yellow ? LIJN_INK : "#ffffff", ink], ["-est", yellow ? "#fdf6cf" : "#ffffff", colour, colour],
-      ["-live", own, yellow ? LIJN_INK : "#ffffff", ink], ["-sel", PRIMARY, "#ffffff", "#ffffff"], ["-sel-est", PRIMARY, "#ffffff", "#ffffff"], ["-sel-live", PRIMARY, "#ffffff", "#ffffff"]]) {
+    for (const [suffix, fill, ring, glyph] of [["-gps", own, yellow ? LIJN_INK : "#ffffff", ink], ["-est", yellow ? "#fdf6cf" : "#ffffff", colour, colour],
+      ["-delay", own, yellow ? LIJN_INK : "#ffffff", ink], ["-sel-gps", PRIMARY, "#ffffff", "#ffffff"], ["-sel-est", PRIMARY, "#ffffff", "#ffffff"], ["-sel-delay", PRIMARY, "#ffffff", "#ffffff"]]) {
       const outlined = suffix === "-est", clock = suffix.endsWith("-est");
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = 64;
@@ -80,9 +86,13 @@ function vehicleIcons(): [string, ImageData][] {
         g.lineWidth = 1.6; g.strokeStyle = "#ffffff"; g.stroke();
         g.lineWidth = 1.3; g.lineCap = g.lineJoin = "round"; g.stroke(new Path2D("M25.5,22.8 V25.5 L27.3,26.6"));
       }
-      if (suffix.endsWith("-live")) {
-        g.beginPath(); g.arc(25.5, 25.5, 4.6, 0, Math.PI * 2); g.fillStyle = "#12804a"; g.fill();
+      if (suffix.endsWith("-gps")) {
+        g.beginPath(); g.arc(25.5, 25.5, 4.6, 0, Math.PI * 2); g.fillStyle = LIVE; g.fill();
         g.lineWidth = 1.8; g.strokeStyle = "#ffffff"; g.stroke();
+      }
+      if (suffix.endsWith("-delay")) {
+        g.beginPath(); g.arc(25.5, 25.5, 5.5, 0, Math.PI * 2); g.fillStyle = "#ffffff"; g.fill();
+        g.beginPath(); g.arc(25.5, 25.5, 3.5, 0, Math.PI * 2); g.lineWidth = 2.4; g.strokeStyle = LIVE; g.stroke();
       }
       out.push([`letec-${lineLook(net, kind, line)}${suffix}`, g.getImageData(0, 0, 64, 64)]);
     }
@@ -181,6 +191,8 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
   let pinched = false;
   container.addEventListener("touchstart", e => { if (e.touches.length > 1) pinched = true; }, { capture: true, passive: true });
   for (const type of ["touchend", "touchcancel"] as const) container.addEventListener(type, e => {
+    // What the fingers did since the last frame is not on the map yet, and stop() would drop it: on a busy phone, most of the pinch.
+    if (pinched) map.redraw();
     // stop() alone does not announce the end of the movement ("moveend"), which stops nearby, caption and saved view wait for.
     if (pinched && map.isMoving()) map.stop().jumpTo({ center: map.getCenter() });
     if (!e.touches.length) pinched = false;
@@ -261,22 +273,17 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
         "circle-color": "#ffffff", "circle-stroke-color": ["case", ["get", "tram"], TRAM_LINE, byNetwork("#3154c9")], "circle-stroke-width": 1.8,
       },
     });
-    // Metro stations show up a little earlier (there are few of them), one M for the platforms side by side; the vehicles
-    // are drawn above.
-    map.addLayer({
-      id: "metro-stops", type: "circle", source: "stops", minzoom: 15, filter: ["get", "metro"],
-      paint: {
-        "circle-radius": ["interpolate", ["linear"], ["zoom"], 15, 4, 17, 6],
-        "circle-color": "#ffffff", "circle-stroke-color": METRO_SIGN, "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 15, 1.6, 17, 2],
-        "circle-opacity": 0.8, "circle-stroke-opacity": 0.6,
-      },
-    });
+    // Metro stations show up a little earlier (there are few of them): one M each from afar, one for every platform from close
+    // by. Nothing hides them but the vehicles, drawn above. Those of the line looked at have theirs in "route-signs".
     addIcons();
+    const sign = { "icon-image": "letec-station", "icon-allow-overlap": true, "icon-ignore-placement": true } as const;
     map.addLayer({
-      id: "metro-signs", type: "symbol", source: "stops", minzoom: 12, filter: ["get", "metro"],
-      layout: { "icon-image": "letec-station", "icon-size": ["interpolate", ["linear"], ["zoom"], 12, 0.6, 15, 0.9, 17, 1.1], "icon-padding": 6,
-        // From close by, every platform has its sign, which the names would otherwise hide.
-        "icon-allow-overlap": ["step", ["zoom"], false, 15, true], "icon-ignore-placement": ["step", ["zoom"], false, 15, true] },
+      id: "metro-signs", type: "symbol", source: "stops", minzoom: 12, maxzoom: 15, filter: signsBut([], true),
+      layout: { ...sign, "icon-size": ["interpolate", ["linear"], ["zoom"], 12, 0.6, 15, 0.9] },
+    });
+    map.addLayer({
+      id: "metro-platforms", type: "symbol", source: "stops", minzoom: 15, filter: signsBut([]),
+      layout: { ...sign, "icon-size": ["interpolate", ["linear"], ["zoom"], 15, 0.9, 17, 1.1] },
     });
     map.addLayer({
       id: "stops-label", type: "symbol", source: "stops", minzoom: 15,
@@ -285,12 +292,17 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
       paint: { "text-color": NAVY, "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
     });
     map.addLayer({
-      id: "route-stops", type: "circle", source: "route", filter: ["==", ["geometry-type"], "Point"],
+      // A metro station is its M ("route-signs"); the one looked at stands on a disc of the line's colour.
+      id: "route-stops", type: "circle", source: "route", filter: ["all", ["==", ["geometry-type"], "Point"], ["any", ["!", ["to-boolean", ["get", "metro"]]], ["to-boolean", ["get", "main"]]]],
       paint: {
-        "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, ["case", ["to-boolean", ["get", "main"]], 7, 2.5], 16, ["case", ["to-boolean", ["get", "main"]], 7, 4.5]],
-        "circle-color": ["case", ["==", ["get", "end"], "to"], ["coalesce", ["get", "color"], PRIMARY], "#ffffff"],
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, ["case", ["to-boolean", ["get", "metro"]], 11, ["to-boolean", ["get", "main"]], 7, 2.5], 16, ["case", ["to-boolean", ["get", "metro"]], 13, ["to-boolean", ["get", "main"]], 7, 4.5]],
+        "circle-color": ["case", ["any", ["==", ["get", "end"], "to"], ["to-boolean", ["get", "metro"]]], ["coalesce", ["get", "color"], PRIMARY], "#ffffff"],
         "circle-stroke-color": ["coalesce", ["get", "color"], PRIMARY], "circle-stroke-width": ["case", ["to-boolean", ["get", "main"]], 4, 2],
       },
+    });
+    map.addLayer({
+      id: "route-signs", type: "symbol", source: "route", filter: ["all", ["==", ["geometry-type"], "Point"], ["to-boolean", ["get", "metro"]]],
+      layout: { ...sign, "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.45, 12, 0.7, 16, 1] },
     });
     // The position during a journey follow-up: a blue dot ringed in white.
     map.addLayer({
@@ -314,6 +326,8 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
         "circle-stroke-color": ["case", ["get", "estimated"], ["get", "color"], "#ffffff"], "circle-stroke-width": 1,
       },
     });
+    // The delay under the line, smaller: "31" then "+1 min".
+    const withDelay: ExpressionSpecification = ["case", ["==", ["get", "late"], ""], ["get", "line"], ["format", ["get", "line"], {}, "\n", {}, ["get", "late"], { "font-scale": 0.82 }]];
     const isRail: ExpressionSpecification = ["!=", ["get", "kind"], "bus"];
     const look = {
       layout: {
@@ -322,8 +336,8 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
         // Live positions above estimated ones.
         "symbol-sort-key": ["case", ["get", "faded"], 0, ["get", "estimated"], 1, 2],
         // The number as soon as the vehicle shows; where they crowd, the map leaves out those that would overlap.
-        // The delay under the line, smaller: "31" then "+1 min".
-        "text-field": ["case", ["==", ["get", "late"], ""], ["get", "line"], ["format", ["get", "line"], {}, "\n", {}, ["get", "late"], { "font-scale": 0.82 }]], "text-font": ["Noto Sans Bold"], "text-size": ["interpolate", ["linear"], ["zoom"], 9, 11, 13.5, 12.5],
+        // From close by only, the delay too.
+        "text-field": ["step", ["zoom"], ["get", "line"], NEAR_ZOOM, withDelay], "text-font": ["Noto Sans Bold"], "text-size": ["interpolate", ["linear"], ["zoom"], 9, 11, 13.5, 12.5],
         "text-anchor": "top", "text-offset": ["interpolate", ["linear"], ["zoom"], 8, ["literal", [0, 0.95]], 11, ["literal", [0, 1.2]], 14, ["literal", [0, 1.4]], 17, ["literal", [0, 1.55]]], "text-optional": true, "text-padding": 1,
       },
       paint: {
@@ -347,12 +361,12 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
       id: "vehicles-selected", type: "symbol", source: "vehicles", filter: ["get", "selected"],
       layout: {
         "icon-image": ["concat", "letec-", ["get", "icon"]], "icon-size": 1.4, "icon-allow-overlap": true, "icon-ignore-placement": true,
-        "text-field": ["get", "line"], "text-font": ["Noto Sans Bold"], "text-size": 14, "text-anchor": "top", "text-offset": [0, 1.5],
+        "text-field": withDelay, "text-font": ["Noto Sans Bold"], "text-size": 14, "text-anchor": "top", "text-offset": [0, 1.5],
         "text-allow-overlap": true, "text-ignore-placement": true,
       },
       paint: { "text-color": PRIMARY, "text-halo-color": DARK ? "#121620" : "#ffffff", "text-halo-width": 2 },
     });
-    for (const layer of ["stops", "metro-stops", "metro-signs", "route-stops"]) {
+    for (const layer of ["stops", "metro-signs", "metro-platforms", "route-stops", "route-signs"]) {
       map.on("click", layer, (e: MapLayerMouseEvent) => { const f = e.features?.[0]; if (f) handlers.stop(Number(f.properties.stop)); });
       map.on("mouseenter", layer, () => { map.getCanvas().style.cursor = "pointer"; });
       map.on("mouseleave", layer, () => { map.getCanvas().style.cursor = ""; });
@@ -405,19 +419,43 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     (map.getSource(source) as GeoJSONSource).setData({ type: "FeatureCollection", features });
   };
 
+  /** The metro platforms, each with its place; what is drawn of a line or a journey. */
+  let stations = new Map<number, number>(), onRoute: Feature[] = [], signedOnRoute = new Set<number>();
+  /** A station on the route is drawn there as its M: the one of the whole map gives way, for the two not to pile up. */
+  const drawRoute = async () => {
+    const places = new Set<number>();
+    const features = onRoute.map(f => {
+      const place = stations.get(Number(f.properties.stop ?? -1));
+      if (place === undefined) return f;
+      places.add(place);
+      return { ...f, properties: { ...f.properties, metro: true } };
+    });
+    await set("route", features);
+    // Most often there is none before nor after: nothing to sort again.
+    if (places.size === signedOnRoute.size && [...places].every(p => signedOnRoute.has(p))) return;
+    signedOnRoute = places;
+    map.setFilter("metro-signs", signsBut([...places], true));
+    map.setFilter("metro-platforms", signsBut([...places]));
+  };
+
   return {
     map,
     ready,
     geolocate,
     async showStops(s: Stops, rail: Map<number, VehicleKind> = new Map(), nets: string[] = []) {
-      const features: Feature[] = [];
+      const features: Feature[] = [], signed = new Set<number>();
+      const serves = (stop: number, kind: VehicleKind) => rail.size > 0 && s.routes[stop].some(r => rail.get(r) === kind);
+      stations = new Map();
       for (let i = 0; i < s.id.length; i++) {
+        const metro = serves(i, "metro"), place = s.place[i];
+        if (metro) stations.set(i, place);
         features.push({ type: "Feature", geometry: { type: "Point", coordinates: [s.lon[i], s.lat[i]] },
-          properties: { stop: i, name: s.name[i], net: nets[s.network[i]] ?? "tec", metro: rail.size > 0 && s.routes[i].some(r => rail.get(r) === "metro"), tram: rail.size > 0 && s.routes[i].some(r => rail.get(r) === "tram") } });
+          properties: { stop: i, name: s.name[i], net: nets[s.network[i]] ?? "tec", metro, tram: serves(i, "tram"), ...(metro ? { place, sign: !signed.has(place) } : {}) } });
+        if (metro) signed.add(place);
       }
-      await set("stops", features);
+      await Promise.all([set("stops", features), onRoute.length ? drawRoute() : undefined]);
     },
-    route: (features: Feature[]) => set("route", features),
+    route: (features: Feature[]) => { onRoute = features; return drawRoute(); },
     toast,
     /** The marker of a long press or of a place found by address; null removes it. */
     pin(at: [number, number] | null) {

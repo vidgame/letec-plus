@@ -4,7 +4,7 @@
 // The STIB says where its vehicles are and how long the next ones take to reach each stop, never which trip of the
 // timetable they run: its waiting times are matched with the scheduled passages. De Lijn publishes the times of its
 // trips but no position: its vehicles are placed between two stops, and drawn as estimates.
-import { fullStopId, fullTripId, runs, serviceDays, type Meta, type Pattern, type RouteTimetable, type Stops, type Trip } from "./data.ts";
+import { distanceMeters, fullStopId, fullTripId, runs, serviceDays, type Meta, type Pattern, type RouteTimetable, type Stops, type Trip } from "./data.ts";
 import type { Alert, StopTimeUpdate, TripUpdate, Vehicle } from "./gtfsrt.ts";
 import { LANG, type Lang } from "./i18n.ts";
 import { brusselsNow, compactDate, epochOf } from "./time.ts";
@@ -132,6 +132,39 @@ export function tripOfVehicle(m: Meta, s: Stops, timetable: RouteTimetable, v: V
   const there = list.filter(p => [...p.pattern.stops].slice(p.position + 1).some(stop => stopNumber(s.id[stop].slice("stib:".length)) === terminus));
   const pool = there.length ? there : list;
   return pool.length ? pool.reduce((a, b) => Math.abs(b.at - now) < Math.abs(a.at - now) ? b : a) : undefined;
+}
+
+/** At its next stop, a vehicle is expected within this time (s): beyond, what is announced there is another one. */
+const NEXT_STOP = 420;
+
+/**
+ * Seconds late of the STIB vehicles of one line, by id. The STIB does not say which trip they run: at the next stop, the
+ * vehicle closest to it is the first one announced, the one behind it the second, and so on.
+ */
+export function stibDelays(s: Stops, list: Vehicle[], patterns: { stops: ArrayLike<number> }[], updates: TripUpdate[], now = Date.now() / 1000): Map<string, number> {
+  const numbers = patterns.map(p => Array.from(p.stops, stop => stopNumber(s.id[stop].slice("stib:".length))));
+  const heading = new Map<string, { id: string; meters: number }[]>();
+  for (const v of list) {
+    const [, , last, terminus] = v.id.split("|");
+    const ways = numbers.map((n, p) => ({ p, at: n.indexOf(last), n })).filter(w => w.at >= 0 && w.at < w.n.length - 1);
+    const way = ways.find(w => w.n.indexOf(terminus, w.at + 1) >= 0) ?? ways[0];
+    if (!way) continue;
+    const next = patterns[way.p].stops[way.at + 1], key = way.n[way.at + 1], waiting = heading.get(key) ?? [];
+    waiting.push({ id: v.id, meters: distanceMeters(v.lat, v.lon, s.lat[next], s.lon[next]) });
+    heading.set(key, waiting);
+  }
+  const announced = new Map<string, { time: number; delay: number }[]>();
+  for (const u of updates) for (const x of u.stops) {
+    const time = x.departure?.time, key = stopNumber(x.stopId.slice(x.stopId.lastIndexOf(":") + 1));
+    if (time === undefined || x.departure!.delay === undefined || time < now - 60 || time > now + NEXT_STOP || !heading.has(key)) continue;
+    announced.set(key, [...announced.get(key) ?? [], { time, delay: x.departure!.delay }]);
+  }
+  const out = new Map<string, number>();
+  for (const [key, waiting] of heading) {
+    const times = (announced.get(key) ?? []).sort((a, b) => a.time - b.time);
+    waiting.sort((a, b) => a.meters - b.meters).forEach(({ id }, i) => { if (times[i]) out.set(id, times[i].delay); });
+  }
+  return out;
 }
 
 // ---------- De Lijn ----------

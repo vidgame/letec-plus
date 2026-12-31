@@ -5,7 +5,9 @@ import { APP } from "./base.ts";
 import {
   calendarRange, canAlight, canBoard, DATA_CACHE, departures, directions, distanceMeters, fold, fullStopId, fullTripId, isOutdated, lineById, loadEveryRoute, meta, nearby, published, route, routesOf, runs, searchPlaces, stops, tidy, version,
   type Departure, type Meta, type Pattern, type PublishedNetwork, type Route, type RouteTimetable, type Stops, type Trip,
+  compactRoute, routeHere,
 } from "./data.ts";
+import { NEAR_ZOOM } from "./crowd.ts";
 import { DayTrips, withoutLive } from "./estimates.ts";
 import {
   favouriteJourneys, favouriteLines, favouriteStops, followSettings, isFavouriteJourney, removeFavouriteJourney, renewFavouriteLines, saveFavouriteStops,
@@ -17,7 +19,7 @@ import type { Alert, TripUpdate, Vehicle } from "./gtfsrt.ts";
 import { changeLanguage, decimal, HOME_PAGE, LANG, LANGUAGES, LOCALE, PRIVACY_PAGE, TAGLINE, tr, translatePage, trn, type Lang } from "./i18n.ts";
 import type { AppMap, Feature, VehicleKind } from "./map.ts";
 import { lineAddresses, zoneOf } from "./lines.ts";
-import { tripOfVehicle } from "./live.ts";
+import { stibDelays, tripOfVehicle } from "./live.ts";
 import { chooseNetwork, chosenNetworks, credits, networkOfId, runsAround, TEC, liveUntil, setLive } from "./networks.ts";
 import { noMap, type MapProblem } from "./nomap.ts";
 import { keepLoadedFiles, watchForUpdates } from "./update.ts";
@@ -203,6 +205,7 @@ function liveCaption(features: Feature[], selection: boolean, problem: string | 
 
 const saveData = () => !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
 
+const nearEnough = () => appMap.map.getZoom() >= NEAR_ZOOM;
 let vehiclesRun = 0;
 /** Today's trips of the lines whose timetable is here, to place the vehicles without GPS. */
 let today: DayTrips | undefined;
@@ -231,21 +234,55 @@ async function refreshVehicles() {
   drawVehicles(m, s, lastVehicles, day, wanted);
   const again = () => { if (run === vehiclesRun) { read = day.size; drawVehicles(m, s, lastVehicles, day, wanted); } };
   if (late) live.then(again, () => {});
+  // The minutes late are only read from close by: only then are the times of the trips asked for, to spare the connection.
+  const known = knownTripUpdates();
+  if (!hidden && nearEnough() && !saveData()) stibOnScreen(m).then(tripUpdates).then(() => { if (knownTripUpdates() !== known) again(); }, () => {});
   await routesOf(wanted ?? m.routes.filter(r => r.type === 1 && r.net === TEC).map(r => r.index)).catch(() => {});
   await day.add(wanted ?? m.routes.keys());
   if (day.size !== read) again();
 }
 
+/** Brings the STIB lines on screen here, a few KB each the first time: the delays of a line are read against its timetable. */
+async function stibOnScreen(m: Meta) {
+  const box = appMap.map.getBounds(), ids = new Set(lastVehicles.filter(v => box.contains([v.lon, v.lat])).map(v => v.trip.routeId));
+  await routesOf(m.routes.filter(r => r.net === "stib" && ids.has(r.id)).map(r => r.index)).catch(() => {});
+}
+
+/** Seconds late of the vehicles whose position is live, for those close enough on screen for it to show. */
+function delaysOf(m: Meta, s: Stops, list: Vehicle[], day: DayTrips, updates: ReturnType<typeof knownTripUpdates>): (v: Vehicle) => number | undefined {
+  const near = nearEnough() && !document.body.classList.contains("no-map");
+  if (!updates || !near && !selectedTrip) return () => undefined;
+  const byId = new Map(m.routes.map(r => [r.id, r])), box = near ? appMap.map.getBounds() : undefined;
+  const wanted = (v: Vehicle) => !v.estimated && (v.trip.tripId && v.trip.tripId === selectedTrip || !!box?.contains([v.lon, v.lat]));
+  const out = new Map<string, number>(), lines = new Set<Route>();
+  for (const v of list) {
+    const r = byId.get(v.trip.routeId);
+    if (!r || !wanted(v)) continue;
+    if (r.net === "stib") { lines.add(r); continue; }
+    const trip = day.find(r.index, v.trip.tripId, v.trip.startDate);
+    if (!trip) continue;
+    // The delay at its next stop, as its page says it.
+    const live = tripLive(m, s, Int32Array.from(trip.stops), Int32Array.from(trip.times), trip.date, updates.get(updateKey(v.trip.tripId, trip.date)), v);
+    const next = live.find(x => x && !x.cancelled && !x.skipped && minutesUntil(trip.date, x.minutes) >= 0);
+    if (next) out.set(v.id, next.delay);
+  }
+  // Those of a line are told apart by their order: all of them are needed, on screen or not.
+  for (const r of lines) if (routeHere(r.index)) {
+    const own = list.filter(v => v.trip.routeId === r.id && !v.estimated);
+    for (const [id, delay] of stibDelays(s, own, compactRoute(r.index), [...updates.values()].filter(u => u.trip.routeId === r.id))) out.set(id, delay);
+  }
+  return v => out.get(v.id);
+}
+
 function drawVehicles(m: Meta, s: Stops, list: Vehicle[], day: DayTrips, wanted: number[] | undefined) {
   const byId = new Map(m.routes.map(r => [r.id, r]));
-  const feature = (id: string, tripId: string, r: Route | undefined, lon: number, lat: number, estimated: boolean, delay?: number): Feature => {
-    // Its network publishes its delay, not its position.
-    const tracked = delay !== undefined, late = Math.round((delay ?? 0) / 60);
+  const feature = (id: string, tripId: string, r: Route | undefined, lon: number, lat: number, from: "gps" | "delay" | "est", delay?: number): Feature => {
+    const late = Math.round((delay ?? 0) / 60);
     const kind = kindOf(r), selected = selectedTrips ? selectedTrips.has(tripId) : !!selectedTrip && tripId === selectedTrip;
     return {
       type: "Feature", geometry: { type: "Point", coordinates: [lon, lat] },
-      properties: { id, trip: tripId, trips: r ? day.trips(r.index) : 0, line: r?.short ?? "", late: late ? `${late > 0 ? "+" : "−"}${Math.abs(late)} min` : "", kind, estimated, tracked, color: vehicleColour(r?.net ?? TEC, kind, r?.short),
-        icon: lineLook(r?.net ?? TEC, kind, r?.short) + (selected ? "-sel" : "") + (estimated ? "-est" : tracked ? "-live" : ""), selected, faded: !!selectedTrip && !selected && !!tripId },
+      properties: { id, trip: tripId, trips: r ? day.trips(r.index) : 0, line: r?.short ?? "", late: late ? `${late > 0 ? "+" : "−"}${Math.abs(late)} min` : "", kind, estimated: from === "est", tracked: from === "delay", color: vehicleColour(r?.net ?? TEC, kind, r?.short),
+        icon: lineLook(r?.net ?? TEC, kind, r?.short) + (selected ? "-sel" : "") + `-${from}`, selected, faded: !!selectedTrip && !selected && !!tripId },
     };
   };
   const trips = selectedTrips;
@@ -261,7 +298,8 @@ function drawVehicles(m: Meta, s: Stops, list: Vehicle[], day: DayTrips, wanted:
   const byDelay = new Set(placed.filter(e => e.delay !== undefined).map(e => e.tripId));
   list = list.filter(v => !v.estimated || !byDelay.has(v.trip.tripId));
   const shown = trips ? list.filter(v => trips.has(v.trip.tripId)) : selectedRoute ? list.filter(v => v.trip.routeId === selectedRoute) : list;
-  const features = shown.map(v => feature(v.id, v.trip.tripId, byId.get(v.trip.routeId), v.lon, v.lat, !!v.estimated && v.delay === undefined, v.delay));
+  const lateOf = delaysOf(m, s, shown, day, updates);
+  const features = shown.map(v => feature(v.id, v.trip.tripId, byId.get(v.trip.routeId), v.lon, v.lat, !v.estimated ? "gps" : v.delay === undefined ? "est" : "delay", v.delay ?? lateOf(v)));
   // The others are placed from the timetable, unless a GPS position shows them already or the TEC cancelled them.
   const live = shown.filter(v => !v.estimated).length; let tracked = features.filter(f => f.properties.tracked).length;
   let estimated = shown.length - live - tracked;
@@ -272,7 +310,7 @@ function drawVehicles(m: Meta, s: Stops, list: Vehicle[], day: DayTrips, wanted:
     if (updates?.get(updateKey(tripId, e.date))?.trip.canceled) continue;
     if (e.delay === undefined) estimated++; else tracked++;
     // Its id is the trip page: a tap opens it, as for a live vehicle.
-    features.push(feature(`#t/${e.route}/${e.pattern}/${encodeURIComponent(e.trip)}/${e.date}/${e.position}`, tripId, m.routes[e.route], e.lon, e.lat, e.delay === undefined, e.delay));
+    features.push(feature(`#t/${e.route}/${e.pattern}/${encodeURIComponent(e.trip)}/${e.date}/${e.position}`, tripId, m.routes[e.route], e.lon, e.lat, e.delay === undefined ? "est" : "delay", e.delay));
   }
   appMap.vehicles(features, !!selectedRoute || !!trips);
   // Under the button, what the map shows now, in the app's words; the whole count is on hover.
@@ -281,9 +319,9 @@ function drawVehicles(m: Meta, s: Stops, list: Vehicle[], day: DayTrips, wanted:
   const where = trips ? tr(" sur ce trajet") : selectedRoute ? tr(" sur cette ligne") : "";
   $("#vehicles-label").textContent = `${tr("Véhicules")}${line ? ` · ${line}` : ""}`;
   $("#vehicles-chip").title = (problem ?? trn(live, "{0} véhicule en direct", "{0} véhicules en direct") + where) +
-    (tracked ? ` · ${trn(tracked, "{0} véhicule placé d’après son retard en direct (point vert)", "{0} véhicules placés d’après leur retard en direct (point vert)")}` : "") +
+    (tracked ? ` · ${trn(tracked, "{0} véhicule placé d’après son retard en direct (anneau vert)", "{0} véhicules placés d’après leur retard en direct (anneau vert)")}` : "") +
     (estimated ? ` · ${trn(estimated, "{0} véhicule estimé d’après les horaires (icône avec horloge)", "{0} véhicules estimés d’après les horaires (icône avec horloge)")}` : "");
-  drawLiveCaption = () => { $("#live").textContent = liveCaption(features, selection, list.length ? undefined : problem); };
+  drawLiveCaption = () => { $("#live-text").textContent = liveCaption(features, selection, list.length ? undefined : problem); };
   drawLiveCaption();
 }
 
@@ -583,10 +621,10 @@ async function tripView(routeIndex: number, patternIndex: number, tripId: string
     if (!list.isConnected) return;
     const update = updates?.get(updateKey(selectedTrip!, date));
     const live = tripLive(m, s, pattern.stops, trip.times, date, update, buses?.get(selectedTrip!));
-    // On its way without a GPS position: the map shows where the timetable puts it.
-    $("#estimated").textContent = live.some(Boolean) ? tr("Position d’après le retard en direct") : tr("Position estimée");
-    // The STIB gives the positions of a line without saying which trip they are.
-    $("#estimated").hidden = !buses || (r.net === "stib" && !status("vehicle-position", "stib")) || buses.has(selectedTrip!) || !!update?.trip.canceled ||
+    // On its way: where its position on the map comes from. The STIB gives those of a line without saying which trip they are.
+    const from = buses?.has(selectedTrip!) || r.net === "stib" && !status("vehicle-position", "stib") ? "gps" : live.some(Boolean) ? "delay" : "est";
+    $("#estimated").innerHTML = `${mark(from)} ${from === "gps" ? tr("Position en direct") : from === "delay" ? tr("Position calculée d’après le retard") : tr("Position estimée")}`;
+    $("#estimated").hidden = !buses || !!update?.trip.canceled ||
       minutesUntil(date, trip.times[0]) > 0 || minutesUntil(date, trip.times[trip.times.length - 1]) <= 0;
     list.innerHTML = [...pattern.stops].map((stop, i) => {
       const past = minutesUntil(date, live[i]?.minutes ?? trip.times[i]) < 0;
@@ -606,6 +644,22 @@ async function tripView(routeIndex: number, patternIndex: number, tripId: string
   list.children[position]?.scrollIntoView({ block: "start" });
   render();
   poll(render);
+}
+
+/** The mark of a vehicle on the map (map.ts): where its position comes from. */
+const mark = (from: "gps" | "delay" | "est") => `<svg class="mark ${from}" viewBox="0 0 12 12" aria-hidden="true">${from === "est" ? '<circle cx="6" cy="6" r="5.5"/><path d="M6 3v3l2 1.2"/>' : `<circle cx="6" cy="6" r="${from === "gps" ? 5 : 3.8}"/>`}</svg>`;
+
+/** What the marks of the map mean, one tap away under "Véhicules". */
+function setupLegend() {
+  const button = $("#live"), box = $("#legend");
+  box.innerHTML = `<p>${mark("gps")}<span><b>${tr("Position en direct")}</b>${tr("Envoyée par le véhicule ou son réseau.")}</span></p>
+    <p>${mark("delay")}<span><b>${tr("Position calculée")}</b>${tr("D’après son retard en direct : le réseau ne donne pas sa position.")}</span></p>
+    <p>${mark("est")}<span><b>${tr("Position estimée")}</b>${tr("D’après l’horaire seul, sans info en direct.")}</span></p>
+    <p class="muted">${tr("De près, le retard s’affiche sous le numéro.")}</p>`;
+  const show = (on: boolean) => { box.hidden = !on; button.setAttribute("aria-expanded", String(on)); };
+  button.addEventListener("click", () => show(!!box.hidden));
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !box.hidden) { show(false); button.focus(); } });
+  document.addEventListener("pointerdown", e => { if (!box.hidden && !(e.target as Element).closest?.("#legend, #live")) show(false); });
 }
 
 /** Column titles above a list of stops. */
@@ -1517,7 +1571,7 @@ const isOff = (id: string) => publishedNetworks.some(n => n.id === id) && !chose
 const NETWORK_NOTES: Record<string, { where: string; live: string }> = {
   tec: { where: tr("Bus et métro de Charleroi, tram de Liège : la Wallonie"), live: tr("Positions des véhicules en direct (GPS du réseau).") },
   stib: { where: tr("Métro, tram et bus de Bruxelles"), live: tr("Positions des véhicules en direct (GPS du réseau).") },
-  delijn: { where: tr("Bus et tram de Flandre"), live: tr("Pas de position publiée : les véhicules sont placés d’après leur retard en direct (point vert, avec les minutes de retard) ou, à défaut, d’après l’horaire (petite horloge).") },
+  delijn: { where: tr("Bus et tram de Flandre"), live: tr("Pas de position publiée : les véhicules sont placés d’après leur retard en direct (anneau vert) ou, à défaut, d’après l’horaire (petite horloge).") },
 };
 
 /** One row for each network that is off: to look there too, and what it costs. Only those running around `places`, if given. */
@@ -2799,7 +2853,9 @@ async function start() {
       for (const old of all) if (new URL(old.scope).pathname === "/") old.update().catch(() => {});
     }, () => {});
   }
-  appMap.map.on("moveend", () => drawLiveCaption());
+  // From close by, the vehicles that come on screen get their minutes late.
+  appMap.map.on("moveend", () => { drawLiveCaption(); if (nearEnough()) refreshVehicles().catch(() => {}); });
+  setupLegend();
   watchForUpdates();
   // The rest of the timetable, once the map no longer needs the connection.
   await Promise.race([new Promise(resolve => appMap.map.once("idle", resolve)), new Promise(resolve => setTimeout(resolve, 4000))]);

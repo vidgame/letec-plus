@@ -18,6 +18,7 @@ export class DayTrips {
   readonly date: string;
   private readonly m: Meta;
   private readonly lines = new Map<number, DayTrip[]>();
+  private readonly byId = new Map<number, Map<string, DayTrip[]>>();
   constructor(m: Meta, date: string) { this.m = m; this.date = date; }
 
   /** How many lines have been read. */
@@ -36,6 +37,22 @@ export class DayTrips {
   /** How many trips this line runs that day (0 until it is read): how much of a main line it is. */
   trips(route: number): number {
     return this.lines.get(route)?.reduce((n, t) => n + Number(t.date === this.date), 0) ?? 0;
+  }
+
+  /** The stops and times of a trip by its full id, on its own service day (YYYYMMDD; any day when the feed gives none). */
+  find(route: number, tripId: string, day: string): { stops: Int32Array; times: number[]; date: string } | undefined {
+    let byId = this.byId.get(route);
+    if (!byId) {
+      const list = this.lines.get(route);
+      if (!list) return undefined;
+      this.byId.set(route, byId = new Map());
+      for (const t of list) { const id = fullTripId(this.m, this.m.routes[route], t.trip); byId.set(id, [...byId.get(id) ?? [], t]); }
+    }
+    const t = byId.get(tripId)?.find(t => !day || compactDate(t.date) === day);
+    if (!t) return undefined;
+    const times = [t.trip.start];
+    for (const gap of t.trip.gaps) times.push(times[times.length - 1] + gap);
+    return { stops: t.stops, times, date: t.date };
   }
 
   private read(route: number): DayTrip[] {
