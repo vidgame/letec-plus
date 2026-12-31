@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fullStopId, fullTripId, meta, newerVersion, route, searchPlaces, searchText, setDataBase, stops, version } from "./data.ts";
-import { lijnUpdates, lijnVehicles, notices, pair, stibUpdates, stibVehicles, stopNumber, tripOfVehicle } from "./live.ts";
+import { lijnUpdates, lijnVehicles, notices, pair, stibDelays, stibUpdates, stibVehicles, stopNumber, tripOfVehicle } from "./live.ts";
 import { DayTrips } from "./estimates.ts";
 import { chosenNetworks, networkOfId, runsAround } from "./networks.ts";
 import type { TripUpdate, Vehicle } from "./gtfsrt.ts";
@@ -101,6 +101,20 @@ test("STIB: waiting times become delays, vehicles find their trip", async () => 
   assert.equal(v.trip.routeId, "gr:stibmivb:71");
   const p = tripOfVehicle(m, s, line, v, at(496));
   assert.deepEqual([p?.trip.id, p?.position, p?.date], ["102-S", 1, DAY]);
+});
+
+test("STIB: the vehicle closest to a stop is the first one announced there", async () => {
+  serve("stib");
+  const s = await stops(), stops3 = [0, 1, 2], now = at(482);
+  const update = (trip: string, seconds: number, delay: number) => ({ trip: { tripId: trip, startDate: "20261207", routeId: "gr:stibmivb:71", canceled: false }, sparse: true,
+    stops: [{ sequence: 2, stopId: "gs:stibmivb:20", skipped: false, noData: false, departure: { time: now + seconds, delay } }] });
+  const vehicle = (id: string, f: number) => ({ id: `stib|71|10|30|${id}`, label: "", trip: { tripId: "", startDate: "", routeId: "gr:stibmivb:71", canceled: false },
+    lat: s.lat[0] + f * (s.lat[1] - s.lat[0]), lon: s.lon[0] + f * (s.lon[1] - s.lon[0]) });
+  const list = [vehicle("0", 0.1), vehicle("1", 0.8), vehicle("2", 0)];
+  const delays = stibDelays(s, list, [{ stops: stops3 }], [update("b", 240, 180), update("a", 60, -60), update("c", 900, 600)], now);
+  // The third is announced too far ahead to be the one of the vehicle: nothing is said of it.
+  assert.deepEqual([...delays].sort(), [["stib|71|10|30|0", 180], ["stib|71|10|30|1", -60]]);
+  assert.equal(stibDelays(s, [{ ...list[0], id: "stib|71|30|30|0" }], [{ stops: stops3 }], [update("a", 60, 0)], now).size, 0, "at the end of its line");
 });
 
 test("De Lijn: short trip ids, and vehicles between two stops", async () => {

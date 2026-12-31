@@ -217,7 +217,7 @@ Le direct y est éteint par défaut : un bouton l’allume pour 30 minutes, TEC 
 
 ## Limites connues
 
-- De Lijn ne publie pas la position de ses véhicules : la carte la calcule entre deux arrêts avec le retard en direct (point vert), ou d’après l’horaire seul (horloge). La STIB ne donne que des temps d’attente, que l’app rapproche des horaires.
+- De Lijn ne publie pas la position de ses véhicules : la carte la calcule entre deux arrêts avec le retard en direct (anneau vert), ou d’après l’horaire seul (horloge). La STIB ne donne que des temps d’attente, que l’app rapproche des horaires. Le retard d’un véhicule de la STIB est celui du passage annoncé à son prochain arrêt : le plus proche de l’arrêt est le premier annoncé.
 - Itinéraires, en détail (calcul, réglages, expériences et mode opératoire) : [docs/algorithme-itineraires.md](../docs/algorithme-itineraires.md).
 - Itinéraires : réseaux affichés seulement, jusqu’à 6 correspondances (500 m à pied au plus entre deux arrêts). Pour un départ dans les deux heures, le calcul part des bus tels qu’ils roulent (`src/ontime.ts`) : retards, suppressions, et position GPS des bus du TEC sans prévision ou dont l’annonce est vide (un bus suivi sur cinq le 30 décembre 2026). Au-delà du dernier arrêt annoncé, le même retard est supposé.
 - Correspondances risquées (`src/risk.ts`) : la chance de rater une correspondance, et le trajet entier, est calculée bus après bus. Un bus parti en retard est plus facile à attraper, mais son retard, et celui pris en route, passent à la correspondance suivante. Avertissement à partir d’une fois sur quatre (pour une correspondance ou pour tout le trajet), ou d’une sur dix si le trajet suivant fait perdre 30 min ou n’existe pas ; jamais si la rater coûte moins de 5 min.

@@ -57,6 +57,20 @@ test("a network that is off costs nothing; the search offers it, then goes on in
   expect(asked.filter(path => path.includes("/delijn/"))).toEqual([]);
 });
 
+test("the lines of the STIB vehicles on screen come from close by only, for their minutes late", async ({ page }) => {
+  const asked = await published(page, ["stib"]);
+  const lines = () => asked.filter(path => /\/data\/stib\/(?!index|stops)/.test(path)).length;
+  await page.addInitScript(() => { if (!localStorage.getItem("letec.view")) localStorage.setItem("letec.view", JSON.stringify({ c: [4.3880, 50.8230], z: 14 })); });
+  await open(page);
+  await expect(page.locator("#live")).toContainText("1 véhicule en direct");
+  await page.waitForTimeout(500);
+  const before = lines();
+  expect(asked.some(path => path.endsWith("/v1/stib/trip-update"))).toBe(false);
+  await page.locator(".maplibregl-ctrl-zoom-in").click();
+  await expect.poll(() => asked.some(path => path.endsWith("/v1/stib/trip-update"))).toBe(true);
+  expect(lines()).toBeGreaterThan(before);
+});
+
 test("live data is asked for on request only, the TEC's included", async ({ page }) => {
   await published(page, ["tec", "stib", "delijn"], false);
   const live: string[] = [];
