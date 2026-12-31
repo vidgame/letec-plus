@@ -1571,7 +1571,7 @@ const isOff = (id: string) => publishedNetworks.some(n => n.id === id) && !chose
 const NETWORK_NOTES: Record<string, { where: string; live: string }> = {
   tec: { where: tr("Bus et métro de Charleroi, tram de Liège : la Wallonie"), live: tr("Positions des véhicules en direct (GPS du réseau).") },
   stib: { where: tr("Métro, tram et bus de Bruxelles"), live: tr("Positions des véhicules en direct (GPS du réseau).") },
-  delijn: { where: tr("Bus et tram de Flandre"), live: tr("Pas de position publiée : les véhicules sont placés d’après leur retard en direct (anneau vert) ou, à défaut, d’après l’horaire (petite horloge).") },
+  delijn: { where: tr("Bus et tram de Flandre"), live: tr("Position en direct des véhicules. Sans elle, ils sont placés d’après leur retard (anneau vert) ou d’après l’horaire (petite horloge).") },
 };
 
 /** One row for each network that is off: to look there too, and what it costs. Only those running around `places`, if given. */

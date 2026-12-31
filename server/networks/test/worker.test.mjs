@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { feed, varint } from "../../cloudflare/test/helpers.mjs";
-import { compactAlerts, compactTrips, directTrips, shortTrip, stibAlerts, stibPaths, stibVehicles, stibWaiting } from "../feeds.mjs";
+import { compactAlerts, compactTrips, direct, shortTrip, stibAlerts, stibPaths, stibVehicles, stibWaiting } from "../feeds.mjs";
 import worker, { NetworksRelay } from "../worker.mjs";
 
 const bytes = value => new TextEncoder().encode(JSON.stringify(value));
@@ -70,15 +70,36 @@ test("De Lijn alerts: those in force, one for all their stops, never in German",
     from: NOW - 60, l: ["1009"], s: ["1", "2"] }]);
 });
 
-// De Lijn's own feed: the same without prefixes, trips and vehicles together (entity = 2, vehicle = 4, position = 2).
-const OWN = trip => feed(Math.floor(Date.now() / 1000), [{ tripId: trip, startDate: "20261230", stops: [{ sequence: 4, stopId: "103251", departure: { delay: 120, time: Math.floor(Date.now() / 1000) + 90 } }] }]);
-const own = trip => Uint8Array.from([...OWN(trip), ...field(2, [...field(1, "v"), ...field(4, [...field(1, field(1, trip)), ...field(2, [0x0d, 0, 0, 0, 0])])])]);
-test("De Lijn's own feed gives the same answer, and is refused when its trips are not those of the timetable", () => {
-  const now = Math.floor(Date.now() / 1000), { answer, trips, positions } = directTrips(own(TRIP.replace("gt:delijn:", "")), now);
-  assert.deepEqual([answer.u, trips, positions], [[["1975_116", "20261230", 0, [[4, "103251", 90, 120]]]], 1, 1]);
-  assert.throws(() => directTrips(own("another-name"), now), /unusable/);
-  assert.throws(() => directTrips(feed(now, []), now), /unusable/);
-  assert.throws(() => directTrips(own(TRIP), now + 3600), /too old/);
+// De Lijn's own feed: trips and vehicles together (entity = 2, vehicle = 4).
+const seconds = () => Math.floor(Date.now() / 1000);
+const OWN = trip => feed(seconds(), [{ tripId: trip, startDate: "20261230", stops: [{ sequence: 4, stopId: "103251", departure: { delay: 120, time: seconds() + 90 } }] }]);
+const float = (n, value) => [...varint(n * 8 + 5), ...new Uint8Array(new Float32Array([value]).buffer)];
+const vehicle = ({ trip, day = "20261230", id = "5001", lat = 51.2, lon = 4.4, age = 5 }) => field(2, [...field(1, "v"), ...field(4, [
+  ...field(1, [...field(1, trip), ...(day ? field(3, day) : [])]), ...field(2, [...float(1, lat), ...float(2, lon), ...float(3, 90)]), ...field(5, seconds() - age), ...field(8, field(1, id))])]);
+const own = (trip, ...vehicles) => Uint8Array.from([...OWN(trip), ...(vehicles.length ? vehicles : [{ trip }]).flatMap(vehicle)]);
+const BARE = TRIP.replace("gt:delijn:", "");
+test("De Lijn's own feed gives the same trips, and is refused when they are not those of the timetable", () => {
+  const { trips, vehicles, positions } = direct(own(BARE), seconds());
+  assert.deepEqual([trips.u, positions], [[["1975_116", "20261230", 0, [[4, "103251", 90, 120]]]], 1]);
+  assert.deepEqual(vehicles.v, [["1975_116", "20261230", 51.2, 4.4, 5]]);
+  assert.throws(() => direct(own("another-name"), seconds()), /unusable/);
+  assert.throws(() => direct(feed(seconds(), []), seconds()), /unusable/);
+  assert.throws(() => direct(own(TRIP), seconds() + 3600), /too old/);
+});
+
+test("De Lijn vehicles: recent, in Flanders, one place each, on the trip under way", () => {
+  const later = BARE.replace("_116_", "_118_"), now = seconds();
+  const trips = feed(now, [{ tripId: BARE, startDate: "20261230", stops: [{ sequence: 4, stopId: "1", departure: { delay: 0, time: now - 30 } }, { sequence: 5, stopId: "2", departure: { delay: 0, time: now + 60 } }] },
+    { tripId: later, startDate: "20261230", stops: [{ sequence: 1, stopId: "2", departure: { delay: 60, time: now + 900 } }] },
+    { tripId: BARE.replace("_116_", "_119_"), startDate: "20261230", relationship: 3 }]);
+  const bytes = Uint8Array.from([...trips, ...[
+    { trip: later, age: 1 }, { trip: BARE, day: "", age: 8 }, // the same vehicle, its next trip announced; the day comes from the trips
+    { trip: BARE, id: "5002", age: 40 }, // another one on the same trip, seen earlier
+    { trip: later, id: "5003", age: 400 }, { trip: later, id: "5004", lat: 0, lon: 0 },
+    { trip: BARE.replace("_116_", "_119_"), id: "5005" }, { trip: "depot", id: "5006" }].flatMap(vehicle)]);
+  const { vehicles, positions } = direct(bytes, now);
+  assert.equal(positions, 7);
+  assert.deepEqual(vehicles.v, [["1975_116", "20261230", 51.2, 4.4, 8]]);
 });
 
 // ---------- the Worker ----------
@@ -148,7 +169,8 @@ test("with its own key, De Lijn's trips do not count against Belgian Mobility", 
   const env = environment({ BMC_API_KEY: "secret-key", DELIJN_API_KEY: "secret-lijn" });
   const { u } = await (await get(env, "/v1/delijn/trip-update")).json();
   assert.equal(u[0][0], "1975_116");
-  await get(env, "/v1/delijn/trip-update");
+  const both = await Promise.all(["trip-update", "vehicle-position"].map(x => get(env, `/v1/delijn/${x}`).then(r => r.json())));
+  assert.deepEqual(both[1].v, [["1975_116", "20261230", 51.2, 4.4, 5]]);
   assert.deepEqual(asked, [["https://api.delijn.be/gtfs/v3/realtime?canceled=true&delay=true&position=true", { "Ocp-Apim-Subscription-Key": "secret-lijn" }]]);
   const text = await (await get(env, "/v1/status")).text(), about = JSON.parse(text);
   assert.equal(about.calls_24h, 0);
@@ -157,6 +179,30 @@ test("with its own key, De Lijn's trips do not count against Belgian Mobility", 
   // Its alerts are not there.
   await get(env, "/v1/delijn/alert");
   assert.ok(asked[1][0].endsWith("/gtfs/feed/delijn/rt/alert?format=protobuf") && !("Ocp-Apim-Subscription-Key" in asked[1][1]));
+});
+
+test("De Lijn's own API is read again after 8 s, once for the trips and the vehicles", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW * 1000 });
+  lijn = own(TRIP);
+  const env = environment({ BMC_API_KEY: "secret-key", DELIJN_API_KEY: "secret-lijn" });
+  for (let i = 1; i <= 6; i++) {
+    await Promise.all(["trip-update", "vehicle-position", "vehicle-position"].map(x => get(env, `/v1/delijn/${x}`)));
+    assert.equal(asked.length, i);
+    t.mock.timers.tick(10_000);
+  }
+  // It stops working: the last positions for two minutes at most, the trips from Belgian Mobility.
+  lijn = 500;
+  const vehicles = async () => (await (await get(env, "/v1/delijn/vehicle-position")).json()).v.length;
+  assert.equal(await vehicles(), 1);
+  assert.equal((await get(env, "/v1/delijn/trip-update")).status, 200);
+  assert.ok(asked.at(-1)[0].includes("delijn/rt/trip-update"));
+  t.mock.timers.tick(120_000);
+  assert.equal(await vehicles(), 0);
+});
+
+test("without De Lijn's key there are no positions, and nothing is asked for them", async () => {
+  const answer = await (await get(environment({ BMC_API_KEY: "secret-key" }), "/v1/delijn/vehicle-position")).json();
+  assert.deepEqual([answer.v, asked.length], [[], 0]);
 });
 
 for (const [name, answer, error] of [["key refused", 401, 401], ["trips named otherwise", own("another-name"), "unusable: 0 of 1 trips"], ["unreadable", new Uint8Array([0x12, 0x7f, 1]), "unreachable or unreadable"]]) {

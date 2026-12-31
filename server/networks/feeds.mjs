@@ -113,34 +113,73 @@ export function compactTrips(bytes, now) {
   return { t, u };
 }
 
+/** A position older than this, in seconds, no longer says where the vehicle is. */
+const OLD = 180;
+
 /**
- * The same from De Lijn's own feed, with how many vehicle positions it holds. Throws when the app could not use it: no
- * trip, trips named otherwise than in the timetable or without their day, or no time at the stops.
+ * De Lijn's own feed, trips and vehicles together: `trips` as compactTrips makes them, and `vehicles`:
+ * {t, v: [[trip, YYYYMMDD, lat, lon, seconds since it was there], …]}. Throws when the app could not use it: no trip,
+ * trips named otherwise than in the timetable or without their day, or no time at the stops.
  */
-export function directTrips(bytes, now) {
+export function direct(bytes, now) {
   const { t, u } = compactTrips(bytes, now);
   const known = u.filter(([trip, day]) => /^\d+_\d+$/.test(trip) && /^\d{8}$/.test(day));
   if (known.length * 2 <= u.length) throw new Error(`unusable: ${known.length} of ${u.length} trips`);
   if (now - t > 600) throw new Error("unusable: too old");
-  return { answer: { t, u: known }, trips: known.length, positions: countPositions(bytes) };
+  const all = decodeVehicles(bytes), byTrip = new Map(known.map(x => [`${x[0]}|${x[1]}`, x])), days = new Map(known.map(x => [x[0], x[1]])), byVehicle = new Map();
+  const running = key => { const events = byTrip.get(key)?.[3]; return !!events?.length && events[0][2] <= 0; };
+  for (const { trip, day: said, vehicle, lat, lon, at } of all) {
+    const id = shortTrip(trip), day = said || days.get(id) || "", key = `${id}|${day}`, age = Math.max(0, t - (at || t));
+    if (!/^\d+_\d+$/.test(id) || !/^\d{8}$/.test(day) || !(lat > 50 && lat < 52 && lon > 2 && lon < 7) || age > OLD || byTrip.get(key)?.[2]) continue;
+    // One place for each vehicle: with its next trip announced already, the one under way.
+    const name = vehicle || key, other = byVehicle.get(name);
+    if (other && (running(other.key) && !running(key) || running(other.key) === running(key) && other.v[4] <= age)) continue;
+    byVehicle.set(name, { key, v: [id, day, +lat.toFixed(5), +lon.toFixed(5), age] });
+  }
+  // And one vehicle for each trip.
+  const placed = new Map();
+  for (const { key, v } of byVehicle.values()) if (!placed.has(key) || placed.get(key)[4] > v[4]) placed.set(key, v);
+  return { trips: { t, u: known }, vehicles: { t, v: [...placed.values()] }, positions: all.length,
+    age: all.map(x => t - x.at).sort((a, b) => a - b)[all.length >> 1] };
 }
 
-/** Entities of a GTFS-RT feed that hold the position of a vehicle. */
-function countPositions(bytes) {
-  let pos = 0, count = 0;
-  const varint = () => { let value = 0, factor = 1, byte; do { byte = bytes[pos++]; value += (byte & 0x7f) * factor; factor *= 128; } while (byte >= 0x80); return value; };
-  /** Goes over the fields of a message; `found(field, end)` is told of those that hold something. */
-  const each = (end, found) => {
-    while (pos < end) {
-      const tag = varint(), wire = tag & 7;
-      if (wire === 2) { const size = varint(), stop = pos + size; found(Math.floor(tag / 8), stop); pos = stop; }
-      else if (wire === 0) varint();
-      else pos += wire === 1 ? 8 : 4;
+/** The vehicles of a GTFS-RT feed that have a position; the trip is that of the entity when they do not name it. */
+export function decodeVehicles(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), text = new TextDecoder(), out = [];
+  let pos = 0;
+  const varint = () => {
+    let value = 0, factor = 1;
+    for (;;) {
+      if (pos >= bytes.length) throw new Error("Varint tronqué");
+      const byte = bytes[pos++];
+      value += (byte & 0x7f) * factor;
+      if (byte < 0x80) return value;
+      factor *= 128;
     }
   };
-  // FeedMessage.entity = 2, FeedEntity.vehicle = 4, VehiclePosition.position = 2
-  each(bytes.length, (f, end) => { if (f === 2) each(end, (g, stop) => { if (g === 4) each(stop, h => { if (h === 2) count++; }); }); });
-  return count;
+  /** Goes over a message up to `end`. `found[field]` gets where the field stops, or its number; what it leaves is skipped. */
+  const each = (end, found) => {
+    if (end > bytes.length) throw new Error("Message tronqué");
+    while (pos < end) {
+      const tag = varint(), wire = tag & 7, read = found[Math.floor(tag / 8)];
+      if (wire === 2) { const size = varint(), stop = pos + size; read?.(stop); pos = stop; }
+      else if (wire === 0) { const value = varint(); read?.(value); }
+      else if (wire === 5) { const value = view.getFloat32(pos, true); read?.(value); pos += 4; }
+      else if (wire === 1) pos += 8;
+      else throw new Error(`Type protobuf ${wire}`);
+    }
+  };
+  const string = stop => text.decode(bytes.subarray(pos, stop));
+  const trip = into => stop => each(stop, { 1: end => { into.trip = string(end); }, 3: end => { into.day = string(end); } });
+  each(bytes.length, { 2: entity => {
+    const update = {}, x = { vehicle: "", at: 0 };
+    each(entity, {
+      3: stop => each(stop, { 1: trip(update) }),
+      4: stop => each(stop, { 1: trip(x), 2: end => each(end, { 1: v => { x.lat = v; }, 2: v => { x.lon = v; } }), 5: v => { x.at = v; }, 8: end => each(end, { 1: s => { x.vehicle = string(s); } }) }),
+    });
+    if (x.lat !== undefined && x.lon !== undefined) out.push({ ...x, trip: x.trip || update.trip || "", day: x.day || update.day || "" });
+  } });
+  return out;
 }
 
 /** Alerts in force, those of the same works put together: De Lijn repeats each one for every stop. */

@@ -12,6 +12,8 @@ import { brusselsNow, compactDate, epochOf } from "./time.ts";
 type Said = Partial<Record<Lang, string>>;
 export interface StibVehicles { t: number; v: [line: string, lat: number, lon: number, last: string, terminus: string][] }
 export interface StibWaiting { t: number; p: Record<string, [line: string, seconds: number[], destination: string][]> }
+/** [trip, YYYYMMDD, latitude, longitude, seconds between the reading and `t`]. */
+export interface LijnPositions { t: number; v: [string, string, number, number, number][] }
 export interface LijnTrips { t: number; u: [trip: string, date: string, cancelled: number, events: ([number, string, number, number] | [number, string])[]][] }
 export interface Notices { t: number; a: { h: Said; d: Said; u?: Said; l: string[]; s: string[]; from?: number }[] }
 
@@ -178,7 +180,17 @@ export function lijnUpdates(m: Meta, data: LijnTrips): TripUpdate[] {
   }));
 }
 
-/** De Lijn's vehicles now: between the last stop passed and the next one, by time. */
+/** De Lijn's vehicles where they said they were, with the delay of their trip when it is known. */
+export function lijnPositions(m: Meta, data: LijnPositions, placed: Vehicle[] = [], now = Date.now() / 1000): Vehicle[] {
+  const n = m.networks[networkAt(m, "delijn")], late = new Map(placed.map(v => [v.id, v.delay]));
+  if (!n) return [];
+  return (data.v ?? []).filter(([, , , , age]) => now - data.t + age < 180).map(([id, startDate, lat, lon, age]) => {
+    const name = `delijn|${id}|${startDate}`;
+    return { id: name, label: "", lat, lon, timestamp: data.t - age, delay: late.get(name), trip: { tripId: n.trip + id, startDate, routeId: n.route + id.split("_")[0], canceled: false } };
+  });
+}
+
+/** De Lijn's vehicles without a position, now: between the last stop passed and the next one, by time. */
 export function lijnVehicles(m: Meta, s: Stops, data: LijnTrips, now = Date.now() / 1000): Vehicle[] {
   const n = m.networks[networkAt(m, "delijn")], at = stopsByNumber(s), seconds = now - data.t;
   if (!n) return [];

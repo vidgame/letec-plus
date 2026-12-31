@@ -5,7 +5,7 @@ import { download } from "./download.ts";
 import { meta, published, routesRead, stops, version } from "./data.ts";
 import { decodeFeed, type Alert, type Feed, type TripUpdate, type Vehicle } from "./gtfsrt.ts";
 import { tr } from "./i18n.ts";
-import { lijnUpdates, lijnVehicles, notices, stibUpdates, stibVehicles, type LijnTrips, type Notices, type StibVehicles, type StibWaiting } from "./live.ts";
+import { lijnPositions, lijnUpdates, lijnVehicles, notices, stibUpdates, stibVehicles, type LijnPositions, type LijnTrips, type Notices, type StibVehicles, type StibWaiting } from "./live.ts";
 import { liveUntil, TEC } from "./networks.ts";
 import type { LiveAnswers } from "./ontime.ts";
 import { RELAY } from "./relay.ts";
@@ -15,14 +15,19 @@ const BASE = (import.meta.env?.VITE_LETEC_API_BASE_URL || RELAY).replace(/\/$/, 
 const NETWORKS_BASE = (import.meta.env?.VITE_NETWORKS_RELAY || (typeof location === "undefined" ? "" : location.origin)).replace(/\/$/, "");
 type Endpoint = "vehicle-position" | "trip-update" | "alert";
 const FRESH: Record<Endpoint, number> = { "vehicle-position": 20_000, "trip-update": 30_000, alert: 600_000 };
-/** The relay of the other networks asks for new data every 30 s at most; De Lijn's trips weigh 50 KB each time. */
-const FRESH_OTHERS: Record<Endpoint, number> = { "vehicle-position": 30_000, "trip-update": 45_000, alert: 600_000 };
+/** The relay asks the STIB for new data every 30 s at most. */
+const FRESH_STIB: Record<Endpoint, number> = { "vehicle-position": 30_000, "trip-update": 45_000, alert: 600_000 };
+/** De Lijn's own API has something new each time. The map, drawn again every 10 s, always gets new positions; the times of
+ *  the trips change less and weigh more (60 KB). */
+const FRESH_LIJN: Record<Endpoint, number> = { "vehicle-position": 8_000, "trip-update": 18_000, alert: 600_000 };
+const saveData = () => typeof navigator !== "undefined" && !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
+const freshFor = (network: string) => network === TEC ? FRESH : network === "delijn" && !saveData() ? FRESH_LIJN : FRESH_STIB;
 
 /** What each "<network>/<endpoint>" answers. */
 interface Answers {
   "tec/vehicle-position": Feed; "tec/trip-update": Feed; "tec/alert": Feed;
   "stib/vehicle-position": StibVehicles; "stib/trip-update": StibWaiting; "stib/alert": Notices;
-  "delijn/trip-update": LijnTrips; "delijn/alert": Notices;
+  "delijn/vehicle-position": LijnPositions; "delijn/trip-update": LijnTrips; "delijn/alert": Notices;
 }
 type Name = keyof Answers;
 interface Entry<T> { at: number; data?: T; pending?: Promise<T | undefined>; retryAt: number; error?: string }
@@ -41,8 +46,8 @@ async function ask<N extends Name>(name: N): Promise<Answers[N] | undefined> {
     indexed = undefined;
     return undefined;
   }
-  const now = Date.now(), tec = name.startsWith("tec/"), endpoint = name.split("/")[1] as Endpoint;
-  if (entry.data && now - entry.at < (tec ? FRESH : FRESH_OTHERS)[endpoint]) return entry.data;
+  const now = Date.now(), tec = name.startsWith("tec/"), [network, endpoint] = name.split("/") as [string, Endpoint];
+  if (entry.data && now - entry.at < freshFor(network)[endpoint]) return entry.data;
   if (now < entry.retryAt) return entry.data;
   entry.pending ??= (async () => {
     try {
@@ -94,7 +99,7 @@ const shown = async () => { const list = await version().then(v => v.networks.ma
 /** Why there is no live data, for one network, or for the first of them that has none. */
 export function status(endpoint: Endpoint, network?: string): string | undefined {
   for (const id of network ? [network] : [TEC, "stib", "delijn"]) {
-    // De Lijn's vehicles come from its trips.
+    // De Lijn's vehicles are placed from its trips when their positions are not there.
     const entry = cache.get(`${id}/${id === "delijn" && endpoint === "vehicle-position" ? "trip-update" : endpoint}` as Name);
     const problem = entry?.error ?? (endpoint !== "alert" && isStale(entry?.data) ? STALE : undefined);
     if (problem) return problem;
@@ -186,13 +191,16 @@ export async function liveAnswers(): Promise<LiveAnswers | undefined> {
 
 export const updateKey = (tripId: string, date: string) => `${tripId}|${compactDate(date)}`;
 
-/** Vehicles seen in the last 3 minutes; with `placed`, De Lijn's too, worked out from its trips. */
+/** Vehicles seen in the last 3 minutes; with `placed`, also those of De Lijn without a position, worked out from their trips. */
 export async function vehicles(placed = false): Promise<Vehicle[]> {
   const on = await shown();
-  const [tec, stib, lijn] = await Promise.all([on.has(TEC) ? current("tec/vehicle-position") : undefined, on.has("stib") ? current("stib/vehicle-position") : undefined,
-    placed && on.has("delijn") ? current("delijn/trip-update") : undefined]);
+  const [tec, stib, lijn, seen] = await Promise.all([on.has(TEC) ? current("tec/vehicle-position") : undefined, on.has("stib") ? current("stib/vehicle-position") : undefined,
+    placed && on.has("delijn") ? current("delijn/trip-update") : undefined, on.has("delijn") ? current("delijn/vehicle-position") : undefined]);
   const now = Date.now() / 1000;
-  const others = stib || lijn ? await Promise.all([meta(), stops()]).then(([m, s]) => [...stib && now - stib.t < 180 ? stibVehicles(m, stib) : [], ...lijn ? lijnVehicles(m, s, lijn, now) : []], () => []) : [];
+  const others = stib || lijn || seen ? await Promise.all([meta(), stops()]).then(([m, s]) => {
+    const worked = lijn ? lijnVehicles(m, s, lijn, now) : [], live = seen ? lijnPositions(m, seen, worked, now) : [], ids = new Set(live.map(v => v.id));
+    return [...stib && now - stib.t < 180 ? stibVehicles(m, stib) : [], ...live, ...worked.filter(v => !ids.has(v.id))];
+  }, () => []) : [];
   return [...(tec?.vehicles ?? []).filter(v => Number.isFinite(v.lat) && Number.isFinite(v.lon) && v.lat !== 0 &&
     (!v.timestamp || now - v.timestamp < 180)), ...others];
 }

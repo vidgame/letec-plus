@@ -66,9 +66,9 @@ export interface TripUpdate {
   sparse?: boolean;
 }
 export interface Vehicle { id: string; label: string; trip: TripDescriptor; lat: number; lon: number; bearing?: number; timestamp?: number; stopSequence?: number;
-  /** Placed from the times of its trip: the network publishes no position (De Lijn). */
+  /** Placed from the times of its trip: its position is not known (De Lijn). */
   estimated?: boolean;
-  /** Seconds late at its next stop, where the position comes from that. */
+  /** Seconds late at its next stop, where the network says it (De Lijn). */
   delay?: number;
 }
 export interface Alert { id: string; header: string; description: string; url: string; periods: [number, number][]; routes: string[]; stops: string[];

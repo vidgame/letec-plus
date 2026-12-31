@@ -7,9 +7,10 @@
 // The TEC keeps its relay (server/cloudflare), which this Worker neither calls nor changes. This one has its own
 // BMC_API_KEY secret; without it, it uses the public access.
 //
-// With a DELIJN_API_KEY secret, the trips of De Lijn come from its own API, which spares the Belgian Mobility quota;
-// Belgian Mobility takes over whenever that one fails.
-import { compactAlerts, compactTrips, directTrips, stibAlerts, stibPaths, stibVehicles, stibWaiting } from "./feeds.mjs";
+// With a DELIJN_API_KEY secret, the trips of De Lijn come from its own API, with the positions of its vehicles, more
+// often and without using up the Belgian Mobility quota. Belgian Mobility, which has no positions, takes over for the
+// trips whenever that one fails.
+import { compactAlerts, compactTrips, direct, stibAlerts, stibPaths, stibVehicles, stibWaiting } from "./feeds.mjs";
 
 const MB = 1024 ** 2;
 const MINUTE = 60_000, DAY = 24 * 60 * MINUTE;
@@ -20,13 +21,16 @@ const FEEDS = new Map([
   ["/v1/stib/vehicle-position", { source: `${STIB}/rt/VehiclePositions`, limit: 2 * MB, ttl: LIVE, paths: true, make: stibVehicles }],
   ["/v1/stib/trip-update", { source: `${STIB}/rt/WaitingTimes`, limit: 8 * MB, ttl: LIVE, make: stibWaiting }],
   ["/v1/stib/alert", { source: `${STIB}/rt/TravellersInformation`, limit: 4 * MB, ttl: NEWS, make: stibAlerts }],
-  ["/v1/delijn/trip-update", { source: `${DE_LIJN}/trip-update`, limit: 16 * MB, ttl: LIVE, make: compactTrips, direct: directTrips }],
+  ["/v1/delijn/trip-update", { source: `${DE_LIJN}/trip-update`, limit: 16 * MB, ttl: LIVE, make: compactTrips, direct: true }],
+  ["/v1/delijn/vehicle-position", { ttl: LIVE, direct: true }],
   ["/v1/delijn/alert", { source: `${DE_LIJN}/alert`, limit: 16 * MB, ttl: NEWS, make: compactAlerts }],
 ]);
 /** The most calls allowed, [calls, period]. Belgian Mobility allows 12,000 a day with a key, and the TEC's relay may use
  *  5,760 of the same one; 100 a day without. */
 const BUDGET = { key: [[8, MINUTE], [4000, DAY]], free: [[80, DAY]] };
-/** De Lijn allows 6,000 calls a minute and 864,000 a day: one every 30 s needs no count. It has no alerts there. */
+/** De Lijn allows 6,000 calls a minute and 864,000 a day: one every 8 s, 10,800 a day, needs no count. An app that asks
+ *  every 10 s always gets something new. It has no alerts there. */
+const DIRECT_TTL = 8;
 const DE_LIJN_API = "https://api.delijn.be/gtfs/v3/realtime?canceled=true&delay=true&position=true";
 const HOSTS = { key: "api-management-opendata-production", free: "api-management-discovery-production" };
 
@@ -72,7 +76,7 @@ export class NetworksRelay {
         feeds: Object.fromEntries([...this.cache].map(([path, { at }]) => [path, new Date(at).toISOString()])) }, { headers });
     }
     const feed = FEEDS.get(pathname), kept = this.cache.get(pathname);
-    if (kept && Date.now() - kept.at < feed.ttl[this.access] * 1000) return this.answer(kept);
+    if (kept && Date.now() - kept.at < (kept.ttl ?? feed.ttl[this.access]) * 1000) return this.answer(kept);
     // One call for everyone who waits for the same feed.
     let pending = this.pending.get(pathname);
     if (!pending) {
@@ -90,10 +94,15 @@ export class NetworksRelay {
   }
 
   async refresh(path, feed) {
-    const direct = feed.direct && await this.fromDeLijn(feed);
-    if (direct) {
-      this.cache.set(path, direct);
-      return direct;
+    if (feed.direct) {
+      // One call for the trips and for the vehicles, whoever asks first.
+      this.directPending ??= this.fromDeLijn().finally(() => { this.directPending = undefined; });
+      if (await this.directPending) return this.cache.get(path);
+    }
+    if (!feed.source) {
+      // Only De Lijn has them: the last ones for a moment, then none, and the app goes by the delays.
+      const kept = this.cache.get(path);
+      return kept && Date.now() - kept.at < 2 * MINUTE ? kept : { body: JSON.stringify({ t: Math.floor(Date.now() / 1000), v: [] }) };
     }
     const wait = (this.retryAt.get(path) ?? 0) - Date.now();
     if (wait > 0) return { status: 503, retry: wait / 1000 };
@@ -112,23 +121,25 @@ export class NetworksRelay {
     }
   }
 
-  /** The answer made from De Lijn's own API; undefined without a key, or while it does not work. */
-  async fromDeLijn(feed) {
+  /** Keeps what De Lijn's own API says now. False without a key, or while it does not work. */
+  async fromDeLijn() {
     const key = this.env.DELIJN_API_KEY;
-    if (!key || Date.now() < (this.retryAt.get(DE_LIJN_API) ?? 0)) return undefined;
+    if (!key || Date.now() < (this.retryAt.get(DE_LIJN_API) ?? 0)) return false;
     const at = new Date().toISOString();
     try {
-      const bytes = await this.download(DE_LIJN_API, feed.limit, { "Ocp-Apim-Subscription-Key": key });
-      const { answer, trips, positions } = feed.direct(bytes, Math.floor(Date.now() / 1000));
-      this.direct = { at, ok: true, trips, positions, bytes: bytes.length };
-      return { at: Date.now(), body: JSON.stringify(answer) };
+      const bytes = await this.download(DE_LIJN_API, 16 * MB, { "Ocp-Apim-Subscription-Key": key });
+      const { trips, vehicles, positions, age } = direct(bytes, Math.floor(Date.now() / 1000));
+      this.direct = { at, ok: true, trips: trips.u.length, positions, vehicles: vehicles.v.length, median_age: age, bytes: bytes.length };
+      for (const [path, answer] of [["trip-update", trips], ["vehicle-position", vehicles]])
+        this.cache.set(`/v1/delijn/${path}`, { at: Date.now(), ttl: DIRECT_TTL, body: JSON.stringify(answer) });
+      return true;
     } catch (error) {
       console.error("De Lijn", error);
       // A refused key or a feed the app cannot read will not be right 30 s later.
       const seconds = error.retry ?? (String(error.message).startsWith("unusable") ? 900 : 60);
       this.direct = { at, ok: false, error: error.status ?? (String(error.message).startsWith("unusable") ? error.message : "unreachable or unreadable") };
       this.retryAt.set(DE_LIJN_API, Date.now() + seconds * 1000);
-      return undefined;
+      return false;
     }
   }
 

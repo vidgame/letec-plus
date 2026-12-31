@@ -11,6 +11,7 @@ const LIVE: Record<string, unknown> = {
   "stib/alert": { t: T, a: [{ h: { fr: "Travaux à Flagey" }, d: { fr: "Prenez le 81." }, l: ["71"], s: ["10"] }] },
   // The 10:00 (600 minutes) left one minute late.
   "delijn/trip-update": { t: T, u: [["2001_600", TODAY, 0, [[1, "101", 80, 60], [2, "102", 680, 60]]], ["2001_615", TODAY, 1, []]] },
+  "delijn/vehicle-position": { t: T, v: [] },
   "delijn/alert": { t: T, a: [{ h: { nl: "Werken Korenmarkt" }, d: { nl: "Halte verplaatst" }, u: {}, l: ["2001"], s: ["102"], from: T }] },
 };
 
@@ -117,7 +118,7 @@ test("the networks page: what each one weighs, one of them always on", async ({ 
   await open(page);
   await page.locator("#networks-chip").click();
   const card = (name: string) => page.locator(".net-card").filter({ hasText: name });
-  await expect(card("De Lijn")).toContainText("Pas de position publiée");
+  await expect(card("De Lijn")).toContainText("Position en direct des véhicules");
   await expect(card("De Lijn")).toContainText("1 lignes · arrêts : 1 ko");
   await expect(page.getByRole("checkbox", { name: "Afficher le réseau TEC" })).toBeChecked();
   await page.getByRole("checkbox", { name: "Afficher le réseau TEC" }).click();
@@ -165,6 +166,23 @@ test("De Lijn on the map: followed by its live delay, told apart from the timeta
   await open(page);
   await expect(page.locator("#live")).toHaveText("1 véhicule suivi d’après son retard");
   await expect(page.locator("#vehicles-chip")).toHaveAttribute("title", /1 véhicule placé d’après son retard en direct/);
+});
+
+test("De Lijn on the map: a vehicle that sends its position is live, asked for again every 10 s", async ({ page }) => {
+  const asked = await published(page, ["delijn"]);
+  await page.route("**/v1/delijn/trip-update", route => route.fulfill({ json: { t: T, u: [["2001_585", TODAY, 0, [[1, "101", -160, 720], [2, "102", 440, 720]]]] } }));
+  await page.route("**/v1/delijn/vehicle-position", route => route.fulfill({ json: { t: T, v: [["2001_585", TODAY, 51.045, 3.716, 5]] } }));
+  await page.addInitScript(() => localStorage.setItem("letec.view", JSON.stringify({ c: [3.716, 51.045], z: 13 })));
+  await open(page);
+  // Once, and not again from its delay.
+  await expect(page.locator("#live")).toHaveText("1 véhicule en direct");
+  await expect(page.locator("#vehicles-chip")).not.toHaveAttribute("title", /retard/);
+  const count = (name: string) => asked.filter(path => path === `/v1/delijn/${name}`).length;
+  const [places, times] = [count("vehicle-position"), count("trip-update")];
+  // The clock of the page stands still, its timers do not: 11 s later, the next time the map is drawn.
+  await page.clock.setFixedTime(new Date(NOW.getTime() + 11_000));
+  await expect.poll(() => count("vehicle-position"), { timeout: 15_000 }).toBe(places + 1);
+  expect(count("trip-update")).toBe(times);
 });
 
 test("a favourite of a network turned off is said to be off, not gone", async ({ page }) => {
