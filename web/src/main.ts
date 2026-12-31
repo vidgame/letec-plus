@@ -42,7 +42,7 @@ const esc = (value: unknown) => String(value).replace(/[&<>"']/g, c => `&#${c.ch
 const view = $("#view");
 // TEC gives almost every line the same yellow: like the Android app, badges are pale blue (blue for the line being looked at).
 // Those of the STIB are orange and squarer, De Lijn's yellow (.net-stib, .net-delijn in styles.css). A metro and a tram have a
-// sign in front, the same for every network, and the metro lines of Brussels their own colour.
+// plate in front, the same for every network, and the metro lines of Brussels their own colour.
 const plate = (kind: VehicleKind) => kind === "bus" ? "" : `<svg class="plate ${kind}" viewBox="0 0 24 24" aria-hidden="true"><path d="${kind === "metro" ? M_GLYPH : TRAM_GLYPH}"/></svg>`;
 /** The metro of Charleroi has the M in the name of its lines already ("M1"). */
 const namedM = (r: Route) => kindOf(r) === "metro" && /^M\d/.test(r.short);
@@ -424,7 +424,7 @@ async function placeView(place: number) {
       .sort((a, b) => rank(a) - rank(b) || a.short.localeCompare(b.short, "fr", { numeric: true }));
     lines.hidden = routes.length < 2;
     lines.innerHTML = `<button class="chip${only === undefined ? " on" : ""}" data-r="" aria-pressed="${only === undefined}">${tr("Toutes")}</button>` +
-      routes.map(r => `<button class="chip ${lineLook(r.net, kindOf(r), r.short)}${only === r.index ? " on" : ""}" data-r="${r.index}" aria-pressed="${only === r.index}">${plate(kindOf(r))}${kindOf(r) === "bus" || namedM(r) ? "" : `<span class="sr-only">${modeName(r)} </span>`}${esc(r.short)}</button>`).join("");
+      routes.map(r => `<button class="chip${only === r.index ? " on" : ""}" data-r="${r.index}" aria-pressed="${only === r.index}">${plate(kindOf(r))}${kindOf(r) === "bus" || namedM(r) ? "" : `<span class="sr-only">${modeName(r)} </span>`}${esc(r.short)}</button>`).join("");
   };
   lines.addEventListener("click", e => {
     const chip = (e.target as HTMLElement).closest<HTMLElement>("[data-r]");

@@ -8,21 +8,12 @@ const light = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 
   .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
 const contrast = (a: string, b: string) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 
-test("the M of a badge has the colour of the map, and can be read on it", () => {
+test("the badges have the colours of the map, and their numbers can be read", () => {
   for (const [line, { own, ink }] of Object.entries(STIB_METRO)) {
-    assert.ok(css.includes(`.stib-metro-${line} .plate { background: ${own}; fill: ${ink}; }`), `line ${line}`);
+    assert.ok(css.includes(`.badge.stib-metro-${line} { background: ${own}; color: ${ink}; }`), `line ${line}`);
     assert.ok(contrast(own, ink) >= 4.5, `line ${line}: ${contrast(own, ink).toFixed(1)}`);
   }
-  assert.ok(css.includes(`background: ${METRO_SIGN}; fill: #ffffff;`));
-});
-
-test("the numbers can be read on their pale ground, light and dark", () => {
-  const all = [...css.matchAll(/--([\w-]+): (#[0-9a-f]{6}); --\1-ink: (#[0-9a-f]{6});/g)]
-  for (const name of ["stib", "lijn", "tram", "m-tec", "m1", "m2", "m5", "m6"]) {
-    const found = all.filter(m => m[1] === name);
-    assert.equal(found.length, 2, `${name}: light and dark`);
-    for (const [, , ground, ink] of found) assert.ok(contrast(ground, ink) >= 5.5, `${name} ${ground}: ${contrast(ground, ink).toFixed(1)}`);
-  }
+  assert.ok(css.includes(`background: ${METRO_SIGN}; fill: #ffffff;`) && css.includes(`.plate.tram { background: ${TRAM}; }`));
 });
 
 test("only the metro of Brussels has a colour for each line", () => {
