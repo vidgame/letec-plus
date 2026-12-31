@@ -52,6 +52,12 @@ Si le direct ne répond pas en 4 s, la recherche part sur l'horaire.
 
 Les réglages à 4, 6 et 10 min servent à **trouver** des trajets plus sûrs. Sans eux, le choix n'aurait que des trajets serrés à comparer.
 
+**Abandonner tôt** (`leastTimes`, `limitsFrom`). Le temps minimal de chaque arrêt à la destination est calculé une fois, à l'envers : chaque véhicule à son plus rapide, sans attente. Un chemin qui, même ainsi, arriverait après un trajet déjà trouvé est abandonné aussitôt. Les trajets de rattrapage partent de ce que la recherche connaît déjà et, d'une minute à l'autre, resservent tant que leur premier véhicule n'est pas parti. Rien n'est approché : aucune heure d'arrivée ne change. Entre deux trajets à égalité (mêmes heures, autant de véhicules), celui qui reste peut différer.
+
+**Bus qui se doublent** (`inOrder`). RAPTOR suppose que les courses d'une même ligne ne se doublent pas. Avec des retards, cela arrive : elles sont alors rangées dans des listes séparées.
+
+**Contrôle.** `planner.test.ts` compare la recherche à un calcul exhaustif, sur des réseaux tirés au hasard, avec et sans retards. À sa mise en place, 50 840 calculs ont aussi été comparés un par un à l'ancienne version, sur les vrais horaires et avec des retards simulés : aucun moins bon, 15 meilleurs.
+
 Limites : 6 correspondances, 500 m à pied entre deux arrêts, 2 h d'attente, 8 h de trajet.
 
 ## 2. Estimer le risque
@@ -234,7 +240,7 @@ Les marges ont été choisies sur le 10 décembre : **la colonne de contrôle es
 - **Trajets directs :** le risque annoncé est trop prudent, environ 4 % contre 1 à 2 % réels.
 - **Erreur du direct de la STIB** (`FORECAST`) : tirée d'une seule soirée, le 30 décembre 2026.
 - **Peu de jours :** 14 journées rejouées en tout, trois en mai et les autres d'octobre à décembre, aucune en été.
-- **Vitesse :** 0,15 à 0,3 s sur un PC récent, mesuré sur un seul long trajet. L'estimation est de 0,5 à 1 s sur un téléphone récent et de 2 à 3 s sur un ancien, **sans mesure sur un vrai téléphone**. Les cinq réglages de recherche et les trajets de rattrapage en sont la cause probable : c'est là qu'il faut chercher à gagner du temps.
+- **Vitesse :** sur un serveur, avec les vrais horaires des trois réseaux et 60 recherches, la médiane est passée d'environ 230 à 50 ms et la plus lente de 1 718 à 350 ms (31 décembre 2026). **Toujours pas mesurée sur un vrai téléphone.**
 
 ## Changer un réglage
 
