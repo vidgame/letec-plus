@@ -1,9 +1,10 @@
-// The live data of the STIB and De Lijn, as the relay of the site sends it (server/networks/feeds.mjs), put in the shape
-// of the TEC's: the views do not tell the networks apart. No network access here (realtime.ts asks the relay).
+// The live data of the STIB and De Lijn, as the relay of the site cuts it down (server/networks/feeds.mjs) and tables.ts
+// reads it, put in the shape of the TEC's: the views do not tell the networks apart. No network access here (realtime.ts
+// asks the relay). What each feed holds: docs/temps-reel.md.
 //
 // The STIB says where its vehicles are and how long the next ones take to reach each stop, never which trip of the
 // timetable they run: its waiting times are matched with the scheduled passages. De Lijn publishes the times of its
-// trips but no position: its vehicles are placed between two stops, and drawn as estimates.
+// trips, and the position of most vehicles: the others are placed between two stops, and drawn as estimates.
 import { distanceMeters, fullStopId, fullTripId, runs, serviceDays, type Meta, type Pattern, type RouteTimetable, type Stops, type Trip } from "./data.ts";
 import type { Alert, StopTimeUpdate, TripUpdate, Vehicle } from "./gtfsrt.ts";
 import { LANG, type Lang } from "./i18n.ts";
@@ -178,39 +179,16 @@ export function lijnUpdates(m: Meta, data: LijnTrips): TripUpdate[] {
   }));
 }
 
-/** [line, trip, YYYYMMDD, latitude, longitude (both in ten-thousandths of a degree), minutes late when known]. */
-type LijnRow = [number, number, number, number, number, number | null];
-interface LijnColumns { day: number; others: [number, number][]; line: number[]; trip: number[]; lat: number[]; lon: number[]; late: (number | null)[] }
-/** As the relay sends them (server/networks/feeds.mjs, placesSince): whole, or what changed since the ones named. */
-export interface LijnAnswer { id: number; t: number; since?: number; all?: LijnColumns; gone?: number[]; lat?: number[]; lon?: number[]; late?: [number, number | null][]; add?: LijnColumns;
-  u?: LijnTrips["u"]; c?: [string, string][] }
-/** `u`: trips under way without a position; `c`: trips cancelled. */
-export interface LijnPlaces { id: number; t: number; rows: LijnRow[]; u: LijnTrips["u"]; c: [string, string][] }
-
-function lijnRows({ day, others, line, trip, lat, lon, late }: LijnColumns): LijnRow[] {
-  const days = new Map(others);
-  let l = 0, n = 0;
-  return line.map((step, i) => { n = step ? trip[i] : n + trip[i]; l += step; return [l, n, days.get(i) ?? day, lat[i] + 510000, lon[i] + 40000, late[i]]; });
-}
-
-/** The state of the map after this answer, from the one before. Throws when they do not follow each other. */
-export function lijnPlaces(a: LijnAnswer, before?: LijnPlaces): LijnPlaces {
-  if (a.all) return { id: a.id, t: a.t, rows: lijnRows(a.all), u: a.u ?? [], c: a.c ?? [] };
-  if (!before || a.since !== before.id) throw new Error("De Lijn: changes to another state");
-  if (a.id === before.id) return before;
-  const gone = new Set(a.gone), late = new Map(a.late);
-  const kept = before.rows.filter((_, i) => !gone.has(i)).map(([line, trip, day, lat, lon, was], i): LijnRow =>
-    [line, trip, day, lat + a.lat![i], lon + a.lon![i], late.has(i) ? late.get(i)! : was]);
-  if (kept.length !== a.lat!.length) throw new Error("De Lijn: changes to another state");
-  return { id: a.id, t: a.t, u: a.u ?? [], c: a.c ?? before.c, rows: [...kept, ...lijnRows(a.add!)].sort((x, y) => x[0] - y[0] || x[1] - y[1] || x[2] - y[2]) };
-}
+/** What the map shows of De Lijn. `v`: vehicles where they said they were, with the minutes they are late when known; `u`: trips
+ *  under way without a position; `c`: trips cancelled, "trip|YYYYMMDD". */
+export interface LijnPlaces { t: number; v: [trip: string, date: string, lat: number, lon: number, late: number | null][]; u: LijnTrips["u"]; c: string[] }
 
 /** De Lijn's vehicles where they said they were. */
 export function lijnPositions(m: Meta, data: LijnPlaces, now = Date.now() / 1000): Vehicle[] {
   const n = m.networks[networkAt(m, "delijn")];
   if (!n || now - data.t > 180) return [];
-  return data.rows.map(([line, trip, day, lat, lon, late]) => ({ id: `delijn|${line}_${trip}|${day}`, label: "", lat: lat / 1e4, lon: lon / 1e4, timestamp: data.t,
-    ...(late === null ? {} : { delay: late * 60 }), trip: { tripId: `${n.trip}${line}_${trip}`, startDate: String(day), routeId: n.route + line, canceled: false } }));
+  return data.v.map(([id, startDate, lat, lon, late]) => ({ id: `delijn|${id}|${startDate}`, label: "", lat, lon, timestamp: data.t,
+    ...(late === null ? {} : { delay: late * 60 }), trip: { tripId: n.trip + id, startDate, routeId: n.route + id.split("_")[0], canceled: false } }));
 }
 
 /** De Lijn's vehicles without a position, now: between the last stop passed and the next one, by time. */

@@ -14,7 +14,12 @@ routes = [{ pattern = "halte-test.norlide.com", custom_domain = true }]
 directory = "../../web/dist-site"
 binding = "ASSETS"
 not_found_handling = "404-page"
-run_worker_first = ["/v1/*"]
+run_worker_first = ["/v1/*", "/v2/*"]
+
+# The TEC's relay, read as any app does: this binding cannot change it.
+[[services]]
+binding = "TEC"
+service = "letec-relay"
 
 [[durable_objects.bindings]]
 name = "NETWORKS"

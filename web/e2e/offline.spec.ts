@@ -23,6 +23,7 @@ test("a stop already opened still shows its timetable offline", async ({ page, c
   // Routes answer even offline: make the relay fail as it would.
   await context.unroute(`${RELAY}/**`);
   await context.route(`${RELAY}/**`, route => route.abort("internetdisconnected"));
+  await context.route("**/v2/**", route => route.abort("internetdisconnected"));
   await page.reload();
   await expect(page.locator("#view .title")).toHaveText("CHARLEROI Gare du Sud");
   await expect(page.locator("#deps a.dep").first()).toContainText("10:00");

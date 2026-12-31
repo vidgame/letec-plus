@@ -12,7 +12,7 @@ C’est la **version 1.2.1 bêta 2** (`1.2.1-beta.2`) : tout ce qui est décrit 
 | --- | --- | --- |
 | Horaires | `tools/build_data.py` convertit le GTFS TEC en fichiers JSON statiques (**≈ 1 Mo compressé** pour tout le réseau, puis seulement ce qui change) | GitHub Actions |
 | Site | Fichiers statiques (Vite + TypeScript, sans framework) | GitHub Pages ou Cloudflare Pages, gratuits |
-| Temps réel | Le relais existant (`server/cloudflare`), qui partage déjà un cache entre tous les utilisateurs | Offre gratuite Cloudflare |
+| Temps réel | Le relais existant (`server/cloudflare`), qui partage déjà un cache entre tous les utilisateurs ; sur le site de test, `server/networks` en allège les réponses ([docs/temps-reel.md](../docs/temps-reel.md)) | Offre gratuite Cloudflare |
 | Itinéraires, recherche | Calculés dans le navigateur | 0 |
 | Carte | OpenFreeMap (tuiles vectorielles gratuites, sans clé), fond simple ou détaillé | 0 |
 | Adresses | Photon (komoot, données OpenStreetMap) : seul le texte tapé est envoyé, jamais la position | 0 |
@@ -199,8 +199,8 @@ Mesuré sur les horaires réels de décembre 2026 : rien à télécharger du 27 
 `version.json` liste les réseaux publiés. L’app n’affiche que ceux choisis (`localStorage`, `letec.networks`, le TEC au départ) : un réseau désactivé ne télécharge rien. Avec un seul réseau publié, rien ne change à l’écran. Un arrêt hors du TEC porte son réseau dans les favoris et les adresses (`stib:1234`).
 
 - `tools/build_data.py` : `NETWORKS` décrit chaque réseau (GTFS, préfixes, forme des identifiants). Sans `--network`, seul le TEC est construit : c’est ce que fait GitHub.
-- `src/networks.ts` : choix, régions et mentions légales. `src/live.ts` : direct de la STIB et de De Lijn.
-- `server/networks/` : relais du direct de ces deux réseaux. Le TEC garde le sien.
+- `src/networks.ts` : choix, régions et mentions légales. `src/tables.ts` et `src/live.ts` : lecture du direct.
+- `server/networks/` : relais du direct des trois réseaux, qui n’envoie que ce qui a changé. Il lit celui du TEC (`server/cloudflare`) sans le modifier. Tout est décrit dans [docs/temps-reel.md](../docs/temps-reel.md), avec quoi faire si une API change.
 
 ### Site de test
 
@@ -215,7 +215,7 @@ Sous Windows, remplacer `python3` par `python`. À refaire quand les horaires ch
 
 Le direct y est éteint par défaut : un bouton l’allume pour 30 minutes, TEC compris. Le relais de la STIB et de De Lijn est indépendant de celui de Halte. Il a sa propre copie de la clé Belgian Mobility, le secret `BMC_API_KEY` du Worker `halte-test` : 8 appels par minute et 4 000 par jour au plus. Sans clé, 80 par jour.
 
-Les trajets de De Lijn viennent de sa propre API (`data.delijn.be`, produit « De Lijn GTFS Realtime ») quand le secret `DELIJN_API_KEY` est là : ils ne comptent alors plus dans le quota de Belgian Mobility, qui prend le relais si cette API échoue ou nomme les trajets autrement que l’horaire. Elle est lue toutes les 8 s au plus, contre 30 s pour Belgian Mobility, et donne aussi la position des véhicules : la carte demande toutes les 20 s ce qui a changé depuis (quelques ko ; 30 s avec l’économiseur de données), et les heures à chaque arrêt, plus lourdes, ne sont demandées que par les pages qui les montrent. Les perturbations restent chez Belgian Mobility. `/v1/status` dit d’où vient la dernière réponse, avec le nombre de trajets et de positions de véhicules reçus.
+Les trajets de De Lijn viennent de sa propre API (`data.delijn.be`, produit « De Lijn GTFS Realtime ») quand le secret `DELIJN_API_KEY` est là : ils ne comptent alors plus dans le quota de Belgian Mobility, qui prend le relais si cette API échoue ou nomme les trajets autrement que l’horaire. Elle donne aussi la position des véhicules. Cadences, format et limites : [docs/temps-reel.md](../docs/temps-reel.md). Les perturbations restent chez Belgian Mobility. `/v1/status` dit d’où vient la dernière réponse, avec le nombre de trajets et de positions de véhicules reçus.
 
 ## Limites connues
 

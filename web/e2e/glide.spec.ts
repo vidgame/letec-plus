@@ -1,10 +1,10 @@
 // Seen from close by, a vehicle drives to its next position instead of jumping there.
 import { test, expect, type Page } from "@playwright/test";
-import { answerOutside, NOW, TODAY } from "./helpers.ts";
-import { places, placesSince } from "../../server/networks/feeds.mjs";
+import { answerOutside, NOW, tablesOf, TODAY } from "./helpers.ts";
+import { lijnMap } from "../../server/networks/tables.mjs";
 
 const T = NOW.getTime() / 1000, HOME = [3.716, 51.045], EAST = [3.7185, 51.045];
-const state = (id: number, t: number, [lon, lat]: number[]) => ({ id, ...places({ t, u: [["2001_585", TODAY, 0, [[1, "101", -160, 0], [2, "102", 440, 0]]]] }, [["2001_585", TODAY, lat, lon, 5]]) });
+const state = (t: number, [lon, lat]: number[]) => ({ t, tables: lijnMap({ t, u: [["2001_585", TODAY, 0, [[1, "101", -160, 0], [2, "102", 440, 0]]]] }, [["2001_585", TODAY, lat, lon, 5]]) });
 
 /** The green dot of the only live vehicle: its middle, in pixels from the left, and its width; undefined when none is drawn. */
 async function dot(page: Page): Promise<{ x: number; width: number } | undefined> {
@@ -30,8 +30,9 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) test(`a vehicl
   await answerOutside(page);
   await page.route("**/data/version.json*", route => route.continue({ url: route.request().url().replace(/version\.json.*/, "version-networks.json") }));
   let asked = 0;
-  await page.route("**/v1/delijn/vehicle-position*", route => route.fulfill({ json: ++asked === 1 ? placesSince(state(1, T, HOME)) : placesSince(state(2, T + 20, EAST), asked === 2 ? state(1, T, HOME) : state(2, T + 20, EAST)) }));
-  await page.route("**/v1/delijn/alert", route => route.fulfill({ json: { t: T, a: [] } }));
+  const states = [state(T, HOME), state(T + 20, EAST)];
+  await page.route("**/v2/delijn/vehicle-position*", route => route.fulfill({ body: tablesOf(states.slice(0, ++asked), new URL(route.request().url()).searchParams.get("since")) }));
+  await page.route("**/v2/delijn/alert", route => route.fulfill({ body: tablesOf([{ t: T, tables: { a: [] } }]) }));
   await page.addInitScript(([home, until]) => {
     localStorage.setItem("letec.live", String(until));
     localStorage.setItem("letec.networks", '["delijn"]');

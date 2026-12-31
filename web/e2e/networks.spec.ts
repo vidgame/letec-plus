@@ -1,8 +1,8 @@
 // Several networks: the TEC alone until another one is asked for, which then costs its stops and the lines opened.
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { NOW, open, TODAY } from "./helpers.ts";
-import { places, placesSince } from "../../server/networks/feeds.mjs";
+import { NOW, open, tablesOf, TODAY } from "./helpers.ts";
+import * as tables from "../../server/networks/tables.mjs";
 
 const T = NOW.getTime() / 1000 - 20;
 const LIVE: Record<string, unknown> = {
@@ -12,20 +12,47 @@ const LIVE: Record<string, unknown> = {
   "stib/alert": { t: T, a: [{ h: { fr: "Travaux à Flagey" }, d: { fr: "Prenez le 81." }, l: ["71"], s: ["10"] }] },
   // The 10:00 (600 minutes) left one minute late.
   "delijn/trip-update": { t: T, u: [["2001_600", TODAY, 0, [[1, "101", 80, 60], [2, "102", 680, 60]]], ["2001_615", TODAY, 1, []]] },
-  "delijn/vehicle-position": { id: 1, ...placesSince({ id: 1, t: T, rows: [], u: [["2001_600", TODAY, 0, [[1, "101", 80, 60], [2, "102", 680, 60]]]], c: [["2001_615", TODAY]] }) },
   "delijn/alert": { t: T, a: [{ h: { nl: "Werken Korenmarkt" }, d: { nl: "Halte verplaatst" }, u: {}, l: ["2001"], s: ["102"], from: T }] },
+};
+
+/** The same as the site's relay sends it. */
+const PUT: Record<string, (x: unknown, vehicles: unknown[]) => Record<string, unknown[]>> = { "stib/vehicle-position": tables.stibVehicles, "stib/trip-update": tables.stibTimes, "stib/alert": tables.notices,
+  "delijn/vehicle-position": tables.lijnMap, "delijn/trip-update": tables.lijnTrips, "delijn/alert": tables.notices };
+const sent = (path: string) => {
+  const name = path.slice("/v2/".length), data = LIVE[name === "delijn/vehicle-position" ? "delijn/trip-update" : name] as { t: number };
+  return tablesOf([{ t: data.t, tables: PUT[name](data, []) }]);
 };
 
 /** The site with the three networks published; gives the addresses asked for the other two. */
 async function published(page: Page, chosen?: string[], live = true) {
   const asked: string[] = [];
   await page.route("**/data/version.json*", route => route.continue({ url: route.request().url().replace(/version\.json.*/, "version-networks.json") }));
-  await page.route(/\/v1\/(stib|delijn)\//, route => route.fulfill({ json: LIVE[new URL(route.request().url()).pathname.slice("/v1/".length)] }));
+  await page.route(/\/v2\/(stib|delijn)\//, route => route.fulfill({ contentType: "application/json", body: sent(new URL(route.request().url()).pathname) }));
   page.on("request", r => { if (/\/(stib|delijn)\//.test(r.url())) asked.push(new URL(r.url()).pathname); });
   if (live) await page.addInitScript(until => localStorage.setItem("letec.live", String(until)), NOW.getTime() + 60_000 * 20);
   if (chosen) await page.addInitScript(list => { if (!localStorage.getItem("letec.networks")) localStorage.setItem("letec.networks", list); }, JSON.stringify(chosen));
   return asked;
 }
+
+test("the TEC: from the site's relay, or from its own where the site has none", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("request", r => { if (/\/v[12]\/tec\//.test(r.url())) asked.push(new URL(r.url()).pathname); });
+  const live = { vehicles: [{ id: "rv:tec:V1", label: "", tripId: "x", startDate: TODAY, routeId: "gr:tec:x", lat: 50.41, lon: 4.44 }] };
+  await page.addInitScript(() => localStorage.setItem("letec.view", JSON.stringify({ c: [4.44, 50.41], z: 13 })));
+  await open(page, "", live);
+  await expect(page.locator("#live")).toContainText("1 véhicule");
+  expect(asked.filter(path => path.startsWith("/v1/"))).toEqual([]);
+  asked.length = 0;
+  await page.route("**/v2/tec/**", route => route.fulfill({ status: 404, body: "" }));
+  await page.reload();
+  await expect(page.locator("#live")).toContainText("1 véhicule");
+  expect(asked).toContain("/v1/tec/vehicle-position");
+  // Told once, it does not look for it each time.
+  const tries = asked.filter(path => path.startsWith("/v2/")).length;
+  await page.clock.setFixedTime(new Date(NOW.getTime() + 45_000));
+  await expect.poll(() => asked.filter(path => path === "/v1/tec/vehicle-position").length, { timeout: 15_000 }).toBe(2);
+  expect(asked.filter(path => path.startsWith("/v2/")).length).toBe(tries);
+});
 
 test("the TEC alone published: nothing about the others", async ({ page }) => {
   await open(page);
@@ -72,7 +99,7 @@ test("a network chosen while the map is still loading does not lose the search",
   await page.route(url => url.pathname === "/", async route => { await pageWanted; await route.continue(); });
   const leaving = page.waitForRequest(r => r.isNavigationRequest());
   // Asked for at the very end of the start of a page.
-  const started = page.waitForRequest(/\/v1\/tec\/vehicle-position/);
+  const started = page.waitForRequest(/\/v2\/tec\/vehicle-position/);
   const clicked = offer.click();
   await leaving;
   giveMap();
@@ -91,16 +118,16 @@ test("the lines of the STIB vehicles on screen come from close by only, for thei
   await expect(page.locator("#live")).toContainText("1 véhicule en direct");
   await page.waitForTimeout(500);
   const before = lines();
-  expect(asked.some(path => path.endsWith("/v1/stib/trip-update"))).toBe(false);
+  expect(asked.some(path => path.endsWith("/v2/stib/trip-update"))).toBe(false);
   await page.locator(".maplibregl-ctrl-zoom-in").click();
-  await expect.poll(() => asked.some(path => path.endsWith("/v1/stib/trip-update"))).toBe(true);
+  await expect.poll(() => asked.some(path => path.endsWith("/v2/stib/trip-update"))).toBe(true);
   expect(lines()).toBeGreaterThan(before);
 });
 
 test("live data is asked for on request only, the TEC's included", async ({ page }) => {
   await published(page, ["tec", "stib", "delijn"], false);
   const live: string[] = [];
-  page.on("request", r => { if (r.url().includes("/v1/")) live.push(r.url()); });
+  page.on("request", r => { if (/\/v[12]\//.test(r.url())) live.push(r.url()); });
   await open(page, "#i");
   await expect(page.locator("#live-chip")).toHaveText(/Allumer le direct/);
   await expect(page.locator("#view")).toContainText("Direct éteint");
@@ -161,24 +188,24 @@ test("lines and disruptions, by network", async ({ page }) => {
 
 /** The 09:45 left 12 minutes late: on its way. */
 const LATE = { t: T, u: [["2001_585", TODAY, 0, [[1, "101", -160, 720], [2, "102", 440, 720]]]] };
-const lijn = (id: number, trips: unknown, vehicles: unknown[] = []) => ({ id, ...places(trips, vehicles) });
+const lijn = (trips: { t: number }, vehicles: unknown[] = []) => ({ t: trips.t, tables: tables.lijnMap(trips, vehicles) });
 
 test("De Lijn on the map: followed by its live delay, told apart from the timetable alone", async ({ page }) => {
   const asked = await published(page, ["delijn"]);
-  await page.route("**/v1/delijn/vehicle-position", route => route.fulfill({ json: placesSince(lijn(1, LATE)) }));
+  await page.route("**/v2/delijn/vehicle-position", route => route.fulfill({ body: tablesOf([lijn(LATE)]) }));
   await page.addInitScript(() => localStorage.setItem("letec.view", JSON.stringify({ c: [3.716, 51.045], z: 13 })));
   await open(page);
   await expect(page.locator("#live")).toHaveText("1 véhicule suivi d’après son retard");
   await expect(page.locator("#vehicles-chip")).toHaveAttribute("title", /1 véhicule placé d’après son retard en direct/);
-  expect(asked, "the times at every stop are for the pages that show them").not.toContain("/v1/delijn/trip-update");
+  expect(asked, "the times at every stop are for the pages that show them").not.toContain("/v2/delijn/trip-update");
 });
 
 test("De Lijn on the map: a vehicle that sends its position is live, and only what changed is asked for every 20 s", async ({ page }) => {
   await published(page, ["delijn"]);
-  const states = [lijn(1, LATE, [["2001_585", TODAY, 51.045, 3.716, 5]]), lijn(2, LATE, [["2001_585", TODAY, 51.046, 3.717, 5]])], since: (string | null)[] = [];
-  await page.route("**/v1/delijn/vehicle-position*", route => {
+  const states = [lijn(LATE, [["2001_585", TODAY, 51.045, 3.716, 5]]), lijn(LATE, [["2001_585", TODAY, 51.046, 3.717, 5]])], since: (string | null)[] = [];
+  await page.route("**/v2/delijn/vehicle-position*", route => {
     since.push(new URL(route.request().url()).searchParams.get("since"));
-    return route.fulfill({ json: since.length === 1 ? placesSince(states[0]) : placesSince(states[1], states[0]) });
+    return route.fulfill({ body: tablesOf(states.slice(0, since.length), since.at(-1)) });
   });
   await page.addInitScript(() => localStorage.setItem("letec.view", JSON.stringify({ c: [3.716, 51.045], z: 15 })));
   await open(page);

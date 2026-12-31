@@ -97,6 +97,7 @@ Why the app declares each sensitive permission:
 | Purpose | Address | Setting |
 | --- | --- | --- |
 | Live data (positions, delays, disruptions) | Letec+ relay: `<relay>/v1/tec/vehicle-position`, `/trip-update`, `/alert` | `LETEC_API_BASE_URL` |
+| Live data of the test website, for the three networks | `<site>/v2/<network>/…`, only what changed: [docs/temps-reel.md](docs/temps-reel.md) (in French) | |
 | Timetables (catalogue and GTFS blocks) | `https://vidgame.github.io/letec-horaires/schedule/v2` | `tecScheduleUpdateUrl` in `tec/TecHttp.kt` |
 | Timetables, fallback for the first import | Official Belgian Mobility GTFS archive | `TEC_STATIC_URL` in `tec/TecHttp.kt` |
 | Base map | `tiles.openfreemap.org` | `MainActivity.kt` |

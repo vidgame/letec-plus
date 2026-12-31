@@ -5,10 +5,11 @@ import { download } from "./download.ts";
 import { meta, published, routesRead, stops, version } from "./data.ts";
 import { decodeFeed, type Alert, type Feed, type TripUpdate, type Vehicle } from "./gtfsrt.ts";
 import { tr } from "./i18n.ts";
-import { lijnPlaces, lijnPositions, lijnUpdates, lijnVehicles, notices, stibUpdates, stibVehicles, type LijnPlaces, type LijnTrips, type Notices, type StibVehicles, type StibWaiting } from "./live.ts";
+import { lijnPositions, lijnUpdates, lijnVehicles, notices, stibUpdates, stibVehicles, type LijnPlaces, type LijnTrips, type Notices, type StibVehicles, type StibWaiting } from "./live.ts";
 import { liveUntil, TEC } from "./networks.ts";
 import type { LiveAnswers } from "./ontime.ts";
 import { RELAY } from "./relay.ts";
+import * as read from "./tables.ts";
 import { compactDate, epochOf } from "./time.ts";
 
 const BASE = (import.meta.env?.VITE_LETEC_API_BASE_URL || RELAY).replace(/\/$/, "");
@@ -17,8 +18,8 @@ type Endpoint = "vehicle-position" | "trip-update" | "alert";
 const FRESH: Record<Endpoint, number> = { "vehicle-position": 20_000, "trip-update": 30_000, alert: 600_000 };
 /** The relay asks the STIB for new data every 30 s at most. */
 const FRESH_STIB: Record<Endpoint, number> = { "vehicle-position": 30_000, "trip-update": 45_000, alert: 600_000 };
-/** De Lijn's own API has something new each time, and the relay only sends what moved, a few KB: every 20 s (the map asks
- *  every 10 s). The times at every stop weigh 60 KB: only the pages that show them ask for those. */
+/** De Lijn's own API has something new each time: every 20 s (the map asks every 10 s). The times at every stop weigh
+ *  50 KB the first time: only the pages that show them ask for those. */
 const FRESH_LIJN: Record<Endpoint, number> = { ...FRESH_STIB, "vehicle-position": 18_000 };
 const saveData = () => typeof navigator !== "undefined" && !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
 const freshFor = (network: string) => network === TEC ? FRESH : network === "delijn" && !saveData() ? FRESH_LIJN : FRESH_STIB;
@@ -30,7 +31,18 @@ interface Answers {
   "delijn/vehicle-position": LijnPlaces; "delijn/trip-update": LijnTrips; "delijn/alert": Notices;
 }
 type Name = keyof Answers;
-interface Entry<T> { at: number; data?: T; pending?: Promise<T | undefined>; retryAt: number; error?: string }
+/** How the tables of the site's relay become each answer. */
+const READ: { [N in Name]: (tables: read.Tables) => Answers[N] } = {
+  "tec/vehicle-position": read.tecVehicles, "tec/trip-update": read.tecTrips, "tec/alert": read.tecAlerts,
+  "stib/vehicle-position": read.stibVehicles, "stib/trip-update": read.stibTimes, "stib/alert": read.notices,
+  "delijn/vehicle-position": read.lijnMap, "delijn/trip-update": read.lijnTrips, "delijn/alert": read.notices,
+};
+/** Until when the TEC's own relay is asked, whole feeds of up to 740 KB: where the site has no relay of its own
+ *  (halte.norlide.com), or when that one cannot read the TEC any more. */
+let tecDirectUntil = 0;
+const TEC_DIRECT = 10 * 60_000;
+/** `tables`: what the answer was made from, to ask only for what changed since. */
+interface Entry<T> { at: number; data?: T; tables?: read.Tables; pending?: Promise<T | undefined>; retryAt: number; error?: string }
 const cache = new Map<Name, Entry<Answers[Name]>>();
 
 export const OFF = tr("Direct éteint");
@@ -42,7 +54,7 @@ async function ask<N extends Name>(name: N): Promise<Answers[N] | undefined> {
   const entry = (cache.get(name) ?? { at: 0, retryAt: 0 }) as Entry<Answers[N]>;
   cache.set(name, entry as Entry<Answers[Name]>);
   if (await isOff()) {
-    Object.assign(entry, { data: undefined, at: 0, error: OFF });
+    Object.assign(entry, { data: undefined, tables: undefined, at: 0, error: OFF });
     indexed = undefined;
     return undefined;
   }
@@ -51,17 +63,29 @@ async function ask<N extends Name>(name: N): Promise<Answers[N] | undefined> {
   if (now < entry.retryAt) return entry.data;
   entry.pending ??= (async () => {
     try {
-      const places = name === "delijn/vehicle-position", kept = places ? entry.data as LijnPlaces | undefined : undefined;
-      const url = `${tec ? BASE : NETWORKS_BASE}/v1/${name}${kept ? `?since=${kept.id}` : ""}`;
+      const kept = entry.tables;
+      let direct = tec && Date.now() < tecDirectUntil, answer: read.TablesAnswer | undefined;
+      const get = async () => {
+        const response = await download(direct ? `${BASE}/v1/${name}` : `${NETWORKS_BASE}/v2/${name}${kept ? `?since=${kept.id}` : ""}`);
+        answer = !direct && response.ok ? await response.json().catch(() => undefined) : undefined;
+        return response;
+      };
+      let response = await get();
+      // No relay on this site, or it cannot read the TEC: not something that is over in a moment.
+      const lasting = response.ok ? !answer : (response.status < 500 && response.status !== 429) || Number(response.headers.get("Retry-After")) >= 60;
+      if (tec && !direct && lasting) {
+        direct = true;
+        tecDirectUntil = Date.now() + TEC_DIRECT;
+        response = await get();
+      }
       // The relay spaces its calls upstream: when its copy is due for a refresh and it must wait a few seconds, it
       // answers "busy, retry in N s" (429 or 503 with Retry-After). That is not an outage: wait and ask again,
       // twice at most, before telling the user anything.
-      let response = await download(url);
       for (let attempt = 0; attempt < 2 && (response.status === 429 || response.status === 503); attempt++) {
         const wait = Number(response.headers.get("Retry-After")) || 0;
         if (wait < 1 || wait > 12) break;
         await new Promise(resolve => setTimeout(resolve, wait * 1000 + 300));
-        response = await download(url);
+        response = await get();
       }
       if (!response.ok) {
         const retry = Number(response.headers.get("Retry-After")) || 30;
@@ -69,9 +93,19 @@ async function ask<N extends Name>(name: N): Promise<Answers[N] | undefined> {
         entry.error = response.status === 429 ? tr("Temps réel très demandé : nouvel essai dans un instant") : tr("Relais indisponible ({0})", response.status);
         return entry.data;
       }
-      const moves = places ? await response.json() : undefined;
-      if (places) entry.data = undefined; // changes that do not fit: all of them again next time
-      entry.data = (places ? lijnPlaces(moves, kept) : tec ? decodeFeed(new Uint8Array(await response.arrayBuffer())) : await response.json()) as Answers[N];
+      entry.tables = undefined; // if this one cannot be read, everything is asked for next time
+      if (direct) entry.data = decodeFeed(new Uint8Array(await response.arrayBuffer())) as Answers[N];
+      else {
+        try {
+          const tables = read.readTables(answer!, kept);
+          entry.data = READ[name](tables);
+          entry.tables = tables;
+        } catch (error) {
+          // Whole tables this version does not understand: the TEC's own relay has not changed.
+          if (tec && !kept) tecDirectUntil = Date.now() + TEC_DIRECT;
+          throw error;
+        }
+      }
       entry.at = Date.now();
       entry.error = undefined;
       return entry.data;
@@ -113,7 +147,7 @@ const keptTrips = () => { const data = cache.get("delijn/trip-update")?.data as 
 /** Whether De Lijn cancelled this trip (updateKey), as the map was told. */
 export function lijnCancelled(key: string): boolean {
   const data = cache.get("delijn/vehicle-position")?.data as LijnPlaces | undefined;
-  if (data !== cancelledIn) { cancelledIn = data; cancelled = new Set(data?.c.map(([id, day]) => `gt:delijn:${id}|${day}`)); }
+  if (data !== cancelledIn) { cancelledIn = data; cancelled = new Set(data?.c.map(named => `gt:delijn:${named}`)); }
   return cancelled.has(key);
 }
 let cancelledIn: LijnPlaces | undefined, cancelled = new Set<string>();

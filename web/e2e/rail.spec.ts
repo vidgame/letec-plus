@@ -1,7 +1,7 @@
 // The metro and the trams told apart from the buses: an M or a tram in front of the number, and first in the lists.
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { NOW, open } from "./helpers.ts";
+import { NOW, open, tablesOf } from "./helpers.ts";
 
 /** The three networks, with the only STIB line of the fixture made the metro line 5. */
 async function withMetro(page: Page) {
@@ -11,7 +11,7 @@ async function withMetro(page: Page) {
     index.routes[0][0] = "5"; index.routes[0][4] = 1;
     await route.fulfill({ response, json: index });
   });
-  await page.route(/\/v1\/(stib|delijn)\//, route => route.fulfill({ json: { t: NOW.getTime() / 1000 } }));
+  await page.route(/\/v2\/(stib|delijn)\//, route => route.fulfill({ body: tablesOf([{ t: NOW.getTime() / 1000, tables: { v: [], u: [], c: [], p: [], a: [] } }]) }));
   await page.addInitScript(() => localStorage.setItem("letec.networks", '["tec","stib","delijn"]'));
 }
 

@@ -1,4 +1,5 @@
-// The live feeds of the STIB and De Lijn, cut down to what the app shows (web/src/live.ts reads the result).
+// The live feeds of the TEC, the STIB and De Lijn, cut down to what the app shows; tables.mjs then puts them in the
+// tables it sends. docs/temps-reel.md says what each feed gives, what is kept, and what to check when one changes.
 // Pure functions: (bytes received, now in seconds, …) => what is sent as JSON.
 import { decodeTripUpdates, StopRelationship, TripRelationship } from "../cloudflare/gtfs-rt.mjs";
 
@@ -7,6 +8,70 @@ const json = bytes => JSON.parse(new TextDecoder().decode(bytes));
 const inner = value => typeof value === "string" ? JSON.parse(value) : value ?? [];
 /** "0470F" and "470" are the same stop: the live data and the timetable do not agree on the letter nor on the zeros. */
 export const stopNumber = id => String(id).replace(/^0+|[A-Z]+$/g, "");
+
+// ---------- TEC ----------
+const TEC = { trip: "gt:tec:", stop: "gs:tec:", route: "gr:tec:", vehicle: "rv:tec:" };
+const without = (prefix, id) => id.startsWith(prefix) ? id.slice(prefix.length) : id;
+/** Refuses a feed the app would misread: it then asks the TEC's relay itself. Nothing at all is fine, at night. */
+const usable = (ok, all, what) => { if (all && ok * 2 <= all) throw new Error(`unusable: ${ok} of ${all} ${what}`); };
+const dated = timestamp => { if (!timestamp) throw new Error("unusable: no time"); return timestamp; };
+
+/** {t, v: [[vehicle, "trip|YYYYMMDD", line, lat, lon (hundred-thousandths of a degree), when it was there, next stop], …]}. */
+export function tecVehicles(bytes) {
+  const all = decodeVehicles(bytes), t = dated(decodeTripUpdates(bytes).timestamp);
+  const v = all.filter(x => Math.abs(x.lat) > 1 && Math.abs(x.lat) <= 90 && Math.abs(x.lon) <= 180)
+    .map(x => [without(TEC.vehicle, x.id), `${without(TEC.trip, x.trip)}|${x.day}`, without(TEC.route, x.route ?? ""), Math.round(x.lat * 1e5), Math.round(x.lon * 1e5), x.at, x.sequence ?? null]);
+  usable(v.filter(x => x[1].length > 9 && x[2]).length, all.length, "vehicles on a trip");
+  return { t, v };
+}
+
+/**
+ * The stops of a trip, 1, 2, 3…, as runs of the same kind: "3n 5:4 1s 2:-1" is three stops without data, five 4 minutes
+ * late, one not served, two a minute early. "@7" jumps to the 7th; "?" has nothing to say (the delay before goes on).
+ * Whole minutes but for a feed that would be finer ("2:1.5"). "c": cancelled. "d2": 2 minutes late, before any stop.
+ */
+export function tecRuns(update) {
+  if (update.trip.relationship === TripRelationship.CANCELED) return "c";
+  const parts = [], minutes = seconds => +(seconds / 60).toFixed(3);
+  let next = 1, kind, length = 0;
+  const flush = () => { if (length) parts.push(`${length}${kind}`); length = 0; };
+  if (update.delay != null && update.stops[0]?.sequence !== 1) parts.push(`d${minutes(update.delay)}`);
+  for (const s of update.stops) {
+    const delay = (s.departure ?? s.arrival)?.delay;
+    const own = s.relationship === StopRelationship.SKIPPED ? "s" : s.relationship === StopRelationship.NO_DATA ? "n" : delay == null ? "?" : `:${minutes(delay)}`;
+    if (s.sequence !== next) { flush(); parts.push(`@${s.sequence}`); }
+    else if (own !== kind) flush();
+    kind = own;
+    length++;
+    next = s.sequence + 1;
+  }
+  flush();
+  return parts.join(" ");
+}
+
+/** {t, u: [["trip|YYYYMMDD", runs, "its stops, in order"], …]}. The TEC sends some trips twice: the newest one counts, as in the app. */
+export function tecTrips(bytes) {
+  const { timestamp, tripUpdates } = decodeTripUpdates(bytes), newest = new Map();
+  for (const x of tripUpdates) {
+    const key = `${without(TEC.trip, x.trip.tripId)}|${x.trip.startDate}`, known = newest.get(key);
+    if (!known || (x.timestamp ?? 0) >= (known.timestamp ?? 0)) newest.set(key, x);
+  }
+  const stops = tripUpdates.flatMap(x => x.stops), told = stops.filter(s => s.departure || s.arrival);
+  usable(tripUpdates.filter(x => x.trip.tripId && x.trip.startDate).length, tripUpdates.length, "trips");
+  usable(stops.filter(s => s.sequence >= 1).length, stops.length, "stops numbered");
+  usable(told.filter(s => (s.departure ?? s.arrival).delay != null).length, told.length, "stops with a delay");
+  return { t: dated(timestamp), u: [...newest].map(([key, x]) => [key, tecRuns(x), x.trip.relationship === TripRelationship.CANCELED ? "" : x.stops.map(s => without(TEC.stop, s.stopId)).join(" ")]) };
+}
+
+/**
+ * {t, a: [{id, h: {fr, nl, en}, d, u: address, l: lines, s: stops, p: [[from, to], …]}]}: those in force, or that will be
+ * within two hours. A translation that only repeats the French is left out.
+ */
+export function tecAlerts(bytes, now) {
+  const { timestamp, alerts } = decodeAlerts(bytes), own = said => Object.fromEntries(Object.entries(said).filter(([lang, text]) => lang === "fr" || text !== said.fr));
+  return { t: dated(timestamp), a: alerts.filter(a => !a.periods.length || a.periods.some(([from, to]) => from < now + 7200 && (!to || to >= now))).map(a => ({
+    id: a.id, h: own(a.header), d: own(a.description), u: own(a.url), l: a.routes.map(x => without(TEC.route, x)), s: a.stops.map(x => without(TEC.stop, x)), p: a.periods })) };
+}
 
 // ---------- STIB ----------
 /** {line: [[[stop number, lat, lon], …] for each way]}, from stopsByLine and StopDetails. */
@@ -143,54 +208,7 @@ export function direct(bytes, now) {
     age: all.map(x => t - x.at).sort((a, b) => a - b)[all.length >> 1] };
 }
 
-// What the map shows of De Lijn, 1,750 vehicles asked for again every 20 s: made to weigh as little as possible. Whole,
-// it goes column by column, as differences between small numbers (12 KB once compressed, against 24 as a list); to an app
-// that has a recent one, only what changed since. web/src/live.ts (lijnPlaces) reads it.
-const order = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const keyOf = row => row.slice(0, 3).join();
-
-/**
- * One state of the map: `rows` [line, trip, day, lat, lon (ten-thousandths of a degree, some 10 m), minutes late or null], sorted; `u`, the trips
- * under way without a position, as compactTrips makes them but with the stops around now only; `c`, the trips cancelled.
- */
-export function places({ t, u }, vehicles) {
-  const trips = new Map(u.map(x => [`${x[0]}|${x[1]}`, x])), seen = new Set(vehicles.map(v => `${v[0]}|${v[1]}`));
-  const timed = x => (x?.[3] ?? []).filter(e => e.length > 2);
-  const rows = vehicles.map(([id, day, lat, lon]) => {
-    const events = timed(trips.get(`${id}|${day}`)), next = events.find(e => e[2] > 0) ?? events.at(-1);
-    return [...id.split("_").map(Number), +day, Math.round(lat * 1e4), Math.round(lon * 1e4), next ? Math.round(next[3] / 60) : null];
-  }).sort(order);
-  const around = u.flatMap(x => {
-    if (x[2] || seen.has(`${x[0]}|${x[1]}`)) return [];
-    const events = timed(x), next = events.findIndex(e => e[2] > 0);
-    return next > 0 || (next === 0 && events[0][2] < 60 && events.length > 1) ? [[x[0], x[1], 0, events.slice(Math.max(0, next - 1), next + 2)]] : [];
-  });
-  return { t, rows, u: around, c: u.filter(x => x[2]).map(x => [x[0], x[1]]) };
-}
-
-/** Rows as columns: lines and trips as differences from the row before, and the day once, but for the few of another day. */
-function columns(rows) {
-  const count = new Map();
-  for (const [, , day] of rows) count.set(day, (count.get(day) ?? 0) + 1);
-  const day = [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0, before = i => rows[i - 1] ?? [0, 0];
-  return { day, others: rows.flatMap((r, i) => r[2] === day ? [] : [[i, r[2]]]),
-    line: rows.map((r, i) => r[0] - before(i)[0]), trip: rows.map((r, i) => r[0] === before(i)[0] ? r[1] - before(i)[1] : r[1]),
-    lat: rows.map(r => r[3] - 510000), lon: rows.map(r => r[4] - 40000), late: rows.map(r => r[5]) };
-}
-
-/** `now` whole, or what it changes in `old`, a state the app has: {id, t, since, gone, lat, lon, late, add, u, c}. */
-export function placesSince(now, old) {
-  if (old && old.id === now.id) return { id: now.id, t: now.t, since: old.id };
-  if (!old) return { id: now.id, t: now.t, all: columns(now.rows), u: now.u, c: now.c };
-  const rows = new Map(now.rows.map(r => [keyOf(r), r])), had = new Set(old.rows.map(keyOf));
-  const kept = old.rows.filter(r => rows.has(keyOf(r))), moved = i => kept.map(r => rows.get(keyOf(r))[i] - r[i]);
-  return { id: now.id, t: now.t, since: old.id, gone: old.rows.flatMap((r, i) => rows.has(keyOf(r)) ? [] : [i]), lat: moved(3), lon: moved(4),
-    late: kept.flatMap((r, i) => rows.get(keyOf(r))[5] === r[5] ? [] : [[i, rows.get(keyOf(r))[5]]]), add: columns(now.rows.filter(r => !had.has(keyOf(r)))),
-    u: now.u, ...(same(now.c, old.c) ? {} : { c: now.c }) };
-}
-
-/** The vehicles of a GTFS-RT feed that have a position; the trip is that of the entity when they do not name it. */
+/** The vehicles of a GTFS-RT feed that have a position: {id, vehicle, trip, day, route, sequence, lat, lon, at}; the trip is that of the entity when they do not name it. */
 export function decodeVehicles(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), text = new TextDecoder(), out = [];
   let pos = 0;
@@ -217,12 +235,13 @@ export function decodeVehicles(bytes) {
     }
   };
   const string = stop => text.decode(bytes.subarray(pos, stop));
-  const trip = into => stop => each(stop, { 1: end => { into.trip = string(end); }, 3: end => { into.day = string(end); } });
+  const trip = into => stop => each(stop, { 1: end => { into.trip = string(end); }, 3: end => { into.day = string(end); }, 5: end => { into.route = string(end); } });
   each(bytes.length, { 2: entity => {
     const update = {}, x = { vehicle: "", at: 0 };
     each(entity, {
+      1: stop => { x.id = string(stop); },
       3: stop => each(stop, { 1: trip(update) }),
-      4: stop => each(stop, { 1: trip(x), 2: end => each(end, { 1: v => { x.lat = v; }, 2: v => { x.lon = v; } }), 5: v => { x.at = v; }, 8: end => each(end, { 1: s => { x.vehicle = string(s); } }) }),
+      4: stop => each(stop, { 1: trip(x), 2: end => each(end, { 1: v => { x.lat = v; }, 2: v => { x.lon = v; } }), 3: v => { x.sequence = v; }, 5: v => { x.at = v; }, 8: end => each(end, { 1: s => { x.vehicle = string(s); } }) }),
     });
     if (x.lat !== undefined && x.lon !== undefined) out.push({ ...x, trip: x.trip || update.trip || "", day: x.day || update.day || "" });
   } });
@@ -293,9 +312,11 @@ function decodeAlerts(bytes) {
     if (w !== 2) return false;
     if (f === 1) return message((hf, hw) => { if (hf !== 3 || hw !== 0) return false; timestamp = varint(); return true; });
     if (f !== 2) return false;
+    let id = "";
     return message((ef, ew) => {
+      if (ef === 1 && ew === 2) { id = string(); return true; }
       if (ef !== 5 || ew !== 2) return false;
-      const a = { header: {}, description: {}, url: {}, periods: [], routes: [], stops: [] };
+      const a = { id, header: {}, description: {}, url: {}, periods: [], routes: [], stops: [] };
       alerts.push(a);
       return message((af, aw) => {
         if (aw !== 2) return false;
