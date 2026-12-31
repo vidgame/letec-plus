@@ -18,7 +18,9 @@
 - Départs, lignes et itinéraires s’affichent de nouveau sur les téléphones Android 5.
 - Quand un retard fait rater une correspondance, le bus suivant proposé, ou l’autre trajet, part toujours après votre arrivée à l’arrêt : un bus déjà parti n’est plus annoncé.
 - La carte prend moins de place sur l’appareil : environ 40 % de moins par morceau, une seule version de chacun, et 100 Mo au plus. Un endroit déjà vu n’est retéléchargé qu’au bout d’un mois, au lieu de chaque semaine : une rue modifiée peut donc y apparaître un mois plus tard. Sans réseau, il reste affiché même au-delà.
-- Les véhicules de De Lijn sont montrés à leur vraie position, actualisée toutes les 10 secondes.
+- Les véhicules de De Lijn sont montrés à leur vraie position, actualisée toutes les 20 secondes.
+- Vus de près, les véhicules glissent d’une position à l’autre au lieu de sauter.
+- La carte utilise bien moins de données mobiles pour De Lijn.
 - Sur la carte, chaque véhicule dit d’où vient sa position : point vert quand elle est en direct, anneau vert quand elle est calculée d’après son retard, horloge quand elle suit l’horaire seul. La légende s’ouvre sous « Véhicules », et la page d’un trajet le dit aussi. De près, les minutes de retard s’affichent sous le numéro.
 - Quand une ligne de métro est affichée, ses stations restent des « M » lisibles, et aucune ne disparaît derrière les numéros des véhicules.
 - Un zoom à deux doigts rapide n’est plus coupé quand le téléphone est occupé.

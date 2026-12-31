@@ -2,6 +2,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { NOW, open, TODAY } from "./helpers.ts";
+import { places, placesSince } from "../../server/networks/feeds.mjs";
 
 const T = NOW.getTime() / 1000 - 20;
 const LIVE: Record<string, unknown> = {
@@ -11,7 +12,7 @@ const LIVE: Record<string, unknown> = {
   "stib/alert": { t: T, a: [{ h: { fr: "Travaux à Flagey" }, d: { fr: "Prenez le 81." }, l: ["71"], s: ["10"] }] },
   // The 10:00 (600 minutes) left one minute late.
   "delijn/trip-update": { t: T, u: [["2001_600", TODAY, 0, [[1, "101", 80, 60], [2, "102", 680, 60]]], ["2001_615", TODAY, 1, []]] },
-  "delijn/vehicle-position": { t: T, v: [] },
+  "delijn/vehicle-position": { id: 1, ...placesSince({ id: 1, t: T, rows: [], u: [["2001_600", TODAY, 0, [[1, "101", 80, 60], [2, "102", 680, 60]]]], c: [["2001_615", TODAY]] }) },
   "delijn/alert": { t: T, a: [{ h: { nl: "Werken Korenmarkt" }, d: { nl: "Halte verplaatst" }, u: {}, l: ["2001"], s: ["102"], from: T }] },
 };
 
@@ -158,31 +159,37 @@ test("lines and disruptions, by network", async ({ page }) => {
   await expect(page.locator("#alerts")).not.toContainText("Flagey");
 });
 
+/** The 09:45 left 12 minutes late: on its way. */
+const LATE = { t: T, u: [["2001_585", TODAY, 0, [[1, "101", -160, 720], [2, "102", 440, 720]]]] };
+const lijn = (id: number, trips: unknown, vehicles: unknown[] = []) => ({ id, ...places(trips, vehicles) });
+
 test("De Lijn on the map: followed by its live delay, told apart from the timetable alone", async ({ page }) => {
-  await published(page, ["delijn"]);
-  // The 09:45 left 12 minutes late: on its way.
-  await page.route("**/v1/delijn/trip-update", route => route.fulfill({ json: { t: T, u: [["2001_585", TODAY, 0, [[1, "101", -160, 720], [2, "102", 440, 720]]]] } }));
+  const asked = await published(page, ["delijn"]);
+  await page.route("**/v1/delijn/vehicle-position", route => route.fulfill({ json: placesSince(lijn(1, LATE)) }));
   await page.addInitScript(() => localStorage.setItem("letec.view", JSON.stringify({ c: [3.716, 51.045], z: 13 })));
   await open(page);
   await expect(page.locator("#live")).toHaveText("1 véhicule suivi d’après son retard");
   await expect(page.locator("#vehicles-chip")).toHaveAttribute("title", /1 véhicule placé d’après son retard en direct/);
+  expect(asked, "the times at every stop are for the pages that show them").not.toContain("/v1/delijn/trip-update");
 });
 
-test("De Lijn on the map: a vehicle that sends its position is live, asked for again every 10 s", async ({ page }) => {
-  const asked = await published(page, ["delijn"]);
-  await page.route("**/v1/delijn/trip-update", route => route.fulfill({ json: { t: T, u: [["2001_585", TODAY, 0, [[1, "101", -160, 720], [2, "102", 440, 720]]]] } }));
-  await page.route("**/v1/delijn/vehicle-position", route => route.fulfill({ json: { t: T, v: [["2001_585", TODAY, 51.045, 3.716, 5]] } }));
-  await page.addInitScript(() => localStorage.setItem("letec.view", JSON.stringify({ c: [3.716, 51.045], z: 13 })));
+test("De Lijn on the map: a vehicle that sends its position is live, and only what changed is asked for every 20 s", async ({ page }) => {
+  await published(page, ["delijn"]);
+  const states = [lijn(1, LATE, [["2001_585", TODAY, 51.045, 3.716, 5]]), lijn(2, LATE, [["2001_585", TODAY, 51.046, 3.717, 5]])], since: (string | null)[] = [];
+  await page.route("**/v1/delijn/vehicle-position*", route => {
+    since.push(new URL(route.request().url()).searchParams.get("since"));
+    return route.fulfill({ json: since.length === 1 ? placesSince(states[0]) : placesSince(states[1], states[0]) });
+  });
+  await page.addInitScript(() => localStorage.setItem("letec.view", JSON.stringify({ c: [3.716, 51.045], z: 15 })));
   await open(page);
   // Once, and not again from its delay.
   await expect(page.locator("#live")).toHaveText("1 véhicule en direct");
   await expect(page.locator("#vehicles-chip")).not.toHaveAttribute("title", /retard/);
-  const count = (name: string) => asked.filter(path => path === `/v1/delijn/${name}`).length;
-  const [places, times] = [count("vehicle-position"), count("trip-update")];
-  // The clock of the page stands still, its timers do not: 11 s later, the next time the map is drawn.
-  await page.clock.setFixedTime(new Date(NOW.getTime() + 11_000));
-  await expect.poll(() => count("vehicle-position"), { timeout: 15_000 }).toBe(places + 1);
-  expect(count("trip-update")).toBe(times);
+  expect(since).toEqual([null]);
+  // The clock of the page stands still, its timers do not: 21 s later, the next time the map is drawn.
+  await page.clock.setFixedTime(new Date(NOW.getTime() + 21_000));
+  await expect.poll(() => since, { timeout: 15_000 }).toEqual([null, "1"]);
+  await expect(page.locator("#live")).toHaveText("1 véhicule en direct");
 });
 
 test("a favourite of a network turned off is said to be off, not gone", async ({ page }) => {

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fullStopId, fullTripId, meta, newerVersion, route, searchPlaces, searchText, setDataBase, stops, version } from "./data.ts";
-import { lijnPositions, lijnUpdates, lijnVehicles, notices, pair, stibDelays, stibUpdates, stibVehicles, stopNumber, tripOfVehicle } from "./live.ts";
+import { lijnPlaces, lijnPositions, lijnUpdates, lijnVehicles, notices, pair, stibDelays, stibUpdates, stibVehicles, stopNumber, tripOfVehicle } from "./live.ts";
 import { DayTrips } from "./estimates.ts";
 import { chosenNetworks, networkOfId, runsAround } from "./networks.ts";
 import type { TripUpdate, Vehicle } from "./gtfsrt.ts";
@@ -131,8 +131,31 @@ test("De Lijn: short trip ids, and vehicles between two stops", async () => {
   assert.deepEqual([+v.lat.toFixed(4), v.estimated, v.stopSequence, v.delay], [50.805, true, 2, 0]);
   assert.equal(lijnVehicles(m, s, data, at(490)).length, 0, "arrived");
   // Where it says it is, with the delay of its trip; too long ago is nowhere.
-  const seen = lijnPositions(m, { t: at(483), v: [["2001_101", "20261207", 50.81, 4.31, 20], ["2001_103", "20261207", 50.82, 4.32, 170]] }, [v], at(483) + 15);
-  assert.deepEqual(seen.map(x => [x.id, x.lat, x.estimated, x.delay, x.trip.tripId, x.trip.routeId]), [[v.id, 50.81, undefined, 0, "gt:delijn:2001_101", "gr:delijn:2001"]]);
+  const places = { id: 1, t: at(483), rows: [[2001, 101, 20261207, 508100, 43100, 0]], u: [], c: [] } as Parameters<typeof lijnPositions>[1];
+  assert.equal(lijnPositions(m, places, at(487)).length, 0);
+  assert.deepEqual(lijnPositions(m, places, at(483) + 15).map(x => [x.id, x.lat, x.estimated, x.delay, x.trip.tripId, x.trip.routeId]), [[v.id, 50.81, undefined, 0, "gt:delijn:2001_101", "gr:delijn:2001"]]);
+});
+
+test("De Lijn's vehicles: what the relay sends (server/networks/feeds.mjs) gives back what it had, change after change", async () => {
+  const { placesSince } = await import(new URL("../../server/networks/feeds.mjs", import.meta.url).href);
+  let seed = 7;
+  const random = (n: number) => (seed = seed * 48271 % 2147483647) % n;
+  const state = (id: number, before?: { rows: number[][] }) => {
+    const rows = new Map((before?.rows ?? []).filter(() => random(10)).map(([l, n, d, y, x, late]) => [`${l},${n},${d}`, [l, n, d, y + random(9) - 4, x + random(9) - 4, random(3) ? late : random(2) ? null : random(9) - 3]]));
+    for (let i = random(40); i >= 0; i--) { const [l, n, d] = [1 + random(30), random(300), 20261207 + Number(!random(9))]; rows.set(`${l},${n},${d}`, [l, n, d, 508000 + random(9000), 30000 + random(9000), random(5)]); }
+    return { id, t: 1000 + id, rows: [...rows.values()].sort((a, b) => a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!) as number[][], u: id % 2 ? [["1_1", "20261207", 0, []]] : [], c: id % 3 ? [["2_2", "20261207"]] : [] };
+  };
+  const wire = (x: unknown) => JSON.parse(JSON.stringify(x));
+  let relay = state(1), app = lijnPlaces(wire(placesSince(relay)));
+  assert.deepEqual(app, relay);
+  for (let id = 2; id < 60; id++) {
+    const next = state(id, relay);
+    app = lijnPlaces(wire(placesSince(next, relay)), app);
+    assert.deepEqual(app, next);
+    relay = next;
+  }
+  assert.equal(lijnPlaces(wire(placesSince(relay, relay)), app), app);
+  assert.throws(() => lijnPlaces(wire(placesSince(state(61, relay), relay)), { ...app, id: 5 }), /another state/);
 });
 
 test("disruptions: in the language of the app, on the lines and stops of their network", async () => {

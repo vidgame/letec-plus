@@ -114,11 +114,11 @@ export function compactTrips(bytes, now) {
 }
 
 /** A position older than this, in seconds, no longer says where the vehicle is. */
-const OLD = 180;
+const OLD = 120;
 
 /**
  * De Lijn's own feed, trips and vehicles together: `trips` as compactTrips makes them, and `vehicles`:
- * {t, v: [[trip, YYYYMMDD, lat, lon, seconds since it was there], …]}. Throws when the app could not use it: no trip,
+ * [[trip, YYYYMMDD, lat, lon, seconds since it was there], …]. Throws when the app could not use it: no trip,
  * trips named otherwise than in the timetable or without their day, or no time at the stops.
  */
 export function direct(bytes, now) {
@@ -139,8 +139,55 @@ export function direct(bytes, now) {
   // And one vehicle for each trip.
   const placed = new Map();
   for (const { key, v } of byVehicle.values()) if (!placed.has(key) || placed.get(key)[4] > v[4]) placed.set(key, v);
-  return { trips: { t, u: known }, vehicles: { t, v: [...placed.values()] }, positions: all.length,
+  return { trips: { t, u: known }, vehicles: [...placed.values()], positions: all.length,
     age: all.map(x => t - x.at).sort((a, b) => a - b)[all.length >> 1] };
+}
+
+// What the map shows of De Lijn, 1,750 vehicles asked for again every 20 s: made to weigh as little as possible. Whole,
+// it goes column by column, as differences between small numbers (12 KB once compressed, against 24 as a list); to an app
+// that has a recent one, only what changed since. web/src/live.ts (lijnPlaces) reads it.
+const order = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const keyOf = row => row.slice(0, 3).join();
+
+/**
+ * One state of the map: `rows` [line, trip, day, lat, lon (ten-thousandths of a degree, some 10 m), minutes late or null], sorted; `u`, the trips
+ * under way without a position, as compactTrips makes them but with the stops around now only; `c`, the trips cancelled.
+ */
+export function places({ t, u }, vehicles) {
+  const trips = new Map(u.map(x => [`${x[0]}|${x[1]}`, x])), seen = new Set(vehicles.map(v => `${v[0]}|${v[1]}`));
+  const timed = x => (x?.[3] ?? []).filter(e => e.length > 2);
+  const rows = vehicles.map(([id, day, lat, lon]) => {
+    const events = timed(trips.get(`${id}|${day}`)), next = events.find(e => e[2] > 0) ?? events.at(-1);
+    return [...id.split("_").map(Number), +day, Math.round(lat * 1e4), Math.round(lon * 1e4), next ? Math.round(next[3] / 60) : null];
+  }).sort(order);
+  const around = u.flatMap(x => {
+    if (x[2] || seen.has(`${x[0]}|${x[1]}`)) return [];
+    const events = timed(x), next = events.findIndex(e => e[2] > 0);
+    return next > 0 || (next === 0 && events[0][2] < 60 && events.length > 1) ? [[x[0], x[1], 0, events.slice(Math.max(0, next - 1), next + 2)]] : [];
+  });
+  return { t, rows, u: around, c: u.filter(x => x[2]).map(x => [x[0], x[1]]) };
+}
+
+/** Rows as columns: lines and trips as differences from the row before, and the day once, but for the few of another day. */
+function columns(rows) {
+  const count = new Map();
+  for (const [, , day] of rows) count.set(day, (count.get(day) ?? 0) + 1);
+  const day = [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0, before = i => rows[i - 1] ?? [0, 0];
+  return { day, others: rows.flatMap((r, i) => r[2] === day ? [] : [[i, r[2]]]),
+    line: rows.map((r, i) => r[0] - before(i)[0]), trip: rows.map((r, i) => r[0] === before(i)[0] ? r[1] - before(i)[1] : r[1]),
+    lat: rows.map(r => r[3] - 510000), lon: rows.map(r => r[4] - 40000), late: rows.map(r => r[5]) };
+}
+
+/** `now` whole, or what it changes in `old`, a state the app has: {id, t, since, gone, lat, lon, late, add, u, c}. */
+export function placesSince(now, old) {
+  if (old && old.id === now.id) return { id: now.id, t: now.t, since: old.id };
+  if (!old) return { id: now.id, t: now.t, all: columns(now.rows), u: now.u, c: now.c };
+  const rows = new Map(now.rows.map(r => [keyOf(r), r])), had = new Set(old.rows.map(keyOf));
+  const kept = old.rows.filter(r => rows.has(keyOf(r))), moved = i => kept.map(r => rows.get(keyOf(r))[i] - r[i]);
+  return { id: now.id, t: now.t, since: old.id, gone: old.rows.flatMap((r, i) => rows.has(keyOf(r)) ? [] : [i]), lat: moved(3), lon: moved(4),
+    late: kept.flatMap((r, i) => rows.get(keyOf(r))[5] === r[5] ? [] : [[i, rows.get(keyOf(r))[5]]]), add: columns(now.rows.filter(r => !had.has(keyOf(r)))),
+    u: now.u, ...(same(now.c, old.c) ? {} : { c: now.c }) };
 }
 
 /** The vehicles of a GTFS-RT feed that have a position; the trip is that of the entity when they do not name it. */

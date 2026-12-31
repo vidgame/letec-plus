@@ -10,7 +10,7 @@
 // With a DELIJN_API_KEY secret, the trips of De Lijn come from its own API, with the positions of its vehicles, more
 // often and without using up the Belgian Mobility quota. Belgian Mobility, which has no positions, takes over for the
 // trips whenever that one fails.
-import { compactAlerts, compactTrips, direct, stibAlerts, stibPaths, stibVehicles, stibWaiting } from "./feeds.mjs";
+import { compactAlerts, compactTrips, direct, places, placesSince, stibAlerts, stibPaths, stibVehicles, stibWaiting } from "./feeds.mjs";
 
 const MB = 1024 ** 2;
 const MINUTE = 60_000, DAY = 24 * 60 * MINUTE;
@@ -22,15 +22,18 @@ const FEEDS = new Map([
   ["/v1/stib/trip-update", { source: `${STIB}/rt/WaitingTimes`, limit: 8 * MB, ttl: LIVE, make: stibWaiting }],
   ["/v1/stib/alert", { source: `${STIB}/rt/TravellersInformation`, limit: 4 * MB, ttl: NEWS, make: stibAlerts }],
   ["/v1/delijn/trip-update", { source: `${DE_LIJN}/trip-update`, limit: 16 * MB, ttl: LIVE, make: compactTrips, direct: true }],
-  ["/v1/delijn/vehicle-position", { ttl: LIVE, direct: true }],
   ["/v1/delijn/alert", { source: `${DE_LIJN}/alert`, limit: 16 * MB, ttl: NEWS, make: compactAlerts }],
 ]);
+/** What the map shows of De Lijn, made from its trips and vehicles: whole, or since the one the app has (?since=). */
+const TRIPS = "/v1/delijn/trip-update", PLACES = "/v1/delijn/vehicle-position";
 /** The most calls allowed, [calls, period]. Belgian Mobility allows 12,000 a day with a key, and the TEC's relay may use
  *  5,760 of the same one; 100 a day without. */
 const BUDGET = { key: [[8, MINUTE], [4000, DAY]], free: [[80, DAY]] };
 /** De Lijn allows 6,000 calls a minute and 864,000 a day: one every 8 s, 10,800 a day, needs no count. An app that asks
- *  every 10 s always gets something new. It has no alerts there. */
+ *  every 20 s always gets something new. It has no alerts there. */
 const DIRECT_TTL = 8;
+/** States of the map kept to say what changed: two minutes of them. */
+const STATES = 15;
 const DE_LIJN_API = "https://api.delijn.be/gtfs/v3/realtime?canceled=true&delay=true&position=true";
 const HOSTS = { key: "api-management-opendata-production", free: "api-management-discovery-production" };
 
@@ -39,7 +42,7 @@ export default {
     const { pathname } = new URL(request.url);
     if (!pathname.startsWith("/v1/")) return env.ASSETS.fetch(request);
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
-    if (!FEEDS.has(pathname) && pathname !== "/v1/status") return new Response("Introuvable\n", { status: 404 });
+    if (!FEEDS.has(pathname) && pathname !== PLACES && pathname !== "/v1/status") return new Response("Introuvable\n", { status: 404 });
     return env.NETWORKS.get(env.NETWORKS.idFromName("networks")).fetch(request);
   },
 };
@@ -58,6 +61,8 @@ export class NetworksRelay {
     this.calls = [];
     /** The last call to De Lijn's own API, for /v1/status. */
     this.direct = undefined;
+    /** The last states of the map, the newest first. */
+    this.states = [];
     state.blockConcurrencyWhile(async () => {
       try {
         this.calls = (await state.storage.get("calls")) ?? [];
@@ -69,14 +74,28 @@ export class NetworksRelay {
   get access() { return this.env.BMC_API_KEY ? "key" : "free"; }
 
   async fetch(request) {
-    const { pathname } = new URL(request.url);
+    const { pathname, searchParams } = new URL(request.url);
     if (pathname === "/v1/status") {
       return Response.json({ access: this.access, calls_24h: this.calls.filter(at => at > Date.now() - DAY).length,
         delijn: this.env.DELIJN_API_KEY ? this.direct ?? "not asked yet" : "no key",
         feeds: Object.fromEntries([...this.cache].map(([path, { at }]) => [path, new Date(at).toISOString()])) }, { headers });
     }
+    const result = await this.load(pathname === PLACES ? TRIPS : pathname);
+    if (!result.body) return unavailable(result.status, result.retry);
+    if (pathname !== PLACES) return this.answer(result);
+    const [now] = this.states, since = Number(searchParams.get("since"));
+    return this.answer({ body: JSON.stringify(placesSince(now, this.states.find(x => x.id === since))) });
+  }
+
+  /** Keeps the state of the map these trips and vehicles make. Its number is never given twice, even after a restart. */
+  place(trips, vehicles) {
+    this.states = [{ id: Math.max(Date.now(), (this.states[0]?.id ?? 0) + 1), ...places(trips, vehicles) }, ...this.states].slice(0, STATES);
+  }
+
+  /** An answer still fresh, a new one, or the last one for ten minutes; {status, retry} without any. */
+  async load(pathname) {
     const feed = FEEDS.get(pathname), kept = this.cache.get(pathname);
-    if (kept && Date.now() - kept.at < (kept.ttl ?? feed.ttl[this.access]) * 1000) return this.answer(kept);
+    if (kept && Date.now() - kept.at < (kept.ttl ?? feed.ttl[this.access]) * 1000) return kept;
     // One call for everyone who waits for the same feed.
     let pending = this.pending.get(pathname);
     if (!pending) {
@@ -84,9 +103,9 @@ export class NetworksRelay {
       this.pending.set(pathname, pending);
     }
     const result = await pending;
-    if (result.body) return this.answer(result);
+    if (result.body) return result;
     // The app itself tells how old the data is, and stops showing it as live after ten minutes.
-    return kept && Date.now() - kept.at < 10 * MINUTE ? this.answer(kept) : unavailable(result.status, result.retry);
+    return kept && Date.now() - kept.at < 10 * MINUTE ? kept : result;
   }
 
   answer({ body }) {
@@ -94,23 +113,15 @@ export class NetworksRelay {
   }
 
   async refresh(path, feed) {
-    if (feed.direct) {
-      // One call for the trips and for the vehicles, whoever asks first.
-      this.directPending ??= this.fromDeLijn().finally(() => { this.directPending = undefined; });
-      if (await this.directPending) return this.cache.get(path);
-    }
-    if (!feed.source) {
-      // Only De Lijn has them: the last ones for a moment, then none, and the app goes by the delays.
-      const kept = this.cache.get(path);
-      return kept && Date.now() - kept.at < 2 * MINUTE ? kept : { body: JSON.stringify({ t: Math.floor(Date.now() / 1000), v: [] }) };
-    }
+    if (feed.direct && await this.fromDeLijn()) return this.cache.get(path);
     const wait = (this.retryAt.get(path) ?? 0) - Date.now();
     if (wait > 0) return { status: 503, retry: wait / 1000 };
     try {
       if (feed.paths && !(await this.stibPaths())) return { status: 429, retry: this.budgetWait() / 1000 || 30 };
       const answer = await this.call(feed.source, feed.limit);
       if (answer.wait) return { status: 429, retry: answer.wait / 1000 };
-      const result = { at: Date.now(), body: JSON.stringify(feed.make(answer.bytes, Math.floor(Date.now() / 1000), this.paths?.lines)) };
+      const made = feed.make(answer.bytes, Math.floor(Date.now() / 1000), this.paths?.lines), result = { at: Date.now(), body: JSON.stringify(made) };
+      if (path === TRIPS) this.place(made, []);
       this.cache.set(path, result);
       return result;
     } catch (error) {
@@ -129,9 +140,9 @@ export class NetworksRelay {
     try {
       const bytes = await this.download(DE_LIJN_API, 16 * MB, { "Ocp-Apim-Subscription-Key": key });
       const { trips, vehicles, positions, age } = direct(bytes, Math.floor(Date.now() / 1000));
-      this.direct = { at, ok: true, trips: trips.u.length, positions, vehicles: vehicles.v.length, median_age: age, bytes: bytes.length };
-      for (const [path, answer] of [["trip-update", trips], ["vehicle-position", vehicles]])
-        this.cache.set(`/v1/delijn/${path}`, { at: Date.now(), ttl: DIRECT_TTL, body: JSON.stringify(answer) });
+      this.direct = { at, ok: true, trips: trips.u.length, positions, vehicles: vehicles.length, median_age: age, bytes: bytes.length };
+      this.cache.set(TRIPS, { at: Date.now(), ttl: DIRECT_TTL, body: JSON.stringify(trips) });
+      this.place(trips, vehicles);
       return true;
     } catch (error) {
       console.error("De Lijn", error);

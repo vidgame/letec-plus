@@ -1,5 +1,6 @@
 // MapLibre map: OpenFreeMap tiles (free, no key), served stops, live vehicles and the selected trip or journey.
 import { AttributionControl, GeolocateControl, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl, type GeoJSONSource, type LngLatBoundsLike, type MapLayerMouseEvent, type StyleSpecification, type SymbolLayerSpecification, type ExpressionSpecification, type FilterSpecification } from "maplibre-gl";
+import { Glide, type Point } from "./glide.ts";
 import { ALL_ZOOM, drawnFrom, NEAR_ZOOM, tierOf, ZOOMS } from "./crowd.ts";
 import "maplibre-gl/dist/maplibre-gl.css";
 // MapLibre looks for its worker next to its own file; once bundled it has to be told where Vite put it.
@@ -245,7 +246,7 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
   const ready = new Promise<void>(resolve => map.on("load", () => {
     map.addSource("stops", { type: "geojson", data: empty() });
     map.addSource("route", { type: "geojson", data: empty() });
-    map.addSource("vehicles", { type: "geojson", data: empty() });
+    map.addSource("vehicles", { type: "geojson", data: empty(), promoteId: "id" });
     map.addSource("me", { type: "geojson", data: empty() });
     const byNetwork = (tec: string): ExpressionSpecification => ["match", ["get", "net"], "stib", routeColour("stib", "bus")!, "delijn", routeColour("delijn", "bus")!, tec];
     // The selected route is drawn navy (metro: purple, tram: green) over a white casing, as on the phone; a journey has one colour per
@@ -438,6 +439,29 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     map.setFilter("metro-platforms", signsBut([...places]));
   };
 
+  /** Vehicles slide from close by only, where a jump shows. Each step draws the map again for a moment, which a phone with
+   *  little memory or few cores, or one that saves its data, does without: there they jump. */
+  const { deviceMemory = 8, connection } = navigator as { deviceMemory?: number; connection?: { saveData?: boolean } };
+  const weak = deviceMemory <= 2 || (navigator.hardwareConcurrency || 8) < 4 || !!connection?.saveData;
+  const glide = new Glide(), still = matchMedia("(prefers-reduced-motion: reduce)");
+  /** When they were last moved; Infinity when they already stand where they are. */
+  let slid = Infinity, slideable = true, tooSlow = 0;
+  const APART = 700;
+  const glides = () => !weak && slideable && tooSlow < 3 && showVehicles && !document.hidden && !still.matches && map.getZoom() >= ALL_ZOOM;
+  const slide = () => {
+    const now = performance.now();
+    // Every 2 s from farther out, where a step is a pixel or two.
+    if (slid === Infinity || map.isMoving() || now - slid < (map.getZoom() < 14.5 ? 1900 : 900)) return;
+    const source = map.getSource("vehicles") as GeoJSONSource | undefined;
+    if (!source || !map.isSourceLoaded("vehicles")) { tooSlow++; return; } // a device that does not keep up goes back to jumps
+    tooSlow = 0;
+    // From farther out, or hidden: all where they are, at once.
+    const on = glides(), box = map.getBounds(), moved = on ? glide.moving(slid, now).filter(([, at]) => box.contains(at)) : glide.moving(slid, Infinity);
+    if (moved.length) source.updateData({ update: moved.map(([id, coordinates]) => ({ id, newGeometry: { type: "Point", coordinates } })) });
+    slid = on ? now : Infinity;
+  };
+  setInterval(slide, 1000);
+
   return {
     map,
     ready,
@@ -489,7 +513,18 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
         }), drawn);
       }
       for (const f of features) f.properties.from = lineOnly ? 0 : drawn.get(String(f.properties.trip || f.properties.id)) ?? 0;
-      await set("vehicles", features);
+      // Drawn too soon after a step of the slide, vehicles would vanish for a moment: MapLibre shows nothing new within
+      // 0.3 s of the last change, twice over while it fades.
+      const wait = slid + APART - performance.now();
+      if (slid !== Infinity && wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
+      const now = performance.now();
+      // A live position comes every 20 to 30 s, one worked out is new at each drawing.
+      glide.to(features.map(f => [String(f.properties.id), (f.geometry as GeoJSON.Point).coordinates as Point, f.properties.estimated || f.properties.tracked ? 10_000 : 20_000]), now);
+      const slides = glides(), ids = new Set(features.map(f => f.properties.id));
+      // Moved one by one, they need names of their own.
+      slideable = ids.size === features.length;
+      await set("vehicles", !slides ? features : features.map(f => ({ ...f, geometry: { type: "Point", coordinates: glide.at(String(f.properties.id), now)! } })));
+      slid = slides ? now : Infinity;
       for (const layer of ["vehicles-icon", "vehicles-rail"]) map.setLayerZoomRange(layer, lineOnly ? 0 : ALL_ZOOM, 24);
     },
     fit(points: [number, number][], maxZoom = 15) {

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { feed, varint } from "../../cloudflare/test/helpers.mjs";
-import { compactAlerts, compactTrips, direct, shortTrip, stibAlerts, stibPaths, stibVehicles, stibWaiting } from "../feeds.mjs";
+import { compactAlerts, compactTrips, direct, places, placesSince, shortTrip, stibAlerts, stibPaths, stibVehicles, stibWaiting } from "../feeds.mjs";
 import worker, { NetworksRelay } from "../worker.mjs";
 
 const bytes = value => new TextEncoder().encode(JSON.stringify(value));
@@ -81,7 +81,7 @@ const BARE = TRIP.replace("gt:delijn:", "");
 test("De Lijn's own feed gives the same trips, and is refused when they are not those of the timetable", () => {
   const { trips, vehicles, positions } = direct(own(BARE), seconds());
   assert.deepEqual([trips.u, positions], [[["1975_116", "20261230", 0, [[4, "103251", 90, 120]]]], 1]);
-  assert.deepEqual(vehicles.v, [["1975_116", "20261230", 51.2, 4.4, 5]]);
+  assert.deepEqual(vehicles, [["1975_116", "20261230", 51.2, 4.4, 5]]);
   assert.throws(() => direct(own("another-name"), seconds()), /unusable/);
   assert.throws(() => direct(feed(seconds(), []), seconds()), /unusable/);
   assert.throws(() => direct(own(TRIP), seconds() + 3600), /too old/);
@@ -99,7 +99,22 @@ test("De Lijn vehicles: recent, in Flanders, one place each, on the trip under w
     { trip: BARE.replace("_116_", "_119_"), id: "5005" }, { trip: "depot", id: "5006" }].flatMap(vehicle)]);
   const { vehicles, positions } = direct(bytes, now);
   assert.equal(positions, 7);
-  assert.deepEqual(vehicles.v, [["1975_116", "20261230", 51.2, 4.4, 8]]);
+  assert.deepEqual(vehicles, [["1975_116", "20261230", 51.2, 4.4, 8]]);
+});
+
+test("De Lijn on the map: whole in columns, then only what changed", () => {
+  const trip = (id, late, ...times) => [id, "20261230", 0, times.map((s, i) => [i + 1, String(i + 1), s, late])];
+  const first = { id: 1, ...places({ t: 100, u: [trip("5_10", 130, -60, 60, 200), trip("5_12", 0, -30, 90, 200, 300), trip("7_1", 0, 900, 1000), ["8_1", "20261230", 1, []]] },
+    [["7_3", "20261231", 51.00004, 4.5, 3], ["5_10", "20261230", 51.2, 4.4, 5]]) };
+  assert.deepEqual(first.rows, [[5, 10, 20261230, 512000, 44000, 2], [7, 3, 20261231, 510000, 45000, null]]);
+  // Without a position: the one under way, with the stops around now; the one that leaves in a quarter of an hour is not on the road.
+  assert.deepEqual(first.u, [["5_12", "20261230", 0, [[1, "1", -30, 0], [2, "2", 90, 0], [3, "3", 200, 0]]]]);
+  assert.deepEqual(first.c, [["8_1", "20261230"]]);
+  assert.deepEqual(placesSince(first).all, { day: 20261230, others: [[1, 20261231]], line: [5, 2], trip: [10, 3], lat: [2000, 0], lon: [4000, 5000], late: [2, null] });
+  const second = { id: 2, t: 110, rows: [[5, 10, 20261230, 512003, 43999, 3], [6, 1, 20261230, 510000, 40000, 0]], u: [], c: first.c };
+  assert.deepEqual(placesSince(second, first), { id: 2, t: 110, since: 1, gone: [1], lat: [3], lon: [-1], late: [[0, 3]],
+    add: { day: 20261230, others: [], line: [6], trip: [1], lat: [0], lon: [0], late: [0] }, u: [] });
+  assert.deepEqual(placesSince(second, second), { id: 2, t: 110, since: 2 });
 });
 
 // ---------- the Worker ----------
@@ -170,7 +185,7 @@ test("with its own key, De Lijn's trips do not count against Belgian Mobility", 
   const { u } = await (await get(env, "/v1/delijn/trip-update")).json();
   assert.equal(u[0][0], "1975_116");
   const both = await Promise.all(["trip-update", "vehicle-position"].map(x => get(env, `/v1/delijn/${x}`).then(r => r.json())));
-  assert.deepEqual(both[1].v, [["1975_116", "20261230", 51.2, 4.4, 5]]);
+  assert.deepEqual([both[1].all.line, both[1].all.trip, both[1].all.late, both[1].u], [[1975], [116], [2], []]);
   assert.deepEqual(asked, [["https://api.delijn.be/gtfs/v3/realtime?canceled=true&delay=true&position=true", { "Ocp-Apim-Subscription-Key": "secret-lijn" }]]);
   const text = await (await get(env, "/v1/status")).text(), about = JSON.parse(text);
   assert.equal(about.calls_24h, 0);
@@ -190,19 +205,23 @@ test("De Lijn's own API is read again after 8 s, once for the trips and the vehi
     assert.equal(asked.length, i);
     t.mock.timers.tick(10_000);
   }
-  // It stops working: the last positions for two minutes at most, the trips from Belgian Mobility.
+  const ask = async since => (await get(env, `/v1/delijn/vehicle-position${since ? `?since=${since}` : ""}`)).json();
+  const whole = await ask(), next = (t.mock.timers.tick(10_000), await ask(whole.id));
+  assert.ok(whole.all && !next.all && next.id > whole.id && next.since === whole.id);
+  assert.deepEqual(next.lat, [0]);
+  assert.ok((await ask(12345)).all && (await ask("x")).all, "a state never seen, or forgotten");
+  // It stops working: Belgian Mobility gives the trips, without any position.
   lijn = 500;
-  const vehicles = async () => (await (await get(env, "/v1/delijn/vehicle-position")).json()).v.length;
-  assert.equal(await vehicles(), 1);
-  assert.equal((await get(env, "/v1/delijn/trip-update")).status, 200);
+  t.mock.timers.tick(10_000);
+  const without = await ask(next.id);
   assert.ok(asked.at(-1)[0].includes("delijn/rt/trip-update"));
-  t.mock.timers.tick(120_000);
-  assert.equal(await vehicles(), 0);
+  assert.deepEqual([without.since, without.gone, without.lat], [next.id, [0], []]);
 });
 
-test("without De Lijn's key there are no positions, and nothing is asked for them", async () => {
-  const answer = await (await get(environment({ BMC_API_KEY: "secret-key" }), "/v1/delijn/vehicle-position")).json();
-  assert.deepEqual([answer.v, asked.length], [[], 0]);
+test("without De Lijn's key there are no positions, only the trips of Belgian Mobility, read once", async () => {
+  const env = environment({ BMC_API_KEY: "secret-key" }), answer = await (await get(env, "/v1/delijn/vehicle-position")).json();
+  await get(env, "/v1/delijn/trip-update");
+  assert.deepEqual([answer.all.line, asked.length], [[], 1]);
 });
 
 for (const [name, answer, error] of [["key refused", 401, 401], ["trips named otherwise", own("another-name"), "unusable: 0 of 1 trips"], ["unreadable", new Uint8Array([0x12, 0x7f, 1]), "unreachable or unreadable"]]) {
