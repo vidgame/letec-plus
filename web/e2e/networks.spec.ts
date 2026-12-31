@@ -57,6 +57,30 @@ test("a network that is off costs nothing; the search offers it, then goes on in
   expect(asked.filter(path => path.includes("/delijn/"))).toEqual([]);
 });
 
+test("a network chosen while the map is still loading does not lose the search", async ({ page }) => {
+  await published(page);
+  // The first page gets its map only once it is being left, and the next page comes only once the first one has gone on.
+  let giveMap = () => {}, givePage = () => {};
+  const mapWanted = new Promise<void>(done => { giveMap = done; }), pageWanted = new Promise<void>(done => { givePage = done; });
+  await page.route(/\/assets\/map-[^/]*\.js/, async route => { await mapWanted; await route.continue(); });
+  await open(page);
+  await page.locator("#q").fill("flagey");
+  const offer = page.locator("#results .offer").filter({ hasText: "STIB" });
+  await expect(offer).toBeVisible();
+  await page.route(url => url.pathname === "/", async route => { await pageWanted; await route.continue(); });
+  const leaving = page.waitForRequest(r => r.isNavigationRequest());
+  // Asked for at the very end of the start of a page.
+  const started = page.waitForRequest(/\/v1\/tec\/vehicle-position/);
+  const clicked = offer.click();
+  await leaving;
+  giveMap();
+  await started;
+  givePage();
+  await clicked;
+  await expect(page.locator("#results a.row").first()).toContainText("Flagey");
+  await expect(page.locator("#q")).toHaveValue("flagey");
+});
+
 test("the lines of the STIB vehicles on screen come from close by only, for their minutes late", async ({ page }) => {
   const asked = await published(page, ["stib"]);
   const lines = () => asked.filter(path => /\/data\/stib\/(?!index|stops)/.test(path)).length;
