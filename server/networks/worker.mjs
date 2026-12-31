@@ -6,7 +6,10 @@
 //
 // The TEC keeps its relay (server/cloudflare), which this Worker neither calls nor changes. This one has its own
 // BMC_API_KEY secret; without it, it uses the public access.
-import { compactAlerts, compactTrips, stibAlerts, stibPaths, stibVehicles, stibWaiting } from "./feeds.mjs";
+//
+// With a DELIJN_API_KEY secret, the trips of De Lijn come from its own API, which spares the Belgian Mobility quota;
+// Belgian Mobility takes over whenever that one fails.
+import { compactAlerts, compactTrips, directTrips, stibAlerts, stibPaths, stibVehicles, stibWaiting } from "./feeds.mjs";
 
 const MB = 1024 ** 2;
 const MINUTE = 60_000, DAY = 24 * 60 * MINUTE;
@@ -17,12 +20,14 @@ const FEEDS = new Map([
   ["/v1/stib/vehicle-position", { source: `${STIB}/rt/VehiclePositions`, limit: 2 * MB, ttl: LIVE, paths: true, make: stibVehicles }],
   ["/v1/stib/trip-update", { source: `${STIB}/rt/WaitingTimes`, limit: 8 * MB, ttl: LIVE, make: stibWaiting }],
   ["/v1/stib/alert", { source: `${STIB}/rt/TravellersInformation`, limit: 4 * MB, ttl: NEWS, make: stibAlerts }],
-  ["/v1/delijn/trip-update", { source: `${DE_LIJN}/trip-update`, limit: 16 * MB, ttl: LIVE, make: compactTrips }],
+  ["/v1/delijn/trip-update", { source: `${DE_LIJN}/trip-update`, limit: 16 * MB, ttl: LIVE, make: compactTrips, direct: directTrips }],
   ["/v1/delijn/alert", { source: `${DE_LIJN}/alert`, limit: 16 * MB, ttl: NEWS, make: compactAlerts }],
 ]);
 /** The most calls allowed, [calls, period]. Belgian Mobility allows 12,000 a day with a key, and the TEC's relay may use
  *  5,760 of the same one; 100 a day without. */
 const BUDGET = { key: [[8, MINUTE], [4000, DAY]], free: [[80, DAY]] };
+/** De Lijn allows 6,000 calls a minute and 864,000 a day: one every 30 s needs no count. It has no alerts there. */
+const DE_LIJN_API = "https://api.delijn.be/gtfs/v3/realtime?canceled=true&delay=true&position=true";
 const HOSTS = { key: "api-management-opendata-production", free: "api-management-discovery-production" };
 
 export default {
@@ -47,6 +52,8 @@ export class NetworksRelay {
     this.pending = new Map();
     this.retryAt = new Map();
     this.calls = [];
+    /** The last call to De Lijn's own API, for /v1/status. */
+    this.direct = undefined;
     state.blockConcurrencyWhile(async () => {
       try {
         this.calls = (await state.storage.get("calls")) ?? [];
@@ -61,6 +68,7 @@ export class NetworksRelay {
     const { pathname } = new URL(request.url);
     if (pathname === "/v1/status") {
       return Response.json({ access: this.access, calls_24h: this.calls.filter(at => at > Date.now() - DAY).length,
+        delijn: this.env.DELIJN_API_KEY ? this.direct ?? "not asked yet" : "no key",
         feeds: Object.fromEntries([...this.cache].map(([path, { at }]) => [path, new Date(at).toISOString()])) }, { headers });
     }
     const feed = FEEDS.get(pathname), kept = this.cache.get(pathname);
@@ -82,6 +90,11 @@ export class NetworksRelay {
   }
 
   async refresh(path, feed) {
+    const direct = feed.direct && await this.fromDeLijn(feed);
+    if (direct) {
+      this.cache.set(path, direct);
+      return direct;
+    }
     const wait = (this.retryAt.get(path) ?? 0) - Date.now();
     if (wait > 0) return { status: 503, retry: wait / 1000 };
     try {
@@ -96,6 +109,26 @@ export class NetworksRelay {
       const seconds = error.retry ?? 30;
       this.retryAt.set(path, Date.now() + seconds * 1000);
       return { status: 503, retry: seconds };
+    }
+  }
+
+  /** The answer made from De Lijn's own API; undefined without a key, or while it does not work. */
+  async fromDeLijn(feed) {
+    const key = this.env.DELIJN_API_KEY;
+    if (!key || Date.now() < (this.retryAt.get(DE_LIJN_API) ?? 0)) return undefined;
+    const at = new Date().toISOString();
+    try {
+      const bytes = await this.download(DE_LIJN_API, feed.limit, { "Ocp-Apim-Subscription-Key": key });
+      const { answer, trips, positions } = feed.direct(bytes, Math.floor(Date.now() / 1000));
+      this.direct = { at, ok: true, trips, positions, bytes: bytes.length };
+      return { at: Date.now(), body: JSON.stringify(answer) };
+    } catch (error) {
+      console.error("De Lijn", error);
+      // A refused key or a feed the app cannot read will not be right 30 s later.
+      const seconds = error.retry ?? (String(error.message).startsWith("unusable") ? 900 : 60);
+      this.direct = { at, ok: false, error: error.status ?? (String(error.message).startsWith("unusable") ? error.message : "unreachable or unreadable") };
+      this.retryAt.set(DE_LIJN_API, Date.now() + seconds * 1000);
+      return undefined;
     }
   }
 
@@ -125,15 +158,18 @@ export class NetworksRelay {
     this.calls.push(Date.now());
     await this.state.storage.put("calls", this.calls).catch(() => {});
     const key = this.env.BMC_API_KEY;
-    const response = await fetch(`https://${HOSTS[this.access]}.azure-api.net/api/${source}${source.startsWith("gtfs/") ? "?format=protobuf" : ""}`, {
-      headers: key ? { "bmc-partner-key": key } : {}, redirect: "manual", signal: AbortSignal.timeout(15_000),
-    });
+    return { bytes: await this.download(`https://${HOSTS[this.access]}.azure-api.net/api/${source}${source.startsWith("gtfs/") ? "?format=protobuf" : ""}`,
+      limit, key ? { "bmc-partner-key": key } : {}) };
+  }
+
+  async download(url, limit, headers) {
+    const response = await fetch(url, { headers, redirect: "manual", signal: AbortSignal.timeout(15_000) });
     if (response.status !== 200) {
       await response.body?.cancel();
-      const seconds = Number(response.headers.get("Retry-After")) || (response.status === 429 || response.status === 403 ? 900 : 30);
-      throw Object.assign(new Error(`${response.status} ${source}`), { retry: Math.min(seconds, 86_400) });
+      const seconds = Number(response.headers.get("Retry-After")) || ([401, 403, 429].includes(response.status) ? 900 : 30);
+      throw Object.assign(new Error(`${response.status} ${url}`), { status: response.status, retry: Math.min(seconds, 86_400) });
     }
-    return { bytes: await readAll(response, limit) };
+    return readAll(response, limit);
   }
 }
 

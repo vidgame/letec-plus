@@ -215,6 +215,8 @@ Sous Windows, remplacer `python3` par `python`. À refaire quand les horaires ch
 
 Le direct y est éteint par défaut : un bouton l’allume pour 30 minutes, TEC compris. Le relais de la STIB et de De Lijn est indépendant de celui de Halte. Il a sa propre copie de la clé Belgian Mobility, le secret `BMC_API_KEY` du Worker `halte-test` : 8 appels par minute et 4 000 par jour au plus. Sans clé, 80 par jour.
 
+Les trajets de De Lijn viennent de sa propre API (`data.delijn.be`, produit « De Lijn GTFS Realtime ») quand le secret `DELIJN_API_KEY` est là : ils ne comptent alors plus dans le quota de Belgian Mobility, qui prend le relais si cette API échoue ou nomme les trajets autrement que l’horaire. Les perturbations restent chez Belgian Mobility. `/v1/status` dit d’où vient la dernière réponse, avec le nombre de trajets et de positions de véhicules reçus.
+
 ## Limites connues
 
 - De Lijn ne publie pas la position de ses véhicules : la carte la calcule entre deux arrêts avec le retard en direct (anneau vert), ou d’après l’horaire seul (horloge). La STIB ne donne que des temps d’attente, que l’app rapproche des horaires. Le retard d’un véhicule de la STIB est celui du passage annoncé à son prochain arrêt : le plus proche de l’arrêt est le premier annoncé.
