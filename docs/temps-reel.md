@@ -131,9 +131,13 @@ Les préfixes `gt:tec:`, `gs:tec:`, `gr:tec:`, `rv:tec:` sont retirés, puis rem
 
 | Données | TEC | STIB | De Lijn |
 |---|---|---|---|
-| Positions | 20 s | 30 s | 20 s (30 s avec l'économiseur de données) |
+| Positions | 30 s | 40 s | 20 s (30 s avec l'économiseur de données) |
 | Retards | 30 s | 45 s | 45 s, sur les pages qui montrent des heures seulement |
 | Perturbations | 10 min | 10 min | 10 min |
+
+Les positions sont redemandées au dessin suivant de la carte, toutes les 10 s : d’où 30 s et 40 s pour des réglages de 20 s et 30 s.
+
+Les retards ne sont demandés par la carte qu'à partir du zoom 13 (`NEAR_ZOOM` dans `crowd.ts`), où les minutes s'affichent, et jamais avec l'économiseur de données. **Direct éteint**, rien n'est demandé : les véhicules sont placés d'après l'horaire de chaque réseau choisi, téléchargé alors en entier (`syncOffline` dans `main.ts` ; 0,2 Mo pour la STIB, 0,8 Mo pour De Lijn, une fois).
 
 Réglages : `FRESH`, `FRESH_STIB` et `FRESH_LIJN` dans `realtime.ts` ; `LIVE`, `NEWS`, `same(…)` et `DIRECT_TTL` dans `worker.mjs`. Une position de plus de 3 min n'est plus montrée, un retard de plus de 10 min non plus.
 

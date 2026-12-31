@@ -19,8 +19,9 @@ export const tierOf = (kind: "bus" | "tram" | "metro", estimated: boolean) =>
 
 /** From this zoom (a town), all are drawn, one over the other if need be. */
 export const ALL_ZOOM = 13;
-/** From this zoom (a few streets), the minutes late show under the numbers: farther out, they would fill the map. */
-export const NEAR_ZOOM = 15;
+/** From this zoom, the minutes late show under the numbers: as soon as every vehicle is drawn. Farther out, they would fill
+ *  the map, and the times of the trips are not asked for. */
+export const NEAR_ZOOM = ALL_ZOOM;
 /** The zooms where more come out: often enough that room does not stay empty for long, each being a layer on the map. */
 export const ZOOMS = Array.from({ length: 20 }, (_, i) => 8 + i / 4);
 

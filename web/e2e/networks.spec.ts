@@ -113,7 +113,7 @@ test("a network chosen while the map is still loading does not lose the search",
 test("the lines of the STIB vehicles on screen come from close by only, for their minutes late", async ({ page }) => {
   const asked = await published(page, ["stib"]);
   const lines = () => asked.filter(path => /\/data\/stib\/(?!index|stops)/.test(path)).length;
-  await page.addInitScript(() => { if (!localStorage.getItem("letec.view")) localStorage.setItem("letec.view", JSON.stringify({ c: [4.3880, 50.8230], z: 14 })); });
+  await page.addInitScript(() => { if (!localStorage.getItem("letec.view")) localStorage.setItem("letec.view", JSON.stringify({ c: [4.3880, 50.8230], z: 12.5 })); });
   await open(page);
   await expect(page.locator("#live")).toContainText("1 véhicule en direct");
   await page.waitForTimeout(500);
@@ -122,6 +122,16 @@ test("the lines of the STIB vehicles on screen come from close by only, for thei
   await page.locator(".maplibregl-ctrl-zoom-in").click();
   await expect.poll(() => asked.some(path => path.endsWith("/v2/stib/trip-update"))).toBe(true);
   expect(lines()).toBeGreaterThan(before);
+});
+
+test("without live data, the vehicles of every network chosen are placed from their timetable", async ({ page }) => {
+  const asked = await published(page, ["stib", "delijn"], false);
+  await page.addInitScript(() => localStorage.setItem("letec.view", JSON.stringify({ c: [4.05, 50.93], z: 8.5 })));
+  await open(page);
+  await expect(page.locator("#live")).toHaveText("Direct éteint · positions estimées");
+  // One line each in the made-up timetable, with a trip under way at ten.
+  await expect.poll(() => page.locator("#vehicles-chip").getAttribute("title")).toMatch(/2 véhicules estimés/);
+  expect(asked.filter(path => path.startsWith("/v"))).toEqual([]);
 });
 
 test("live data is asked for on request only, the TEC's included", async ({ page }) => {

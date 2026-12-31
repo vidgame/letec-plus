@@ -1474,11 +1474,12 @@ async function workerInCharge() {
 const FULL_KEY = "letec.offline.networks";
 const fullNetworks = () => stored<Record<string, string>>(FULL_KEY) ?? {};
 
-/** `extra`: another network to bring here whole. The lines of those not asked for only come when they are opened. */
+/** `extra`: another network to bring here whole. With live data on, the lines of the others only come when they are opened;
+ *  without it, the timetable is all there is to place their vehicles: it comes whole too. */
 async function syncOffline(manual = false, extra?: string) {
   if (offline.running) return;
   const shown = await version().then(v => v.networks, () => []);
-  let list = shown.filter(n => n.id === TEC || n.id === extra || fullNetworks()[n.id]);
+  let list = shown.filter(n => n.id === TEC || n.id === extra || !liveUntil() || fullNetworks()[n.id]);
   if (!list.length && manual) list = shown;
   if (offline.running) return;
   if (!manual && (saveData() || (shown.length && !list.length))) {
@@ -1578,7 +1579,7 @@ const NETWORK_NOTES: Record<string, { where: string; live: string }> = {
 function offers(places?: ({ lat?: number; lon?: number } | undefined)[]): string {
   const near = (id: string) => !places || places.some(p => p?.lat !== undefined && p.lon !== undefined && runsAround(id, p.lat, p.lon));
   return publishedNetworks.filter(n => isOff(n.id) && near(n.id)).map(n => `<button class="row offer" data-net-on="${n.id}"><span class="net net-${n.id}">${esc(n.name)}</span>
-    <span class="grow">${tr("Chercher aussi chez {0}", esc(n.name))}<small>${[NETWORK_NOTES[n.id]?.where, n.bytes && tr("{0} à télécharger", weight(n.bytes.stops))].filter(Boolean).join(" · ")}</small></span></button>`).join("");
+    <span class="grow">${tr("Chercher aussi chez {0}", esc(n.name))}<small>${[NETWORK_NOTES[n.id]?.where, n.bytes && tr("{0} à télécharger", weight(n.bytes.stops + n.bytes.routes))].filter(Boolean).join(" · ")}</small></span></button>`).join("");
 }
 
 /** Shows or hides a network: the page is loaded again, on the same view, and a search being typed goes on. */

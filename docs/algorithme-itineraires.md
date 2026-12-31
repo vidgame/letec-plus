@@ -234,6 +234,22 @@ Avec le direct, avant → après :
 
 Les marges ont été choisies sur le 10 décembre : **la colonne de contrôle est la plus honnête.** Les trois jours ont été tirés au hasard parmi ceux jamais utilisés.
 
+### Expérience 5 : l'API de De Lijn et l'envoi compact
+
+31 décembre 2026, vers 18 h 30, après le passage à la propre API de De Lijn et au format `/v2` ([temps-reel.md](temps-reel.md)). Huit relevés du site de test en 7 min. L'heure donnée par `runTimes` au premier relevé, 3 min ou plus avant le passage, est comparée à celle du relevé où le véhicule arrive à l'arrêt :
+
+| À 2 min près | Passages | Direct | Horaire seul |
+|---|---|---|---|
+| TEC | 2 261 | 95 % | 77 % |
+| STIB | 1 393 | 95 % | 82 % |
+| De Lijn | 3 239 | 95 % | 73 % |
+
+L'heure d'arrivée vient des mêmes flux : ce n'est pas une mesure indépendante. Le retard annoncé, comparé à la position GPS au même instant, l'est davantage : à 2 min près pour 96 % de 987 véhicules de De Lijn et 93 % de 509 du TEC. La STIB ne dit pas quelle course fait un véhicule, elle ne peut pas être vérifiée ainsi.
+
+Puis 120 recherches au hasard à Charleroi, Liège, Bruxelles, Anvers et Gand, avec les trois réseaux : aucune course supprimée, aucun véhicule déjà parti, aucune correspondance impossible. Trois recherches ne donnaient rien avec le direct alors que l'horaire proposait un trajet : une course supprimée, sans autre possibilité.
+
+Un seul soir de réveillon et des prévisions à une dizaine de minutes au plus : cela vérifie que le direct est bien lu, pas les réglages.
+
 ## Limites connues
 
 - **STIB :** le premier véhicule est encore raté dans 13 à 16 % des recherches, sur une centaine de cas par expérience.
