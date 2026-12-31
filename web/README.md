@@ -19,6 +19,8 @@ C’est la **version 1.2.1 bêta 2** (`1.2.1-beta.2`) : tout ce qui est décrit 
 
 À la première visite, l’app télécharge d’abord les arrêts et les lignes consultées (quelques Ko chacune), puis, une fois la carte affichée, toutes les lignes en un fichier. Le service worker garde le tout : l’app marche sans réseau, et les véhicules sans GPS sont placés partout d’après les horaires. Avec l’économiseur de données, seul ce qui est consulté est téléchargé.
 
+La carte est gardée à part (`public/sw.js`) : chaque morceau affiché est compressé, la nouvelle version (une par semaine chez OpenFreeMap) remplace l’ancienne quand celle-ci a plus de 30 jours, et les plus anciens partent au-delà de 100 Mo. Mesuré sur 10 vues de Wallonie et de Bruxelles : 4,0 Mo au lieu de 6,6, et toujours 4,0 au lieu de 11,6 après un changement de version, pour des images identiques.
+
 ## Présentation et app
 
 | Adresse | Contenu | Source |
@@ -93,6 +95,7 @@ Ne pas renommer : les clés `letec.*` du stockage local et les caches `letec-*` 
 | `android.spec.ts` | présentation reprise de l’app Android : raccourcis, pages et panneau sur téléphone, carte agrandie, fiche horaire (sens, fermeture, courses supprimées), étoiles des listes |
 | `gestures.spec.ts` | la carte au doigt sur téléphone : elle s’arrête où on la laisse après un pincement ou un glissement rapide |
 | `offline.spec.ts` | un arrêt ouvert une seule fois marche hors ligne (service worker) |
+| `maptiles.spec.ts` | la carte gardée sur l’appareil : compressée, une seule version de chaque morceau, renouvelée après un mois, limite de place, usage sans réseau |
 | `nomap*.spec.ts` | le site marche sans WebGL2 et sans la bibliothèque de carte |
 | `identity.spec.ts` | nom, sous-titre et logo de l’app dans la page et le manifest, carte de l’app Android, adresse pour les moteurs de recherche |
 | `languages.spec.ts` | l’app en anglais et en néerlandais : aucun texte français oublié, noms des arrêts et des lignes intacts, choix dans les réglages, manifest |

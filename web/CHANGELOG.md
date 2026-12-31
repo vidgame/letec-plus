@@ -14,6 +14,7 @@
 - Correspondances risquées signalées avant qu’il soit trop tard : combien de fois elles sont ratées, sur tout le trajet et d’après plus d’un an de retards réels (heure de pointe, type de véhicule, retard qui s’accumule), le bus suivant et le temps perdu, et un trajet plus sûr quand il y en a un. Pendant le suivi, une alerte et « Chercher un autre trajet ».
 - Recherche d’itinéraires environ quatre fois plus rapide, pour les mêmes trajets.
 - Quand un retard fait rater une correspondance, le bus suivant proposé, ou l’autre trajet, part toujours après votre arrivée à l’arrêt : un bus déjà parti n’est plus annoncé.
+- La carte prend moins de place sur l’appareil : environ 40 % de moins par morceau, une seule version de chacun, et 100 Mo au plus. Un endroit déjà vu n’est retéléchargé qu’au bout d’un mois, au lieu de chaque semaine : une rue modifiée peut donc y apparaître un mois plus tard. Sans réseau, il reste affiché même au-delà.
 - Sur la carte, un bus sans GPS dont le retard est connu est placé d’après ce retard, avec un point vert et les minutes sous son numéro.
 - Sur le site de test seulement : la STIB et De Lijn, avec leurs horaires, leurs retards, leurs véhicules et leurs perturbations. Chaque réseau a sa couleur et sa forme sur la carte. On choisit ceux à afficher ; un réseau désactivé ne télécharge rien, et la recherche propose de l’activer. Le direct s’y allume à la demande, pour 30 minutes.
 
