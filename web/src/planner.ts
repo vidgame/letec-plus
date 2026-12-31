@@ -746,10 +746,11 @@ export const saveJourney = (j: Journey, v: string): SavedJourney => ({
   legs: j.legs.map(l => ({ r: l.route.index, p: l.pattern.index, t: l.trip.id, d: l.date, s: l.shift, f: l.from, to: l.to })),
 });
 export async function loadJourney(saved: SavedJourney): Promise<Journey | undefined> {
-  const m = await meta();
+  // The lines all at once: one after the other, each would add its own wait.
+  const [m, ...timetables] = await Promise.all([meta(), ...saved.legs.map(l => routeFile(l.r).catch(() => undefined))]);
   const legs: Leg[] = [];
-  for (const l of saved.legs) {
-    const timetable = await routeFile(l.r).catch(() => undefined);
+  for (const [i, l] of saved.legs.entries()) {
+    const timetable = timetables[i];
     const pattern = timetable?.patterns[l.p];
     const trip = pattern?.trips.find(t => t.id === l.t);
     if (!pattern || !trip || !m.routes[l.r]) return undefined;
