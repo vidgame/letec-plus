@@ -21,7 +21,8 @@
 - Les véhicules de De Lijn sont montrés à leur vraie position, actualisée toutes les 20 secondes.
 - Vus de près, les véhicules glissent d’une position à l’autre au lieu de sauter.
 - Le direct utilise bien moins de données mobiles, surtout celui du TEC : l’app ne reçoit plus que ce qui a changé.
-- Sur la carte, chaque véhicule dit d’où vient sa position : point vert quand elle est en direct, anneau vert quand elle est calculée d’après son retard, horloge quand elle suit l’horaire seul. La légende s’ouvre sous « Véhicules », et la page d’un trajet le dit aussi. De près, les minutes de retard s’affichent sous le numéro.
+- Sans le direct, les véhicules de la STIB et de De Lijn restent sur la carte, placés d’après l’horaire. Leurs horaires sont alors téléchargés en entier, une fois.
+- Sur la carte, chaque véhicule dit d’où vient sa position : point vert quand elle est en direct, anneau vert quand elle est calculée d’après son retard, horloge quand elle suit l’horaire seul. La légende s’ouvre sous « Véhicules », et la page d’un trajet le dit aussi. Dès que l’on voit une ville, les minutes de retard s’affichent sous le numéro.
 - Quand une ligne de métro est affichée, ses stations restent des « M » lisibles, et aucune ne disparaît derrière les numéros des véhicules.
 - Un zoom à deux doigts rapide n’est plus coupé quand le téléphone est occupé.
 - Sur le site de test seulement : la STIB et De Lijn, avec leurs horaires, leurs retards, leurs véhicules et leurs perturbations. Chaque réseau a sa forme sur la carte, et ses bus leur couleur ; les métros de Bruxelles ont la couleur officielle de leur ligne. On choisit ceux à afficher ; un réseau désactivé ne télécharge rien, et la recherche propose de l’activer. Le direct s’y allume à la demande, pour 30 minutes.

@@ -90,12 +90,12 @@ test("a trip whose vehicle sends its position says so", async ({ page }) => {
 test("the minutes late are asked for from close by only", async ({ page }) => {
   let asked = 0;
   page.on("request", r => { if (r.url().endsWith("/trip-update")) asked++; });
-  await viewAt(page, 14);
+  await viewAt(page, 12.5);
   await open(page);
   await expect(chip(page)).toHaveAttribute("title", /8 véhicules estimés/);
   expect(asked).toBe(0);
-  await page.evaluate(() => localStorage.setItem("letec.view", JSON.stringify({ c: [4.45, 50.43], z: 15.5 })));
-  await page.addInitScript(() => localStorage.setItem("letec.view", JSON.stringify({ c: [4.45, 50.43], z: 15.5 })));
+  await page.evaluate(() => localStorage.setItem("letec.view", JSON.stringify({ c: [4.45, 50.43], z: 13.5 })));
+  await page.addInitScript(() => localStorage.setItem("letec.view", JSON.stringify({ c: [4.45, 50.43], z: 13.5 })));
   await page.reload();
   await expect.poll(() => asked).toBeGreaterThan(0);
 });
