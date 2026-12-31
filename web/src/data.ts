@@ -197,7 +197,7 @@ export function stops(): Promise<Stops> {
 export interface CompactTrip { id: string; service: number; start: number; gaps: number[] }
 export interface CompactPattern { stops: Int32Array; headsign: string; direction: number; access?: Map<number, number>; trips: CompactTrip[] }
 
-const contextOf = (route: number) => contexts?.findLast(c => c.firstRoute <= route);
+const contextOf = (route: number) => contexts?.filter(c => c.firstRoute <= route).at(-1);
 const hashOf = (c: Context, route: number) => c.files.raw.routes[route - c.firstRoute]?.[6];
 
 /** Whether the line's timetable is here already, without any download. */

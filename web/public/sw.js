@@ -26,21 +26,29 @@ self.addEventListener("activate", event => {
 
 /** A file named after its content. A "404" may be the browser's copy of an answer given while a new version was being
  * put online: asked again, past that copy. */
-async function fetchFile(request) {
-  const response = await fetch(request);
-  return response.status === 404 ? fetch(request, { cache: "reload" }) : response;
+async function fetchFile(request, signal) {
+  const response = await fetch(request, { signal });
+  return response.status === 404 ? fetch(request, { cache: "reload", signal }) : response;
+}
+
+// With a copy at hand, how long the network has to start answering: a connection gone silent gives no error.
+const PATIENCE_MS = 10_000;
+async function fetchSoon(request, copy) {
+  if (!copy) return fetch(request, { cache: "no-cache" });
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), PATIENCE_MS);
+  try { return await fetch(request, { cache: "no-cache", signal: stop.signal }); } finally { clearTimeout(timer); }
 }
 
 async function networkFirst(request, cacheName, fallback) {
   const cache = await caches.open(cacheName);
+  const cached = await cache.match(fallback ?? request, { ignoreVary: true });
   try {
     // "no-cache": ask the server whether the page changed instead of taking the browser's copy, which GitHub Pages
     // lets it keep 10 minutes: a new version shows at the next visit, not up to 10 minutes later.
-    const response = await fetch(request, { cache: "no-cache" });
+    const response = await fetchSoon(request, cached);
     if (response.ok) cache.put(fallback ?? request, response.clone());
     return response;
   } catch (error) {
-    const cached = await cache.match(fallback ?? request, { ignoreVary: true });
     if (cached) return cached;
     throw error;
   }
@@ -69,18 +77,45 @@ function unpacked(cached) {
     { headers: { "Content-Type": cached.headers.get("Content-Type") || "application/json" } });
 }
 
+/** The downloads that have not answered yet. The page giving up on one (src/download.ts) is not always told here, and the
+ *  next request for the same file would wait behind it: asked again ("reload"), the one before is dropped. */
+const unanswered = new Map();
+async function fetchAgain(request) {
+  if (request.cache === "reload") unanswered.get(request.url)?.abort();
+  const stop = new AbortController();
+  unanswered.set(request.url, stop);
+  try {
+    return await fetchFile(request, stop.signal);
+  } finally {
+    if (unanswered.get(request.url) === stop) unanswered.delete(request.url);
+  }
+}
+
 async function packed(event) {
   const request = event.request;
   const cache = await caches.open(DATA);
   const cached = await cache.match(request, { ignoreVary: true });
   if (cached) return unpacked(cached);
-  const response = await fetchFile(request);
+  const response = await fetchAgain(request);
   if (!response.ok) return response;
   const type = response.headers.get("Content-Type") || "application/json";
-  const body = await response.arrayBuffer();
-  // Stored before answering: a page that downloads every file and then measures the cache sees all of them.
-  await storePacked(cache, request, body, type);
-  return new Response(body, { headers: { "Content-Type": type } });
+  // Handed over as it comes: the page tells a slow connection from a silent one (src/download.ts).
+  const parts = [], reader = response.body.getReader();
+  let finish;
+  event.waitUntil(new Promise(resolve => { finish = resolve; }));
+  return new Response(new ReadableStream({
+    async pull(page) {
+      try {
+        const { done, value } = await reader.read();
+        if (!done) { parts.push(value); page.enqueue(value); return; }
+        // Stored before the end: a page that downloads every file and then measures the cache sees all of them.
+        await storePacked(cache, request, new Blob(parts), type);
+        page.close();
+      } catch (error) { page.error(error); }
+      finish();
+    },
+    cancel(reason) { finish(); return reader.cancel(reason); },
+  }), { headers: { "Content-Type": type } });
 }
 
 /** Keeps a timetable file, gzipped when the browser can. A file that cannot be stored (storage full, cache being
@@ -188,11 +223,12 @@ async function tile(event) {
 }
 
 async function dataVersion(request) {
+  const cached = await (await caches.open(DATA)).match(request, { ignoreVary: true });
   try {
-    const response = await fetch(request, { cache: "no-cache" });
+    const response = await fetchSoon(request, cached);
     if (response.ok) return response;
-  } catch { /* offline */ }
-  return await (await caches.open(DATA)).match(request, { ignoreVary: true }) ?? Response.error();
+  } catch { /* offline, or silent */ }
+  return cached ?? Response.error();
 }
 
 self.addEventListener("fetch", event => {
