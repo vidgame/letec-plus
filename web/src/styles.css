@@ -1,5 +1,7 @@
 /* Same look as the Android app (res/values/colors.xml): white, ink, TEC-neutral navy badges and one blue accent. */
 :root {
+  --stib: #fbe7da; --stib-ink: #8f3606; --lijn: #fff0a6; --lijn-ink: #4d4100; --tram: #def0eb; --tram-ink: #00695c;
+  --m-tec: #ebe5f7; --m-tec-ink: #5636a0; --m1: #f7e3ef; --m1-ink: #8c2269; --m2: #fde5d6; --m2-ink: #8a3a0c; --m5: #fdefcd; --m5-ink: #674800; --m6: #dcebf5; --m6-ink: #00517f;
   --primary: #3154c9; --primary-soft: #e7edff; --navy: #292f40; --ink: #191e2b; --muted: #525c70;
   --line: #dde1e9; --soft: #f1f3f7; --bg: #ffffff; --map: #e9ebef; --on-primary: #ffffff;
   --early: #21549b; --ok: #216148; --late: #8a4700; --very-late: #a12636; --warn: #ffeed6;
@@ -8,6 +10,8 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
+    --stib: #40291c; --stib-ink: #ffb58c; --lijn: #393316; --lijn-ink: #f0da78; --tram: #15352f; --tram-ink: #83d8c6;
+    --m-tec: #2d2650; --m-tec-ink: #c6b4f4; --m1: #3b2335; --m1-ink: #efaad6; --m2: #40291c; --m2-ink: #ffb58c; --m5: #3b3017; --m5-ink: #fbd27c; --m6: #18334a; --m6-ink: #93cdf2;
     --primary: #8fa6ff; --primary-soft: #26304f; --navy: #dfe4f0; --ink: #eef0f5; --muted: #a3abbb;
     --line: #2e3546; --soft: #1c2230; --bg: #121620; --map: #1c2230; --on-primary: #0d1530;
     --early: #9cc0ff; --ok: #7fd1a8; --late: #f0a35a; --very-late: #ff8a96; --warn: #3a2c12;
@@ -80,28 +84,34 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0 0; }
 .badge { position: relative; display: inline-block; min-width: 38px; text-align: center; font-weight: 600; font-size: 15px; border-radius: 9px; padding: 5px 8px; background: var(--primary-soft); color: var(--primary); flex: none; font-variant-numeric: tabular-nums; }
 .badge.blue { background: var(--primary); color: var(--on-primary); }
 .badge.mini { min-width: 32px; font-size: 13px; padding: 3px 6px; border-radius: 7px; }
-/* Each network has its own colour and shape: the TEC pale blue and round, the STIB orange and square, De Lijn yellow and cut
+/* Each network has its own colour and shape: the TEC pale blue and round, the STIB pale orange and square, De Lijn pale yellow and cut
    at the corners. Never the colour alone: where several are shown, its name is written too (.net). */
-.badge.net-stib, .net-stib { background: #b8470b; color: #ffffff; }
+.badge.net-stib, .net-stib { background: var(--stib); color: var(--stib-ink); }
 .badge.net-stib { border-radius: 4px; }
-.badge.net-delijn, .net-delijn { background: #ffdd00; color: #1d1d1b; }
+.badge.net-delijn, .net-delijn { background: var(--lijn); color: var(--lijn-ink); }
 .badge.net-delijn { border-radius: 11px 3px; }
 .badge.blue.net-stib, .badge.blue.net-delijn { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--primary); }
-/* A metro or a tram, whatever the network: a plate in front of the number (palette.ts has the same colours for the map). */
-.plate { flex: none; width: 22px; height: 22px; padding: 3px; border-radius: 5px; background: #123a8c; fill: #ffffff; }
-.plate.tram { background: #00796b; }
-.badge.rail { display: inline-flex; align-items: stretch; padding: 0; overflow: hidden; min-width: 56px; }
-.badge.rail .plate { width: 26px; height: auto; padding: 0 4px; border-radius: 0; border-right: 1.5px solid var(--bg); box-sizing: border-box; }
-.badge.rail .n { flex: 1; padding: 5px 7px; }
+/* A metro or a tram, whatever the network: a sign in front of the number, on a pale ground as for every line. Only the M is in
+   full colour, that of the map (palette.ts). */
+.plate { flex: none; width: 20px; height: 20px; padding: 3px; border-radius: 5px; background: #123a8c; fill: #ffffff; box-sizing: border-box; }
+.plate.tram { padding: 0; background: none; fill: var(--tram-ink); }
+.badge.rail { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 54px; }
+.trip-head .badge.rail { margin-right: 6px; }
 .badge.rail .n[data-n]::before { content: attr(data-n); }
-.badge.rail.mini { min-width: 46px; } .badge.rail.mini .plate { width: 22px; padding: 0 3px; } .badge.rail.mini .n { padding: 3px 6px; }
-.badge.rail.rail.blue { padding: 0; } .badge.rail.blue .plate { width: 32px; padding: 0 5px; } .badge.rail.blue .n { padding: 7px 10px; }
-.badge.tec-metro { background: #6040a8; color: #ffffff; }
-.badge.stib-metro-1 { background: #b5378c; color: #ffffff; }
-.badge.stib-metro-2 { background: #ed6c23; color: #1d1d1b; }
-.badge.stib-metro-5 { background: #f6a90b; color: #1d1d1b; }
-.badge.stib-metro-6 { background: #0066a3; color: #ffffff; }
-.chip .plate { vertical-align: middle; margin: -4px 7px -2px -2px; }
+.badge.rail.mini { min-width: 46px; gap: 4px; } .badge.rail.mini .plate { width: 17px; height: 17px; }
+.badge.tec-tram, .badge.stib-tram, .badge.delijn-tram { background: var(--tram); color: var(--tram-ink); }
+.badge.tec-metro { background: var(--m-tec); color: var(--m-tec-ink); }
+.badge.stib-metro-1 { background: var(--m1); color: var(--m1-ink); }
+.badge.stib-metro-2 { background: var(--m2); color: var(--m2-ink); }
+.badge.stib-metro-5 { background: var(--m5); color: var(--m5-ink); }
+.badge.stib-metro-6 { background: var(--m6); color: var(--m6-ink); }
+.tec-metro .plate { background: #6040a8; }
+.stib-metro-1 .plate { background: #b5378c; fill: #ffffff; }
+.stib-metro-2 .plate { background: #ed6c23; fill: #1d1d1b; }
+.stib-metro-5 .plate { background: #f6a90b; fill: #1d1d1b; }
+.stib-metro-6 .plate { background: #0066a3; fill: #ffffff; }
+.chip .plate { vertical-align: middle; margin: -4px 6px -2px -2px; }
+.chip.on .plate.tram { fill: currentColor; }
 .net { display: inline-block; padding: 1px 6px; border-radius: 5px; font-size: 11.5px; line-height: 1.45; font-weight: 700; white-space: nowrap; }
 .net-tec { background: var(--primary-soft); color: var(--primary); }
 .net-stib.net { border-radius: 2px; }
