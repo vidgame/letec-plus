@@ -89,8 +89,8 @@ export function stibAlerts(bytes, now) {
 
 // ---------- De Lijn ----------
 const PREFIX = "gt:delijn:", STOP = "gs:delijn:", ROUTE = "gr:delijn:";
-/** "gt:delijn:1975_116_34_…" → "1975_116": the line and the trip, enough with the day (web/tools/build_data.py). */
-export const shortTrip = id => /^gt:delijn:(\d+_\d+)_/.exec(id)?.[1] ?? id.replace(PREFIX, "");
+/** "gt:delijn:1975_116_34_…", or the same without its prefix from De Lijn itself → "1975_116": the line and the trip, enough with the day (web/tools/build_data.py). */
+export const shortTrip = id => /^(?:gt:delijn:)?(\d+_\d+)_/.exec(id)?.[1] ?? id.replace(PREFIX, "");
 
 /**
  * {t, u: [[trip, YYYYMMDD, 1 if cancelled, [[sequence, stop, seconds after t, delay], …]], …]}. The stops without data
@@ -111,6 +111,36 @@ export function compactTrips(bytes, now) {
     if (cancelled || events.length) u.push([shortTrip(trip.tripId), trip.startDate, cancelled ? 1 : 0, events]);
   }
   return { t, u };
+}
+
+/**
+ * The same from De Lijn's own feed, with how many vehicle positions it holds. Throws when the app could not use it: no
+ * trip, trips named otherwise than in the timetable or without their day, or no time at the stops.
+ */
+export function directTrips(bytes, now) {
+  const { t, u } = compactTrips(bytes, now);
+  const known = u.filter(([trip, day]) => /^\d+_\d+$/.test(trip) && /^\d{8}$/.test(day));
+  if (known.length * 2 <= u.length) throw new Error(`unusable: ${known.length} of ${u.length} trips`);
+  if (now - t > 600) throw new Error("unusable: too old");
+  return { answer: { t, u: known }, trips: known.length, positions: countPositions(bytes) };
+}
+
+/** Entities of a GTFS-RT feed that hold the position of a vehicle. */
+function countPositions(bytes) {
+  let pos = 0, count = 0;
+  const varint = () => { let value = 0, factor = 1, byte; do { byte = bytes[pos++]; value += (byte & 0x7f) * factor; factor *= 128; } while (byte >= 0x80); return value; };
+  /** Goes over the fields of a message; `found(field, end)` is told of those that hold something. */
+  const each = (end, found) => {
+    while (pos < end) {
+      const tag = varint(), wire = tag & 7;
+      if (wire === 2) { const size = varint(), stop = pos + size; found(Math.floor(tag / 8), stop); pos = stop; }
+      else if (wire === 0) varint();
+      else pos += wire === 1 ? 8 : 4;
+    }
+  };
+  // FeedMessage.entity = 2, FeedEntity.vehicle = 4, VehiclePosition.position = 2
+  each(bytes.length, (f, end) => { if (f === 2) each(end, (g, stop) => { if (g === 4) each(stop, h => { if (h === 2) count++; }); }); });
+  return count;
 }
 
 /** Alerts in force, those of the same works put together: De Lijn repeats each one for every stop. */
