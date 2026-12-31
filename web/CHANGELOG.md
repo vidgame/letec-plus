@@ -14,11 +14,12 @@
 - Correspondances risquées signalées avant qu’il soit trop tard : combien de fois elles sont ratées, sur tout le trajet et d’après plus d’un an de retards réels (heure de pointe, type de véhicule, retard qui s’accumule), le bus suivant et le temps perdu, et un trajet plus sûr quand il y en a un. Pendant le suivi, une alerte et « Chercher un autre trajet ».
 - Recherche d’itinéraires environ quatre fois plus rapide, pour les mêmes trajets.
 - Mauvais signal : quand un chargement traîne, l’app le dit et propose de réessayer, au lieu d’attendre sans fin. Une recherche tapée avant la fin du chargement n’est plus perdue.
+- Métros et trams se repèrent d’un coup d’œil : une plaque « M » bleue ou un tram sur fond vert devant le numéro, dans les listes, les filtres et les itinéraires. Sur la carte, les métros sont un « M », les trams sont verts et les stations de métro ont leur « M ».
 - Départs, lignes et itinéraires s’affichent de nouveau sur les téléphones Android 5.
 - Quand un retard fait rater une correspondance, le bus suivant proposé, ou l’autre trajet, part toujours après votre arrivée à l’arrêt : un bus déjà parti n’est plus annoncé.
 - La carte prend moins de place sur l’appareil : environ 40 % de moins par morceau, une seule version de chacun, et 100 Mo au plus. Un endroit déjà vu n’est retéléchargé qu’au bout d’un mois, au lieu de chaque semaine : une rue modifiée peut donc y apparaître un mois plus tard. Sans réseau, il reste affiché même au-delà.
 - Sur la carte, un bus sans GPS dont le retard est connu est placé d’après ce retard, avec un point vert et les minutes sous son numéro.
-- Sur le site de test seulement : la STIB et De Lijn, avec leurs horaires, leurs retards, leurs véhicules et leurs perturbations. Chaque réseau a sa couleur et sa forme sur la carte. On choisit ceux à afficher ; un réseau désactivé ne télécharge rien, et la recherche propose de l’activer. Le direct s’y allume à la demande, pour 30 minutes.
+- Sur le site de test seulement : la STIB et De Lijn, avec leurs horaires, leurs retards, leurs véhicules et leurs perturbations. Chaque réseau a sa forme sur la carte, et ses bus leur couleur ; les métros de Bruxelles ont la couleur officielle de leur ligne. On choisit ceux à afficher ; un réseau désactivé ne télécharge rien, et la recherche propose de l’activer. Le direct s’y allume à la demande, pour 30 minutes.
 
 ## Version 1.2.1 bêta 2
 

@@ -22,7 +22,7 @@ import { chooseNetwork, chosenNetworks, credits, networkOfId, runsAround, TEC, l
 import { noMap, type MapProblem } from "./nomap.ts";
 import { keepLoadedFiles, watchForUpdates } from "./update.ts";
 import { toast } from "./toast.ts";
-import { legClass, legColor, routeColour, vehicleColour } from "./palette.ts";
+import { legClass, legColor, lineLook, M_GLYPH, routeColour, TRAM_GLYPH, vehicleColour } from "./palette.ts";
 import { debounced, searchAddresses, type FoundPlace } from "./places.ts";
 import {
   centreOf, journeyKey, journeyWalk, MAX_TRANSFERS, placeFromPlace, placeFromPoint, loadJourney, outlookOf, placeFromRef, plan, planArriving, type PlaceRef, type SavedJourney, score, sortJourneys,
@@ -41,8 +41,21 @@ const $ = <T extends HTMLElement>(selector: string, root: ParentNode = document)
 const esc = (value: unknown) => String(value).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const view = $("#view");
 // TEC gives almost every line the same yellow: like the Android app, badges are pale blue (blue for the line being looked at).
-// Those of the STIB are orange and squarer, De Lijn's yellow (.net-stib, .net-delijn in styles.css).
-const badge = (r: Route, kind = "") => `<span class="badge net-${r.net} ${kind}"><span class="sr-only">${tr("Ligne")} ${several() ? `${esc(netName(r.net))} ` : ""}</span>${esc(r.short || "?")}</span>`;
+// Those of the STIB are orange and squarer, De Lijn's yellow (.net-stib, .net-delijn in styles.css). A metro and a tram have a
+// plate in front, the same for every network, and the metro lines of Brussels their own colour.
+const plate = (kind: VehicleKind) => kind === "bus" ? "" : `<svg class="plate ${kind}" viewBox="0 0 24 24" aria-hidden="true"><path d="${kind === "metro" ? M_GLYPH : TRAM_GLYPH}"/></svg>`;
+/** The metro of Charleroi has the M in the name of its lines already ("M1"). */
+const namedM = (r: Route) => kindOf(r) === "metro" && /^M\d/.test(r.short);
+const lineWord = (r: Route) => kindOf(r) === "bus" || namedM(r) ? tr("Ligne") : modeName(r);
+const badge = (r: Route, size = "") => {
+  const kind = kindOf(r), word = `${lineWord(r)} ${several() ? `${esc(netName(r.net))} ` : ""}`;
+  // "M1" is read out whole, and shown as the plate and its number.
+  const name = namedM(r) ? `<span class="sr-only">${word}${esc(r.short)}</span><span class="n" data-n="${esc(r.short.slice(1))}" aria-hidden="true"></span>`
+    : `<span class="sr-only">${word}</span><span class="n">${esc(r.short || "?")}</span>`;
+  return `<span class="badge net-${r.net}${kind === "bus" ? "" : ` rail ${lineLook(r.net, kind, r.short)}`} ${size}">${plate(kind)}${kind === "bus" ? `<span class="sr-only">${word}</span>${esc(r.short || "?")}` : name}</span>`;
+};
+/** The metro first, then the tram and the buses. */
+const rank = (r: Route) => r.type === 1 ? 0 : r.type === 0 ? 1 : 2;
 /** The timetable shown, for the rows that only need to name its networks. */
 let shownMeta: Meta | undefined;
 const several = () => (shownMeta?.networks.length ?? 1) > 1;
@@ -165,7 +178,7 @@ const poll = (fn: () => void, every = 30_000) => {
   pollTimer = window.setInterval(() => { if (!document.hidden) fn(); }, every);
 };
 
-/** GTFS route_type: 1 is the Charleroi metro, 0 the Liège tram, everything else a bus. */
+/** GTFS route_type: 1 is a metro (Charleroi, Brussels), 0 a tram, everything else a bus. */
 const kindOf = (r: Route | undefined): VehicleKind => r?.type === 1 ? "metro" : r?.type === 0 ? "tram" : "bus";
 
 /** Below this zoom the map draws no vehicles (VEHICLES_MIN_ZOOM in map.ts, imported only with the map library). */
@@ -231,8 +244,8 @@ function drawVehicles(m: Meta, s: Stops, list: Vehicle[], day: DayTrips, wanted:
     const kind = kindOf(r), selected = selectedTrips ? selectedTrips.has(tripId) : !!selectedTrip && tripId === selectedTrip;
     return {
       type: "Feature", geometry: { type: "Point", coordinates: [lon, lat] },
-      properties: { id, trip: tripId, trips: r ? day.trips(r.index) : 0, line: r?.short ?? "", late: late ? `${late > 0 ? "+" : "−"}${Math.abs(late)} min` : "", kind, estimated, tracked, color: vehicleColour(r?.net ?? TEC, kind),
-        icon: `${r?.net ?? TEC}-${kind}` + (selected ? "-sel" : "") + (estimated ? "-est" : tracked ? "-live" : ""), selected, faded: !!selectedTrip && !selected && !!tripId },
+      properties: { id, trip: tripId, trips: r ? day.trips(r.index) : 0, line: r?.short ?? "", late: late ? `${late > 0 ? "+" : "−"}${Math.abs(late)} min` : "", kind, estimated, tracked, color: vehicleColour(r?.net ?? TEC, kind, r?.short),
+        icon: lineLook(r?.net ?? TEC, kind, r?.short) + (selected ? "-sel" : "") + (estimated ? "-est" : tracked ? "-live" : ""), selected, faded: !!selectedTrip && !selected && !!tripId },
     };
   };
   const trips = selectedTrips;
@@ -408,10 +421,10 @@ async function placeView(place: number) {
   const lines = $("#lines");
   const drawLines = () => {
     const routes = [...new Map([...list, ...later].map(d => [d.route.index, d.route])).values()]
-      .sort((a, b) => a.short.localeCompare(b.short, "fr", { numeric: true }));
+      .sort((a, b) => rank(a) - rank(b) || a.short.localeCompare(b.short, "fr", { numeric: true }));
     lines.hidden = routes.length < 2;
     lines.innerHTML = `<button class="chip${only === undefined ? " on" : ""}" data-r="" aria-pressed="${only === undefined}">${tr("Toutes")}</button>` +
-      routes.map(r => `<button class="chip${only === r.index ? " on" : ""}" data-r="${r.index}" aria-pressed="${only === r.index}">${esc(r.short)}</button>`).join("");
+      routes.map(r => `<button class="chip${only === r.index ? " on" : ""}" data-r="${r.index}" aria-pressed="${only === r.index}">${plate(kindOf(r))}${kindOf(r) === "bus" || namedM(r) ? "" : `<span class="sr-only">${modeName(r)} </span>`}${esc(r.short)}</button>`).join("");
   };
   lines.addEventListener("click", e => {
     const chip = (e.target as HTMLElement).closest<HTMLElement>("[data-r]");
@@ -534,8 +547,8 @@ async function pinView(lat: number, lon: number, label?: string) {
   appMap.fit([[lon, lat]], Math.max(15, appMap.map.getZoom()));
 }
 
-/** The metro is drawn purple, the tram green, the STIB orange, De Lijn ochre; TEC buses keep the map's own colour. */
-const lineColour = (r: Route): { color?: string } => { const color = routeColour(r.net, kindOf(r)); return color ? { color } : {}; };
+/** A tram is drawn green, the metro of Charleroi purple, that of Brussels in the colour of each line; buses: the STIB orange, De Lijn ochre; TEC buses keep the map's own colour. */
+const lineColour = (r: Route): { color?: string } => { const color = routeColour(r.net, kindOf(r), r.short); return color ? { color } : {}; };
 
 /** Said at the stops where the TEC does not let passengers get on, or off (near Brussels or the border, say). */
 const accessNote = (p: Pattern, position: number) => {
@@ -1870,7 +1883,7 @@ async function linesView(type = "all") {
       <div class="search-field">${icon("search")}<input id="lq" type="search" placeholder="${tr("Ligne ou destination, p. ex. A1 ou Namur")}" aria-label="${tr("Chercher une ligne")}" autocomplete="off"></div>
       <p class="muted hint">${tr("Choisissez une ligne pour consulter ses courses par jour.")}</p>
       <div id="net-chips"></div>
-      <div class="chips types" role="group" aria-label="${tr("Type de ligne")}">${present.map(([key, label]) => `<button class="chip${key === type ? " on" : ""}" data-type="${key}" aria-pressed="${key === type}">${label}</button>`).join("")}</div>
+      <div class="chips types" role="group" aria-label="${tr("Type de ligne")}">${present.map(([key, label]) => `<button class="chip${key === type ? " on" : ""}" data-type="${key}" aria-pressed="${key === type}">${key === "metro" || key === "tram" ? plate(key) : ""}${label}</button>`).join("")}</div>
       <div id="fav-lines"></div>
       <div id="llist" class="card"></div>
       <div id="loffers"></div>
@@ -1878,8 +1891,6 @@ async function linesView(type = "all") {
       <a class="outline" href="#i">${icon("alert")} ${tr("Infos trafic du réseau")}</a>
     </div>`;
   const q = $<HTMLInputElement>("#lq");
-  // The metro first, as in the app, then the tram and the buses.
-  const rank = (r: Route) => r.type === 1 ? 0 : r.type === 0 ? 1 : 2;
   let shown = 60, only = "";
   netChips($("#net-chips"), m, id => { only = id; shown = 60; draw(); });
   $("#loffers").innerHTML = offers();
@@ -2771,7 +2782,7 @@ async function start() {
   await resumeSearch().catch(() => {});
   await route_();
   const [m, s] = await Promise.all([meta(), stops()]);
-  appMap.showStops(s, new Set(m.routes.filter(r => r.type === 1).map(r => r.index)), m.networks.map(n => n.id));
+  appMap.showStops(s, new Map(m.routes.filter(r => kindOf(r) !== "bus").map(r => [r.index, kindOf(r)])), m.networks.map(n => n.id));
   refreshVehicles();
   // Showing the vehicles again places those without GPS at once.
   $("#vehicles-chip").addEventListener("click", () => { refreshVehicles().catch(() => {}); });

@@ -10,7 +10,7 @@ import type { Stops } from "./data.ts";
 import { detailedMap } from "./favourites.ts";
 import { tr } from "./i18n.ts";
 import { chosenNetworks, credits } from "./networks.ts";
-import { LIJN_INK, METRO, NAVY, ROUTE_LINE, routeColour, vehicleColour } from "./palette.ts";
+import { LIJN_INK, lineLook, M_GLYPH, METRO_SIGN, NAVY, ROUTE_LINE, routeColour, STIB_METRO, TRAM_GLYPH, TRAM_LINE, vehicleColour, type VehicleKind } from "./palette.ts";
 import { toast } from "./toast.ts";
 
 // Android app colours (res/values/colors.xml): transit_primary and explorer_forest.
@@ -33,13 +33,13 @@ const empty = (): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", fea
 const VEHICLE_LAYERS = ["vehicles-dot", "vehicles-icon", "vehicles-rail", ...ZOOMS.map(zoom => `vehicles-from-${zoom}`), "vehicles-selected"];
 /** The whole network's vehicles show from this zoom, as in the Android app; those of a selected line at any zoom. */
 const VEHICLES_MIN_ZOOM = 8;
-// Material Design pictograms, as in the Android app's ic_tec_bus / ic_tec_metro (24-unit paths).
-const GLYPHS = {
+// The bus and the tram: Material Design pictograms, as in the Android app (24-unit paths). The metro: the M of its stations.
+const GLYPHS: Record<VehicleKind, string> = {
   bus: "M4,16c0,0.88 0.39,1.67 1,2.22V20c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1h8v1c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1.78c0.61,-0.55 1,-1.34 1,-2.22V6c0,-3.5 -3.58,-4 -8,-4s-8,0.5 -8,4v10zM7.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5S6.67,14 7.5,14s1.5,0.67 1.5,1.5S8.33,17 7.5,17zM16.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5zM18,11H6V6h12v5z",
-  metro: "M12,2c-4.42,0 -8,0.5 -8,4v9.5C4,17.43 5.57,19 7.5,19L6,20.5v0.5h12v-0.5L16.5,19c1.93,0 3.5,-1.57 3.5,-3.5V6c0,-3.5 -3.58,-4 -8,-4zM7.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5S6.67,14 7.5,14s1.5,0.67 1.5,1.5S8.33,17 7.5,17zM11,10H6V6h5v4zM18,10h-5V6h5v4zM16.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5z",
-  tram: "M19,16.94V8.5c0,-2.79 -2.61,-3.4 -6.01,-3.49l0.76,-1.51H17V2H7v1.5h4.75l-0.76,1.52C7.86,5.11 5,5.73 5,8.5v8.44c0,1.45 1.19,2.66 2.59,2.97L6,21.5v0.5h2.23l2,-2H14l2,2h2v-0.5L16.5,20h-0.08c1.69,0 2.58,-1.37 2.58,-3.06zM12,18.5c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5zM17,14H7V9h10v5z",
+  metro: M_GLYPH,
+  tram: TRAM_GLYPH,
 };
-export type VehicleKind = keyof typeof GLYPHS;
+export type { VehicleKind };
 
 /** The outline of each network's icon, on 32 units: a disc for the TEC, a rounded square for the STIB, a hexagon for De Lijn. */
 function outline(g: CanvasRenderingContext2D, net: string, radius: number, y = 16) {
@@ -51,17 +51,17 @@ function outline(g: CanvasRenderingContext2D, net: string, radius: number, y = 1
   } else g.arc(16, y, radius, 0, Math.PI * 2);
 }
 
-/** Map images "letec-<network>-<kind>", "-est" (timetable estimate, with a clock, as the app's ic_tec_bus_estimated), "-live" (placed from
+/** Map images "letec-<network>-<kind>" ("letec-stib-metro-<line>" for the metro of Brussels), "-est" (timetable estimate, with a clock, as the app's ic_tec_bus_estimated), "-live" (placed from
  * its live delay, with a green dot), "-sel" (selected), "-sel-est" and "-sel-live", drawn at 2x for sharp screens. The
  * prefix matters: the base map style has images of its own called "bus" and "tram". */
 function vehicleIcons(): [string, ImageData][] {
   const out: [string, ImageData][] = [];
-  for (const net of chosenNetworks()) for (const kind of Object.keys(GLYPHS) as VehicleKind[]) {
-    const own = vehicleColour(net, kind);
-    // Yellow does not show on white: De Lijn's is black on yellow, pale when it is only the timetable's.
-    const yellow = net === "delijn", colour = yellow ? LIJN_INK : own;
-    for (const [suffix, fill, ring, glyph] of [["", own, yellow ? LIJN_INK : "#ffffff", yellow ? LIJN_INK : "#ffffff"], ["-est", yellow ? "#fdf6cf" : "#ffffff", colour, colour],
-      ["-live", own, yellow ? LIJN_INK : "#ffffff", yellow ? LIJN_INK : "#ffffff"], ["-sel", PRIMARY, "#ffffff", "#ffffff"], ["-sel-est", PRIMARY, "#ffffff", "#ffffff"], ["-sel-live", PRIMARY, "#ffffff", "#ffffff"]]) {
+  for (const net of chosenNetworks()) for (const kind of Object.keys(GLYPHS) as VehicleKind[]) for (const line of net === "stib" && kind === "metro" ? ["", ...Object.keys(STIB_METRO)] : [""]) {
+    const own = vehicleColour(net, kind, line), metro = line ? STIB_METRO[line] : undefined;
+    // Yellow does not show on white: De Lijn's buses are black on yellow, pale when it is only the timetable's.
+    const yellow = net === "delijn" && kind !== "tram", colour = yellow ? LIJN_INK : metro?.line ?? own, ink = yellow ? LIJN_INK : metro?.ink ?? "#ffffff";
+    for (const [suffix, fill, ring, glyph] of [["", own, yellow ? LIJN_INK : "#ffffff", ink], ["-est", yellow ? "#fdf6cf" : "#ffffff", colour, colour],
+      ["-live", own, yellow ? LIJN_INK : "#ffffff", ink], ["-sel", PRIMARY, "#ffffff", "#ffffff"], ["-sel-est", PRIMARY, "#ffffff", "#ffffff"], ["-sel-live", PRIMARY, "#ffffff", "#ffffff"]]) {
       const outlined = suffix === "-est", clock = suffix.endsWith("-est");
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = 64;
@@ -84,9 +84,17 @@ function vehicleIcons(): [string, ImageData][] {
         g.beginPath(); g.arc(25.5, 25.5, 4.6, 0, Math.PI * 2); g.fillStyle = "#12804a"; g.fill();
         g.lineWidth = 1.8; g.strokeStyle = "#ffffff"; g.stroke();
       }
-      out.push([`letec-${net}-${kind}${suffix}`, g.getImageData(0, 0, 64, 64)]);
+      out.push([`letec-${lineLook(net, kind, line)}${suffix}`, g.getImageData(0, 0, 64, 64)]);
     }
   }
+  // The sign of a metro station.
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 40;
+  const g = canvas.getContext("2d")!;
+  g.scale(2, 2);
+  g.beginPath(); g.roundRect(1, 1, 18, 18, 4.5); g.fillStyle = METRO_SIGN; g.fill(); g.lineWidth = 1.6; g.strokeStyle = "#ffffff"; g.stroke();
+  g.translate(3.4, 3.4); g.scale(0.55, 0.55); g.fillStyle = "#ffffff"; g.fill(new Path2D(M_GLYPH));
+  out.push(["letec-station", g.getImageData(0, 0, 40, 40)]);
   return out;
 }
 
@@ -250,18 +258,23 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
       id: "stops", type: "circle", source: "stops", minzoom: 14.5, filter: ["!", ["get", "metro"]],
       paint: {
         "circle-radius": ["interpolate", ["linear"], ["zoom"], 14.5, 3, 17, 7],
-        "circle-color": "#ffffff", "circle-stroke-color": byNetwork("#3154c9"), "circle-stroke-width": 1.8,
+        "circle-color": "#ffffff", "circle-stroke-color": ["case", ["get", "tram"], TRAM_LINE, byNetwork("#3154c9")], "circle-stroke-width": 1.8,
       },
     });
-    // Metro stations, purple as in the Android app, show up a little earlier (there are few of them) but stay discreet:
-    // the vehicles come first.
+    // Metro stations show up a little earlier (there are few of them), one M for the platforms side by side; the vehicles
+    // are drawn above.
     map.addLayer({
-      id: "metro-stops", type: "circle", source: "stops", minzoom: 13, filter: ["get", "metro"],
+      id: "metro-stops", type: "circle", source: "stops", minzoom: 15, filter: ["get", "metro"],
       paint: {
-        "circle-radius": ["interpolate", ["linear"], ["zoom"], 13, 2, 17, 6],
-        "circle-color": "#ffffff", "circle-stroke-color": byNetwork(METRO), "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 13, 1.2, 17, 2],
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 15, 4, 17, 6],
+        "circle-color": "#ffffff", "circle-stroke-color": METRO_SIGN, "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 15, 1.6, 17, 2],
         "circle-opacity": 0.8, "circle-stroke-opacity": 0.6,
       },
+    });
+    addIcons();
+    map.addLayer({
+      id: "metro-signs", type: "symbol", source: "stops", minzoom: 12, filter: ["get", "metro"],
+      layout: { "icon-image": "letec-station", "icon-size": ["interpolate", ["linear"], ["zoom"], 12, 0.6, 15, 0.9, 17, 1.1], "icon-padding": 6 },
     });
     map.addLayer({
       id: "stops-label", type: "symbol", source: "stops", minzoom: 15,
@@ -287,7 +300,6 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     // where there is room. From afar, those without room for
     // that are a dot (stops do not show yet there). The selected vehicle is drawn blue,
     // large and on top.
-    addIcons();
     // The icon covers the dot when it comes out.
     map.addLayer({
       id: "vehicles-dot", type: "circle", source: "vehicles", minzoom: VEHICLES_MIN_ZOOM,
@@ -338,7 +350,7 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
       },
       paint: { "text-color": PRIMARY, "text-halo-color": DARK ? "#121620" : "#ffffff", "text-halo-width": 2 },
     });
-    for (const layer of ["stops", "metro-stops", "route-stops"]) {
+    for (const layer of ["stops", "metro-stops", "metro-signs", "route-stops"]) {
       map.on("click", layer, (e: MapLayerMouseEvent) => { const f = e.features?.[0]; if (f) handlers.stop(Number(f.properties.stop)); });
       map.on("mouseenter", layer, () => { map.getCanvas().style.cursor = "pointer"; });
       map.on("mouseleave", layer, () => { map.getCanvas().style.cursor = ""; });
@@ -395,11 +407,11 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     map,
     ready,
     geolocate,
-    async showStops(s: Stops, metroRoutes: Set<number> = new Set(), nets: string[] = []) {
+    async showStops(s: Stops, rail: Map<number, VehicleKind> = new Map(), nets: string[] = []) {
       const features: Feature[] = [];
       for (let i = 0; i < s.id.length; i++) {
         features.push({ type: "Feature", geometry: { type: "Point", coordinates: [s.lon[i], s.lat[i]] },
-          properties: { stop: i, name: s.name[i], net: nets[s.network[i]] ?? "tec", metro: metroRoutes.size > 0 && s.routes[i].some(r => metroRoutes.has(r)) } });
+          properties: { stop: i, name: s.name[i], net: nets[s.network[i]] ?? "tec", metro: rail.size > 0 && s.routes[i].some(r => rail.get(r) === "metro"), tram: rail.size > 0 && s.routes[i].some(r => rail.get(r) === "tram") } });
       }
       await set("stops", features);
     },
