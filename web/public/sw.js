@@ -4,13 +4,14 @@
 //    of past timetables (tidy() in src/files.ts)
 //  - data/version.json: network first; the copy for offline visits is written by the page, once it has the files that
 //    go with it (keepVersion() in src/files.ts)
-//  - map tiles: cached as they are seen, capped
+//  - map tiles: kept gzipped as they are seen, one copy of each place whatever the version of the map, 100 MB at most
 //  - live data (relay): never cached here, it is only useful fresh
 const SHELL = "letec-shell-v1";
 // v2: timetable files are stored gzipped.
 const DATA = "letec-data-v2";
-const TILES = "letec-tiles-v1";
-const MAX_TILES = 4000;
+// v2: gzipped, one copy of each tile.
+const TILES = "letec-tiles-v2";
+const MAX_TILE_BYTES = 100_000_000;
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(SHELL).then(c => c.addAll(["./", "manifest.webmanifest", "icon.svg"])).then(() => self.skipWaiting()));
@@ -60,15 +61,18 @@ async function cacheFirst(request, cacheName) {
 const PACKED = "X-Letec-Packed";
 const canPack = typeof CompressionStream === "function" && typeof DecompressionStream === "function";
 
+/** What was kept, as it was downloaded. */
+function unpacked(cached) {
+  if (!cached.headers.has(PACKED)) return cached;
+  return new Response(cached.body.pipeThrough(new DecompressionStream("gzip")),
+    { headers: { "Content-Type": cached.headers.get("Content-Type") || "application/json" } });
+}
+
 async function packed(event) {
   const request = event.request;
   const cache = await caches.open(DATA);
   const cached = await cache.match(request, { ignoreVary: true });
-  if (cached) {
-    if (!cached.headers.has(PACKED)) return cached;
-    return new Response(cached.body.pipeThrough(new DecompressionStream("gzip")),
-      { headers: { "Content-Type": cached.headers.get("Content-Type") || "application/json" } });
-  }
+  if (cached) return unpacked(cached);
   const response = await fetchFile(request);
   if (!response.ok) return response;
   const type = response.headers.get("Content-Type") || "application/json";
@@ -112,31 +116,67 @@ self.addEventListener("message", event => {
   event.waitUntil(Promise.all(wanted.map(keep)));
 });
 
+// The map. OpenFreeMap publishes a new version every week, under a new address for each tile: each one is kept under
+// an address without the version, so that the new one takes the place of the old one instead of adding to it.
+const VERSIONED_TILE = /^\/planet\/([^/]+)\/(\d+\/\d+\/\d+\.pbf)$/;
+const TILE_VERSION = "X-Letec-Version", TILE_BYTES = "X-Letec-Bytes";
+
+/** Removes the tiles kept for the longest time until the rest fits. */
 let trimming = false;
 async function trimTiles() {
   if (trimming) return;
   trimming = true;
   try {
     const cache = await caches.open(TILES);
-    const keys = await cache.keys();
-    for (const key of keys.slice(0, Math.max(0, keys.length - MAX_TILES))) await cache.delete(key);
+    // Both in the order they were kept.
+    const [keys, kept] = await Promise.all([cache.keys(), cache.matchAll()]);
+    const sizes = kept.map(r => Number(r.headers.get(TILE_BYTES)) || 0);
+    let total = sizes.reduce((sum, size) => sum + size, 0);
+    for (let i = 0; i < keys.length && total > MAX_TILE_BYTES; i++) {
+      await cache.delete(keys[i]);
+      total -= sizes[i];
+    }
   } finally {
     trimming = false;
   }
 }
 
+/** Keeps a file of the map, gzipped when that makes it smaller (not the images). */
+async function keepTile(cache, key, response, version) {
+  try {
+    const type = response.headers.get("Content-Type") || "application/octet-stream";
+    let body = await response.blob();
+    const headers = { "Content-Type": type, [TILE_VERSION]: version };
+    if (canPack && !type.startsWith("image/")) {
+      const small = await new Response(body.stream().pipeThrough(new CompressionStream("gzip"))).blob();
+      if (small.size < body.size) { body = small; headers[PACKED] = "1"; }
+    }
+    headers[TILE_BYTES] = String(body.size);
+    await cache.put(key, new Response(body, { headers }));
+    if (Math.random() < 0.02) await trimTiles();
+  } catch { /* storage full, or the page no longer wants this tile: drawn anyway, not kept */ }
+}
+
 async function tile(event) {
+  const url = new URL(event.request.url);
+  const [, version = "", place] = VERSIONED_TILE.exec(url.pathname) ?? [];
+  const key = place ? `${url.origin}/planet/${place}` : event.request.url;
   const cache = await caches.open(TILES);
-  const cached = await cache.match(event.request);
+  const cached = await cache.match(key, { ignoreVary: true });
+  // A tile of a given version never changes: nothing to ask.
+  if (cached && place && cached.headers.get(TILE_VERSION) === version) return unpacked(cached);
   const refresh = fetch(event.request).then(response => {
-    if (response.ok) cache.put(event.request, response.clone()).then(() => Math.random() < 0.02 && trimTiles());
+    if (response.ok) event.waitUntil(keepTile(cache, key, response.clone(), version));
     return response;
   });
-  if (cached) {
+  if (!cached) return refresh;
+  // The rest (style, fonts, address of the current version) shows at once and is renewed for the next visit.
+  if (!place) {
     event.waitUntil(refresh.catch(() => {}));
-    return cached;
+    return unpacked(cached);
   }
-  return refresh;
+  // Without network, the previous version of the tile rather than a hole in the map.
+  return refresh.then(response => response.ok ? response : unpacked(cached), () => unpacked(cached));
 }
 
 async function dataVersion(request) {
