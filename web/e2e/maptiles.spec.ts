@@ -52,11 +52,35 @@ test("a tile is kept gzipped, given back as it was, and not downloaded again", a
   expect(await get(page, path)).toBe(body);
 });
 
-test("a new version of the map takes the place of the old one, which still serves without network", async ({ page, context }) => {
+/** Has every tile kept look as if it had been for this many days. */
+const age = (page: Page, days: number) => page.evaluate(async ([name, kept]) => {
+  const cache = await caches.open(name);
+  for (const key of await cache.keys()) {
+    const response = (await cache.match(key))!, headers = new Headers(response.headers);
+    headers.set("X-Letec-Kept", kept);
+    await cache.put(key, new Response(await response.blob(), { headers }));
+  }
+}, [CACHE, String(Date.now() - days * 86_400_000)]);
+
+test("a tile kept for less than a month is not downloaded again for a new version of the map", async ({ page, context }) => {
+  const { asked } = await openWithTiles(context, page);
+  const place = "/12/2100/1380.pbf", old = `/planet/20261206_080001_pt${place}`, fresh = `/planet/20261213_080001_pt${place}`;
+  await get(page, old);
+  await expect.poll(async () => (await kept(page)).length).toBe(1);
+  await age(page, 29);
+  expect(await get(page, fresh)).toBe(tileBody(old).toString());
+  expect(asked).toEqual([old]);
+  await age(page, 31);
+  expect(await get(page, fresh)).toBe(tileBody(fresh).toString());
+  expect(asked).toEqual([old, fresh]);
+});
+
+test("after a month, a new version of the map takes the place of the old one, which still serves without network", async ({ page, context }) => {
   const { state } = await openWithTiles(context, page);
   const place = "/12/2100/1380.pbf", old = `/planet/20261206_080001_pt${place}`, fresh = `/planet/20261213_080001_pt${place}`;
   await get(page, old);
   await expect.poll(async () => (await kept(page)).length).toBe(1);
+  await age(page, 31);
   state.offline = true;
   expect(await get(page, fresh)).toBe(tileBody(old).toString());
   expect(await get(page, "/planet/20261213_080001_pt/12/1/1.pbf")).toBe("failed");

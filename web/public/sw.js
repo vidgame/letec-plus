@@ -12,6 +12,7 @@ const DATA = "letec-data-v2";
 // v2: gzipped, one copy of each tile.
 const TILES = "letec-tiles-v2";
 const MAX_TILE_BYTES = 100_000_000;
+const TILE_DAYS = 30;
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(SHELL).then(c => c.addAll(["./", "manifest.webmanifest", "icon.svg"])).then(() => self.skipWaiting()));
@@ -117,9 +118,10 @@ self.addEventListener("message", event => {
 });
 
 // The map. OpenFreeMap publishes a new version every week, under a new address for each tile: each one is kept under
-// an address without the version, so that the new one takes the place of the old one instead of adding to it.
+// an address without the version, so that the new one takes the place of the old one instead of adding to it. Streets
+// change little in a week: a tile is only downloaded again, in the version of the day, once it is a month old.
 const VERSIONED_TILE = /^\/planet\/([^/]+)\/(\d+\/\d+\/\d+\.pbf)$/;
-const TILE_VERSION = "X-Letec-Version", TILE_BYTES = "X-Letec-Bytes";
+const TILE_VERSION = "X-Letec-Version", TILE_BYTES = "X-Letec-Bytes", TILE_KEPT = "X-Letec-Kept";
 
 /** Removes the tiles kept for the longest time until the rest fits. */
 let trimming = false;
@@ -146,7 +148,7 @@ async function keepTile(cache, key, response, version) {
   try {
     const type = response.headers.get("Content-Type") || "application/octet-stream";
     let body = await response.blob();
-    const headers = { "Content-Type": type, [TILE_VERSION]: version };
+    const headers = { "Content-Type": type, [TILE_VERSION]: version, [TILE_KEPT]: String(Date.now()) };
     if (canPack && !type.startsWith("image/")) {
       const small = await new Response(body.stream().pipeThrough(new CompressionStream("gzip"))).blob();
       if (small.size < body.size) { body = small; headers[PACKED] = "1"; }
@@ -157,14 +159,20 @@ async function keepTile(cache, key, response, version) {
   } catch { /* storage full, or the page no longer wants this tile: drawn anyway, not kept */ }
 }
 
+/** Whether a tile kept can be shown without asking for another: of the version wanted, or kept for less than a month. */
+function goodTile(cached, version) {
+  if (cached.headers.get(TILE_VERSION) === version) return true;
+  const age = Date.now() - Number(cached.headers.get(TILE_KEPT));
+  return age >= 0 && age < TILE_DAYS * 86_400_000;
+}
+
 async function tile(event) {
   const url = new URL(event.request.url);
   const [, version = "", place] = VERSIONED_TILE.exec(url.pathname) ?? [];
   const key = place ? `${url.origin}/planet/${place}` : event.request.url;
   const cache = await caches.open(TILES);
   const cached = await cache.match(key, { ignoreVary: true });
-  // A tile of a given version never changes: nothing to ask.
-  if (cached && place && cached.headers.get(TILE_VERSION) === version) return unpacked(cached);
+  if (cached && place && goodTile(cached, version)) return unpacked(cached);
   const refresh = fetch(event.request).then(response => {
     if (response.ok) event.waitUntil(keepTile(cache, key, response.clone(), version));
     return response;
