@@ -1,41 +1,68 @@
-// The test site (halte-test.norlide.com): its static files, and the live data of the STIB and De Lijn under /v1/.
+// The test site (halte-test.norlide.com): its static files, and the live data of the three networks under /v2/, as tables
+// of which only what changed is sent (tables.mjs). docs/temps-reel.md explains all of it.
+//
+// /v1/ gives the STIB and De Lijn whole each time, as before: for pages opened before /v2/ existed.
 //
 // Neither network publishes what the app reads for the TEC: the STIB has its own JSON, and De Lijn 2.8 MB of GTFS-RT
 // where nine stops in ten say "no data". Both are cut down here to what the app shows, a few dozen KB for a whole
 // network. The app always asks for the whole network: which stop or line someone looks at is never sent.
 //
-// The TEC keeps its relay (server/cloudflare), which this Worker neither calls nor changes. This one has its own
-// BMC_API_KEY secret; without it, it uses the public access.
+// The TEC keeps its relay (server/cloudflare), which the Android app and halte.norlide.com use too: this Worker reads it
+// (service binding TEC) and makes its answers lighter, but never changes it. This one has its own BMC_API_KEY secret for
+// the two others; without it, it uses the public access.
 //
-// With a DELIJN_API_KEY secret, the trips of De Lijn come from its own API, which spares the Belgian Mobility quota;
-// Belgian Mobility takes over whenever that one fails.
-import { compactAlerts, compactTrips, directTrips, stibAlerts, stibPaths, stibVehicles, stibWaiting } from "./feeds.mjs";
+// With a DELIJN_API_KEY secret, the trips of De Lijn come from its own API, with the positions of its vehicles, more
+// often and without using up the Belgian Mobility quota. Belgian Mobility, which has no positions, takes over for the
+// trips whenever that one fails.
+import { compactAlerts, compactTrips, direct, stibAlerts, stibPaths, stibVehicles, stibWaiting, tecAlerts, tecTrips, tecVehicles } from "./feeds.mjs";
+import * as tables from "./tables.mjs";
 
 const MB = 1024 ** 2;
 const MINUTE = 60_000, DAY = 24 * 60 * MINUTE;
 const STIB = "datasets/stibmivb", DE_LIJN = "gtfs/feed/delijn/rt";
 /** `ttl`, in seconds: how long an answer is served again, with a key and without. */
 const LIVE = { key: 30, free: 60 }, NEWS = { key: 900, free: 3600 };
+/** The TEC's relay has its own cache (30 s, 10 min for the alerts): asked a little more often, so as not to add to it. */
+const same = seconds => ({ key: seconds, free: seconds });
 const FEEDS = new Map([
   ["/v1/stib/vehicle-position", { source: `${STIB}/rt/VehiclePositions`, limit: 2 * MB, ttl: LIVE, paths: true, make: stibVehicles }],
   ["/v1/stib/trip-update", { source: `${STIB}/rt/WaitingTimes`, limit: 8 * MB, ttl: LIVE, make: stibWaiting }],
   ["/v1/stib/alert", { source: `${STIB}/rt/TravellersInformation`, limit: 4 * MB, ttl: NEWS, make: stibAlerts }],
-  ["/v1/delijn/trip-update", { source: `${DE_LIJN}/trip-update`, limit: 16 * MB, ttl: LIVE, make: compactTrips, direct: directTrips }],
+  ["/v1/delijn/trip-update", { source: `${DE_LIJN}/trip-update`, limit: 16 * MB, ttl: LIVE, make: compactTrips, direct: true }],
   ["/v1/delijn/alert", { source: `${DE_LIJN}/alert`, limit: 16 * MB, ttl: NEWS, make: compactAlerts }],
+  // Not served as such: whoever wants them whole asks the TEC's relay.
+  ["tec/vehicle-position", { tec: "/v1/tec/vehicle-position", limit: 4 * MB, ttl: same(10), make: tecVehicles }],
+  ["tec/trip-update", { tec: "/v1/tec/trip-update", limit: 16 * MB, ttl: same(15), make: tecTrips }],
+  ["tec/alert", { tec: "/v1/tec/alert", limit: 16 * MB, ttl: same(300), make: tecAlerts }],
+]);
+const TRIPS = "/v1/delijn/trip-update";
+/** Served as tables: the feed each one comes from, and how its tables are made. */
+const TABLES = new Map([
+  ["/v2/tec/vehicle-position", ["tec/vehicle-position", tables.tecVehicles]],
+  ["/v2/tec/trip-update", ["tec/trip-update", tables.tecTrips]],
+  ["/v2/tec/alert", ["tec/alert", tables.notices]],
+  ["/v2/stib/vehicle-position", ["/v1/stib/vehicle-position", tables.stibVehicles]],
+  ["/v2/stib/trip-update", ["/v1/stib/trip-update", tables.stibTimes]],
+  ["/v2/stib/alert", ["/v1/stib/alert", tables.notices]],
+  ["/v2/delijn/vehicle-position", [TRIPS, tables.lijnMap]],
+  ["/v2/delijn/trip-update", [TRIPS, tables.lijnTrips]],
+  ["/v2/delijn/alert", ["/v1/delijn/alert", tables.notices]],
 ]);
 /** The most calls allowed, [calls, period]. Belgian Mobility allows 12,000 a day with a key, and the TEC's relay may use
  *  5,760 of the same one; 100 a day without. */
 const BUDGET = { key: [[8, MINUTE], [4000, DAY]], free: [[80, DAY]] };
-/** De Lijn allows 6,000 calls a minute and 864,000 a day: one every 30 s needs no count. It has no alerts there. */
+/** De Lijn allows 6,000 calls a minute and 864,000 a day: one every 8 s, 10,800 a day, needs no count. An app that asks
+ *  every 20 s always gets something new. It has no alerts there. */
+const DIRECT_TTL = 8;
 const DE_LIJN_API = "https://api.delijn.be/gtfs/v3/realtime?canceled=true&delay=true&position=true";
 const HOSTS = { key: "api-management-opendata-production", free: "api-management-discovery-production" };
 
 export default {
   fetch(request, env) {
     const { pathname } = new URL(request.url);
-    if (!pathname.startsWith("/v1/")) return env.ASSETS.fetch(request);
+    if (!/^\/v[12]\//.test(pathname)) return env.ASSETS.fetch(request);
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
-    if (!FEEDS.has(pathname) && pathname !== "/v1/status") return new Response("Introuvable\n", { status: 404 });
+    if (!TABLES.has(pathname) && !(pathname.startsWith("/") && FEEDS.has(pathname)) && pathname !== "/v1/status") return new Response("Introuvable\n", { status: 404 });
     return env.NETWORKS.get(env.NETWORKS.idFromName("networks")).fetch(request);
   },
 };
@@ -54,6 +81,10 @@ export class NetworksRelay {
     this.calls = [];
     /** The last call to De Lijn's own API, for /v1/status. */
     this.direct = undefined;
+    /** By /v2/ path: what was sent last (tables.States), and the reading it comes from. */
+    this.states = new Map();
+    /** By feed: how its last reading went, for /v1/status. */
+    this.health = new Map();
     state.blockConcurrencyWhile(async () => {
       try {
         this.calls = (await state.storage.get("calls")) ?? [];
@@ -65,14 +96,29 @@ export class NetworksRelay {
   get access() { return this.env.BMC_API_KEY ? "key" : "free"; }
 
   async fetch(request) {
-    const { pathname } = new URL(request.url);
+    const { pathname, searchParams } = new URL(request.url);
     if (pathname === "/v1/status") {
       return Response.json({ access: this.access, calls_24h: this.calls.filter(at => at > Date.now() - DAY).length,
         delijn: this.env.DELIJN_API_KEY ? this.direct ?? "not asked yet" : "no key",
-        feeds: Object.fromEntries([...this.cache].map(([path, { at }]) => [path, new Date(at).toISOString()])) }, { headers });
+        feeds: Object.fromEntries(this.health) }, { headers });
     }
+    const [feed, make] = TABLES.get(pathname) ?? [pathname];
+    const result = await this.load(feed);
+    if (!result.made) return unavailable(result.status, result.retry);
+    if (!make) return this.answer(JSON.stringify(result.made));
+    let kept = this.states.get(pathname);
+    if (!kept) this.states.set(pathname, kept = { list: new tables.States() });
+    if (kept.from !== result) {
+      kept.list.add(result.made.t, make(result.made, result.vehicles ?? []));
+      kept.from = result;
+    }
+    return this.answer(kept.list.answer(Number(searchParams.get("since"))));
+  }
+
+  /** An answer still fresh, a new one, or the last one for ten minutes; {status, retry} without any. */
+  async load(pathname) {
     const feed = FEEDS.get(pathname), kept = this.cache.get(pathname);
-    if (kept && Date.now() - kept.at < feed.ttl[this.access] * 1000) return this.answer(kept);
+    if (kept && Date.now() - kept.at < (kept.ttl ?? feed.ttl[this.access]) * 1000) return kept;
     // One call for everyone who waits for the same feed.
     let pending = this.pending.get(pathname);
     if (!pending) {
@@ -80,55 +126,55 @@ export class NetworksRelay {
       this.pending.set(pathname, pending);
     }
     const result = await pending;
-    if (result.body) return this.answer(result);
+    if (result.made) return result;
     // The app itself tells how old the data is, and stops showing it as live after ten minutes.
-    return kept && Date.now() - kept.at < 10 * MINUTE ? this.answer(kept) : unavailable(result.status, result.retry);
+    return kept && Date.now() - kept.at < 10 * MINUTE ? kept : result;
   }
 
-  answer({ body }) {
+  answer(body) {
     return new Response(body, { headers: { ...headers, "Content-Type": "application/json; charset=utf-8" } });
   }
 
   async refresh(path, feed) {
-    const direct = feed.direct && await this.fromDeLijn(feed);
-    if (direct) {
-      this.cache.set(path, direct);
-      return direct;
-    }
+    if (feed.direct && await this.fromDeLijn()) return this.cache.get(path);
     const wait = (this.retryAt.get(path) ?? 0) - Date.now();
     if (wait > 0) return { status: 503, retry: wait / 1000 };
     try {
       if (feed.paths && !(await this.stibPaths())) return { status: 429, retry: this.budgetWait() / 1000 || 30 };
-      const answer = await this.call(feed.source, feed.limit);
+      const answer = feed.tec ? { bytes: await this.fromTec(feed) } : await this.call(feed.source, feed.limit);
       if (answer.wait) return { status: 429, retry: answer.wait / 1000 };
-      const result = { at: Date.now(), body: JSON.stringify(feed.make(answer.bytes, Math.floor(Date.now() / 1000), this.paths?.lines)) };
+      const made = feed.make(answer.bytes, Math.floor(Date.now() / 1000), this.paths?.lines), result = { at: Date.now(), made };
       this.cache.set(path, result);
+      const { t, ...lists } = made;
+      this.health.set(path, { at: new Date().toISOString(), ok: true, bytes: answer.bytes.length, data_from: new Date(t * 1000).toISOString(), entries: Object.keys(Object.values(lists)[0]).length });
       return result;
     } catch (error) {
       console.error(path, error);
-      const seconds = error.retry ?? 30;
+      const seconds = error.retry ?? (String(reason(error)).startsWith("unusable") ? 300 : 30);
+      this.health.set(path, { ...this.health.get(path), at: new Date().toISOString(), ok: false, error: reason(error) });
       this.retryAt.set(path, Date.now() + seconds * 1000);
       return { status: 503, retry: seconds };
     }
   }
 
-  /** The answer made from De Lijn's own API; undefined without a key, or while it does not work. */
-  async fromDeLijn(feed) {
+  /** Keeps what De Lijn's own API says now. False without a key, or while it does not work. */
+  async fromDeLijn() {
     const key = this.env.DELIJN_API_KEY;
-    if (!key || Date.now() < (this.retryAt.get(DE_LIJN_API) ?? 0)) return undefined;
+    if (!key || Date.now() < (this.retryAt.get(DE_LIJN_API) ?? 0)) return false;
     const at = new Date().toISOString();
     try {
-      const bytes = await this.download(DE_LIJN_API, feed.limit, { "Ocp-Apim-Subscription-Key": key });
-      const { answer, trips, positions } = feed.direct(bytes, Math.floor(Date.now() / 1000));
-      this.direct = { at, ok: true, trips, positions, bytes: bytes.length };
-      return { at: Date.now(), body: JSON.stringify(answer) };
+      const bytes = await this.download(DE_LIJN_API, 16 * MB, { "Ocp-Apim-Subscription-Key": key });
+      const { trips, vehicles, positions, age } = direct(bytes, Math.floor(Date.now() / 1000));
+      this.direct = { at, ok: true, trips: trips.u.length, positions, vehicles: vehicles.length, median_age: age, bytes: bytes.length };
+      this.cache.set(TRIPS, { at: Date.now(), ttl: DIRECT_TTL, made: trips, vehicles });
+      return true;
     } catch (error) {
       console.error("De Lijn", error);
       // A refused key or a feed the app cannot read will not be right 30 s later.
-      const seconds = error.retry ?? (String(error.message).startsWith("unusable") ? 900 : 60);
-      this.direct = { at, ok: false, error: error.status ?? (String(error.message).startsWith("unusable") ? error.message : "unreachable or unreadable") };
+      const seconds = error.retry ?? (String(reason(error)).startsWith("unusable") ? 900 : 60);
+      this.direct = { at, ok: false, error: reason(error) };
       this.retryAt.set(DE_LIJN_API, Date.now() + seconds * 1000);
-      return undefined;
+      return false;
     }
   }
 
@@ -162,8 +208,14 @@ export class NetworksRelay {
       limit, key ? { "bmc-partner-key": key } : {}) };
   }
 
-  async download(url, limit, headers) {
-    const response = await fetch(url, { headers, redirect: "manual", signal: AbortSignal.timeout(15_000) });
+  /** From the TEC's relay, as the Android app gets it. No key here, and nothing counted: that relay sees to it. */
+  async fromTec({ tec, limit }) {
+    if (!this.env.TEC) throw new Error("unusable: no TEC binding");
+    return this.download(`https://letec-relay${tec}`, limit, {}, this.env.TEC);
+  }
+
+  async download(url, limit, headers, through = globalThis) {
+    const response = await through.fetch(url, { headers, redirect: "manual", signal: AbortSignal.timeout(15_000) });
     if (response.status !== 200) {
       await response.body?.cancel();
       const seconds = Number(response.headers.get("Retry-After")) || ([401, 403, 429].includes(response.status) ? 900 : 30);
@@ -172,6 +224,9 @@ export class NetworksRelay {
     return readAll(response, limit);
   }
 }
+
+/** What went wrong, for /v1/status: never an address, which could hold more than it should. */
+const reason = error => error.status ?? (String(error.message).startsWith("unusable") ? error.message : "unreachable or unreadable");
 
 async function readAll(response, limit) {
   const chunks = [];

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fullStopId, fullTripId, meta, newerVersion, route, searchPlaces, searchText, setDataBase, stops, version } from "./data.ts";
-import { lijnUpdates, lijnVehicles, notices, pair, stibDelays, stibUpdates, stibVehicles, stopNumber, tripOfVehicle } from "./live.ts";
+import { lijnPositions, lijnUpdates, lijnVehicles, notices, pair, stibDelays, stibUpdates, stibVehicles, stopNumber, tripOfVehicle } from "./live.ts";
 import { DayTrips } from "./estimates.ts";
 import { chosenNetworks, networkOfId, runsAround } from "./networks.ts";
 import type { TripUpdate, Vehicle } from "./gtfsrt.ts";
@@ -130,6 +130,10 @@ test("De Lijn: short trip ids, and vehicles between two stops", async () => {
   assert.equal(others.length, 0);
   assert.deepEqual([+v.lat.toFixed(4), v.estimated, v.stopSequence, v.delay], [50.805, true, 2, 0]);
   assert.equal(lijnVehicles(m, s, data, at(490)).length, 0, "arrived");
+  // Where it says it is, with the delay of its trip; too long ago is nowhere.
+  const places = { t: at(483), v: [["2001_101", "20261207", 50.81, 4.31, 0]], u: [], c: [] } as Parameters<typeof lijnPositions>[1];
+  assert.equal(lijnPositions(m, places, at(487)).length, 0);
+  assert.deepEqual(lijnPositions(m, places, at(483) + 15).map(x => [x.id, x.lat, x.estimated, x.delay, x.trip.tripId, x.trip.routeId]), [[v.id, 50.81, undefined, 0, "gt:delijn:2001_101", "gr:delijn:2001"]]);
 });
 
 test("disruptions: in the language of the app, on the lines and stops of their network", async () => {

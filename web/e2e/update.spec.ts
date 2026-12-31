@@ -120,6 +120,7 @@ test.describe("with the service worker", () => {
     await context.route("**/data/**", route => route.abort("internetdisconnected"));
     await context.unroute(`${RELAY}/**`);
     await context.route(`${RELAY}/**`, route => route.abort("internetdisconnected"));
+    await context.route("**/v2/**", route => route.abort("internetdisconnected"));
     await page.reload();
     // Never opened before, on the changed line and on another one.
     await page.goto("./#t/2/0/52-0-1000-W/2026-12-14/0");

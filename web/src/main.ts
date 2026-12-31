@@ -32,7 +32,7 @@ import {
 } from "./planner.ts";
 import { realTimes, tripLive, type LiveAnswers } from "./ontime.ts";
 import { backFrom, changeRisks, DOUBT, HARMLESS, HIGH, isRisky, nextAfter, oneIn, readyAt, type ChangeRisk, type Next } from "./risk.ts";
-import { alerts, knownTripUpdates, liveAnswers, liveTimes, OFF, status, tripUpdates, updateKey, vehicles, type Live } from "./realtime.ts";
+import { alerts, knownTripUpdates, lijnCancelled, liveAnswers, liveTimes, OFF, status, tripUpdates, updateKey, vehicles, type Live } from "./realtime.ts";
 import { addDays, brusselsNow, clock, epochOf } from "./time.ts";
 
 // First: the texts of index.html, hidden until then in English and Dutch.
@@ -236,7 +236,7 @@ async function refreshVehicles() {
   if (late) live.then(again, () => {});
   // The minutes late are only read from close by: only then are the times of the trips asked for, to spare the connection.
   const known = knownTripUpdates();
-  if (!hidden && nearEnough() && !saveData()) stibOnScreen(m).then(tripUpdates).then(() => { if (knownTripUpdates() !== known) again(); }, () => {});
+  if (!hidden && nearEnough() && !saveData()) stibOnScreen(m).then(() => tripUpdates(true)).then(() => { if (knownTripUpdates() !== known) again(); }, () => {});
   await routesOf(wanted ?? m.routes.filter(r => r.type === 1 && r.net === TEC).map(r => r.index)).catch(() => {});
   await day.add(wanted ?? m.routes.keys());
   if (day.size !== read) again();
@@ -307,7 +307,7 @@ function drawVehicles(m: Meta, s: Stops, list: Vehicle[], day: DayTrips, wanted:
   for (const e of withoutLive(placed, trips ? list.filter(v => v.trip.tripId) : list)) {
     const { tripId } = e;
     if (trips && !trips.has(tripId)) continue;
-    if (updates?.get(updateKey(tripId, e.date))?.trip.canceled) continue;
+    if (updates?.get(updateKey(tripId, e.date))?.trip.canceled || lijnCancelled(updateKey(tripId, e.date))) continue;
     if (e.delay === undefined) estimated++; else tracked++;
     // Its id is the trip page: a tap opens it, as for a live vehicle.
     features.push(feature(`#t/${e.route}/${e.pattern}/${encodeURIComponent(e.trip)}/${e.date}/${e.position}`, tripId, m.routes[e.route], e.lon, e.lat, e.delay === undefined ? "est" : "delay", e.delay));
@@ -1571,7 +1571,7 @@ const isOff = (id: string) => publishedNetworks.some(n => n.id === id) && !chose
 const NETWORK_NOTES: Record<string, { where: string; live: string }> = {
   tec: { where: tr("Bus et métro de Charleroi, tram de Liège : la Wallonie"), live: tr("Positions des véhicules en direct (GPS du réseau).") },
   stib: { where: tr("Métro, tram et bus de Bruxelles"), live: tr("Positions des véhicules en direct (GPS du réseau).") },
-  delijn: { where: tr("Bus et tram de Flandre"), live: tr("Pas de position publiée : les véhicules sont placés d’après leur retard en direct (anneau vert) ou, à défaut, d’après l’horaire (petite horloge).") },
+  delijn: { where: tr("Bus et tram de Flandre"), live: tr("Position en direct des véhicules. Sans elle, ils sont placés d’après leur retard (anneau vert) ou d’après l’horaire (petite horloge).") },
 };
 
 /** One row for each network that is off: to look there too, and what it costs. Only those running around `places`, if given. */

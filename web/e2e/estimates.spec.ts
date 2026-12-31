@@ -2,7 +2,7 @@
 // The map is a canvas: what it draws is read from the "Véhicules" chip, which counts live and estimated vehicles.
 import { test, expect as base, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { open, RELAY, TODAY } from "./helpers.ts";
+import { open, TODAY } from "./helpers.ts";
 
 test.beforeEach(async ({ page }) => {
   page.on("pageerror", error => { throw error; });
@@ -39,7 +39,7 @@ test("a slow relay does not hold the estimates back", async ({ page }) => {
   await open(page, "", { vehicles: [{ id: "b1", label: "1", tripId: "gt:tec:1-0-1000-W", startDate: TODAY, routeId: "gr:tec:1", lat: 50.46, lon: 4.433 }] });
   let answer!: () => void;
   const held = new Promise<void>(resolve => { answer = resolve; });
-  await page.route(`${RELAY}/**/vehicle-position`, async route => { await held; await route.fallback(); });
+  await page.route(/\/v[12]\/tec\/vehicle-position/, async route => { await held; await route.fallback(); });
   await page.reload();
   await expect(chip(page)).toHaveAttribute("title", /^0 véhicule en direct · 8 véhicules estimés/);
   answer();

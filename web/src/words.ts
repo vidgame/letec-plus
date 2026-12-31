@@ -461,7 +461,7 @@ export const WORDS = {
   "toutes les lignes : {0}": ["all lines: {0}", "alle lijnen: {0}"],
   "Afficher le réseau {0}": ["Show the {0} network", "Toon het net {0}"],
   "Positions des véhicules en direct (GPS du réseau).": ["Live vehicle positions (from the network’s GPS).", "Live posities van de voertuigen (gps van het net)."],
-  "Pas de position publiée : les véhicules sont placés d’après leur retard en direct (anneau vert) ou, à défaut, d’après l’horaire (petite horloge).": ["No positions published: vehicles are placed from their live delay (green ring) or, failing that, from the timetable (small clock).", "Geen posities beschikbaar: de voertuigen worden geplaatst op basis van hun live vertraging (groene ring) of anders op basis van de dienstregeling (klokje)."],
+  "Position en direct des véhicules. Sans elle, ils sont placés d’après leur retard (anneau vert) ou d’après l’horaire (petite horloge).": ["Live vehicle positions. Without one, vehicles are placed from their delay (green ring) or from the timetable (small clock).", "Live posities van de voertuigen. Zonder positie worden ze geplaatst op basis van hun vertraging (groene ring) of van de dienstregeling (klokje)."],
   "Au moins un réseau reste affiché.": ["At least one network stays on.", "Er blijft minstens één net aan."],
   "Ce choix n’a pas pu être enregistré sur cet appareil.": ["This choice could not be saved on this device.", "Deze keuze kon niet op dit toestel worden bewaard."],
   "Le suivi d’itinéraire en cours sera arrêté. Continuer ?": ["The journey being followed will stop. Continue?", "De route die je volgt, wordt gestopt. Doorgaan?"],
