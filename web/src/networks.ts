@@ -28,8 +28,10 @@ export function chooseNetwork(id: string, on: boolean): boolean {
 
 const LIVE_KEY = "letec.live";
 const LIVE_MINUTES = 30;
-/** Where several networks are published (the test site), live data only runs on request, and stops by itself: until
- *  when, 0 when it is off. */
+/** On the test site, live data only runs on request, and stops by itself. Everywhere else it is always on. */
+export const LIVE_ON_REQUEST = typeof location !== "undefined" && location.hostname === "halte-test.norlide.com";
+export const liveOn = () => !LIVE_ON_REQUEST || liveUntil() > 0;
+/** On request: until when, 0 when it is off. */
 export function liveUntil(): number {
   try {
     const until = Number(localStorage.getItem(LIVE_KEY));

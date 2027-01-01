@@ -1,5 +1,6 @@
 # The test site with the STIB and De Lijn: https://halte-test.norlide.com/ (web/README.md, « Site de test »).
-# Its own Worker: halte.norlide.com ("letec") and the TEC relay ("letec-relay") are never touched from here.
+# Its own Worker: halte.norlide.com, its pages ("letec") and its live data ("halte-live", wrangler.live.toml), and the TEC
+# relay ("letec-relay") are never touched from here.
 name = "halte-test"
 main = "worker.mjs"
 compatibility_date = "2026-12-01"
@@ -8,6 +9,11 @@ preview_urls = false
 # Variables set in the Cloudflare dashboard survive a deploy.
 keep_vars = true
 routes = [{ pattern = "halte-test.norlide.com", custom_domain = true }]
+
+# The official relays use the same Belgian Mobility key, 12,000 calls a day: 5,760 for the TEC's, 6,000 for "halte-live".
+# What is left here is enough for about 50 minutes of the STIB a day. More only with a key of its own.
+[vars]
+BMC_DAILY_CALLS = "200"
 
 # Only the live data runs code: visits to the pages do not count against the daily request limit.
 [assets]

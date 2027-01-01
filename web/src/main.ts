@@ -7,6 +7,7 @@ import {
   type Departure, type Meta, type Pattern, type PublishedNetwork, type Route, type RouteTimetable, type Stops, type Trip,
   compactRoute, routeHere,
 } from "./data.ts";
+import { allStill, mapCovered, still, watchMotion } from "./calm.ts";
 import { NEAR_ZOOM } from "./crowd.ts";
 import { DayTrips, withoutLive } from "./estimates.ts";
 import {
@@ -18,9 +19,10 @@ import { Follower, readFollow, type Step } from "./follow.ts";
 import type { Alert, TripUpdate, Vehicle } from "./gtfsrt.ts";
 import { changeLanguage, decimal, HOME_PAGE, LANG, LANGUAGES, LOCALE, PRIVACY_PAGE, TAGLINE, tr, translatePage, trn, type Lang } from "./i18n.ts";
 import type { AppMap, Feature, VehicleKind } from "./map.ts";
+import { lateMap } from "./latemap.ts";
 import { lineAddresses, zoneOf } from "./lines.ts";
 import { stibDelays, tripOfVehicle } from "./live.ts";
-import { chooseNetwork, chosenNetworks, credits, networkOfId, runsAround, TEC, liveUntil, setLive } from "./networks.ts";
+import { chooseNetwork, chosenNetworks, credits, networkOfId, runsAround, TEC, LIVE_ON_REQUEST, liveOn, liveUntil, setLive } from "./networks.ts";
 import { noMap, type MapProblem } from "./nomap.ts";
 import { keepLoadedFiles, watchForUpdates } from "./update.ts";
 import { toast } from "./toast.ts";
@@ -30,6 +32,7 @@ import {
   centreOf, journeyKey, journeyWalk, MAX_TRANSFERS, placeFromPlace, placeFromPoint, loadJourney, outlookOf, placeFromRef, plan, planArriving, type PlaceRef, type SavedJourney, score, sortJourneys,
   type Journey, type Leg, type Place, type Sort, type Transfer,
 } from "./planner.ts";
+import type { PlannerFiles } from "./planner.worker.ts";
 import { realTimes, tripLive, type LiveAnswers } from "./ontime.ts";
 import { backFrom, changeRisks, DOUBT, HARMLESS, HIGH, isRisky, nextAfter, oneIn, readyAt, type ChangeRisk, type Next } from "./risk.ts";
 import { alerts, knownTripUpdates, lijnCancelled, liveAnswers, liveTimes, OFF, status, tripUpdates, updateKey, vehicles, type Live } from "./realtime.ts";
@@ -167,6 +170,8 @@ function placeOfStopId(s: Stops, stopId: string) {
 
 // ---------- map ----------
 let appMap: AppMap;
+/** Until appMap is the map itself (or what stands for it when it cannot be shown) instead of the stand-in of latemap.ts. */
+let mapComing: Promise<void> | undefined;
 let selectedTrip: string | undefined;
 /** GTFS route_id of the line being looked at (line, timetable or trip page): only its vehicles are drawn. */
 let selectedRoute: string | undefined;
@@ -206,12 +211,17 @@ function liveCaption(features: Feature[], selection: boolean, problem: string | 
 const saveData = () => !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
 
 const nearEnough = () => appMap.map.getZoom() >= NEAR_ZOOM;
-let vehiclesRun = 0;
+let vehiclesRun = 0, vehiclesOver = new AbortController();
 /** Today's trips of the lines whose timetable is here, to place the vehicles without GPS. */
 let today: DayTrips | undefined;
 let lastVehicles: Vehicle[] = [];
 async function refreshVehicles() {
   const run = ++vehiclesRun;
+  // The drawing before this one, if it still waits for the map to stop, has nothing left to do.
+  vehiclesOver.abort();
+  const over = (vehiclesOver = new AbortController()).signal;
+  // Nobody sees them: drawn when the map shows again (setSheet).
+  if (mapCovered()) return;
   // A slow relay does not hold the others back: they come first, and the live positions replace theirs on arrival.
   const hidden = document.body.classList.contains("no-map") || $("#vehicles-chip").getAttribute("aria-pressed") !== "true";
   const live = vehicles(!hidden).then(list => { lastVehicles = list; });
@@ -219,6 +229,7 @@ async function refreshVehicles() {
   const patience = new Promise<void>(resolve => { timer = window.setTimeout(() => { late = true; resolve(); }, 1500); });
   const [m, s] = await Promise.all([meta(), stops(), Promise.race([live, patience])]);
   clearTimeout(timer);
+  await allStill(over);
   // A newer call (view changed, timetables arrived) draws instead.
   if (run !== vehiclesRun) return;
   // The lines whose vehicles are placed from the timetable: those of the journey or line looked at, else all of them
@@ -232,14 +243,16 @@ async function refreshVehicles() {
   // What is known now, then again with what was still to download or to read.
   let read = day.size;
   drawVehicles(m, s, lastVehicles, day, wanted);
-  const again = () => { if (run === vehiclesRun) { read = day.size; drawVehicles(m, s, lastVehicles, day, wanted); } };
+  const again = async () => { await allStill(over); if (run === vehiclesRun && !mapCovered()) { read = day.size; drawVehicles(m, s, lastVehicles, day, wanted); } };
   if (late) live.then(again, () => {});
   // The minutes late are only read from close by: only then are the times of the trips asked for, to spare the connection.
   const known = knownTripUpdates();
   if (!hidden && nearEnough() && !saveData()) stibOnScreen(m).then(() => tripUpdates(true)).then(() => { if (knownTripUpdates() !== known) again(); }, () => {});
+  await allStill(over);
+  if (run !== vehiclesRun) return;
   await routesOf(wanted ?? m.routes.filter(r => r.type === 1 && r.net === TEC).map(r => r.index)).catch(() => {});
-  await day.add(wanted ?? m.routes.keys());
-  if (day.size !== read) again();
+  await day.add(wanted ?? m.routes.keys(), over);
+  if (day.size !== read) await again();
 }
 
 /** Brings the STIB lines on screen here, a few KB each the first time: the delays of a line are read against its timetable. */
@@ -274,6 +287,11 @@ function delaysOf(m: Meta, s: Stops, list: Vehicle[], day: DayTrips, updates: Re
   return v => out.get(v.id);
 }
 
+/** The times each live update gives its trip: the same at every drawing until the next update. Worked out again after a
+ *  while all the same, an old delay no longer saying anything (CARRY_MINUTES in realtime.ts). */
+const ranAs = new WeakMap<TripUpdate, { at: number; real: ReturnType<typeof realTimes> }>();
+const RAN_MS = 30_000;
+
 function drawVehicles(m: Meta, s: Stops, list: Vehicle[], day: DayTrips, wanted: number[] | undefined) {
   const byId = new Map(m.routes.map(r => [r.id, r]));
   const feature = (id: string, tripId: string, r: Route | undefined, lon: number, lat: number, from: "gps" | "delay" | "est", delay?: number): Feature => {
@@ -291,9 +309,13 @@ function drawVehicles(m: Meta, s: Stops, list: Vehicle[], day: DayTrips, wanted:
   const placed = day.at(s, brusselsNow().seconds, wanted, updates && ((id, date, stopsOf, trip) => {
     const update = updates.get(updateKey(id, date));
     if (!update) return undefined;
+    const known = ranAs.get(update);
+    if (known && Date.now() - known.at < RAN_MS) return known.real;
     const times = [trip.start];
     for (const gap of trip.gaps) times.push(times[times.length - 1] + gap);
-    return realTimes(times, liveTimes(update, Array.from(stopsOf, i => fullStopId(m, s, i)), times, date));
+    const real = realTimes(times, liveTimes(update, Array.from(stopsOf, i => fullStopId(m, s, i)), times, date));
+    ranAs.set(update, { at: Date.now(), real });
+    return real;
   }));
   const byDelay = new Set(placed.filter(e => e.delay !== undefined).map(e => e.tripId));
   list = list.filter(v => !v.estimated || !byDelay.has(v.trip.tripId));
@@ -332,7 +354,9 @@ async function home() {
   appMap.route([]);
   // The bare map: its panel is hidden, nothing to list (nearby stops are one tap away on "Arrêts proches").
   if (document.body.classList.contains("home")) { view.innerHTML = ""; return; }
-  const [m, s] = await Promise.all([meta(), stops()]);
+  // The map too: the stops are those around its centre.
+  if (mapComing) loading();
+  const [m, s] = await Promise.all([meta(), stops(), mapComing]);
   if (left.aborted) return;
   const favs = favourites().map(f => placeOfStopId(s, f.stopId)).filter(place => place >= 0);
   view.innerHTML = `
@@ -511,12 +535,15 @@ async function placeView(place: number) {
   const render = async () => {
     if (!shown) { shown = true; draw(null); }
     lastUpdates = await tripUpdates();
+    await still(left);
     draw(lastUpdates);
   };
   const load = async () => {
     const now = brusselsNow();
     list = await departures(own, now.date, now.minutes - 2, now.minutes + 180, 80);
     later = list.length < 6 ? await laterDepartures(own, now.date, now.minutes + 181) : [];
+    if (shown) await still(left);
+    if (left.aborted) return;
     drawLines();
     await render();
   };
@@ -634,6 +661,8 @@ async function tripView(routeIndex: number, patternIndex: number, tripId: string
   };
   const render = async () => {
     const [updates, buses] = await Promise.all([tripUpdates(), vehicles().catch(() => [] as Vehicle[])]);
+    await still(left);
+    if (left.aborted) return;
     draw(updates, busesByTrip(buses));
     refreshVehicles().catch(() => {});
   };
@@ -713,7 +742,9 @@ async function liveFor(date: string, minutes: number): Promise<LiveAnswers | und
   });
 }
 
-function planInBackground(arrive: boolean, from: Place, to: Place, date: string, minutes: number, progress: (lines: number) => void, live?: LiveAnswers): Promise<Journey[]> {
+/** Starts the worker, which brings its script and the stops at once: a search that waits for the map or for the live
+ *  data then only has the journeys left to work out. */
+function startPlanner() {
   if (plannerWorker === undefined) {
     try {
       plannerWorker = new Worker(new URL("./planner.worker.ts", import.meta.url), { type: "module" });
@@ -732,8 +763,13 @@ function planInBackground(arrive: boolean, from: Place, to: Place, date: string,
         for (const [, w] of planWaiting) w.reject(new Error("worker"));
         planWaiting.clear();
       };
+      plannerWorker.postMessage({ base: `${APP}data/`, networks: chosenNetworks() } satisfies PlannerFiles);
     } catch { plannerWorker = null; }
   }
+}
+
+function planInBackground(arrive: boolean, from: Place, to: Place, date: string, minutes: number, progress: (lines: number) => void, live?: LiveAnswers): Promise<Journey[]> {
+  startPlanner();
   if (!plannerWorker) return inlinePlan(arrive, from, to, date, minutes, progress, live);
   const id = ++planSeq;
   const base = `${APP}data/`;
@@ -1162,6 +1198,7 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
       return;
     }
     box.innerHTML = `<p class="empty">${tr("Calcul des trajets possibles…")}</p>`;
+    startPlanner();
     let results: Journey[] = [];
     const arrive = !!journeyState.when && !!journeyState.arrive;
     try {
@@ -1194,6 +1231,7 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
   const refreshLive = async () => {
     if (!journeyState.results?.length) return;
     const [u, list] = await Promise.all([tripUpdates(), vehicles().catch(() => [] as Vehicle[])]);
+    await still(left);
     if (left.aborted) return;
     updates = u;
     buses = busesByTrip(list);
@@ -1432,7 +1470,7 @@ function stageView() {
       <h3>${tr("Ce qui marche")}</h3>
       <p class="small">${tr("Recherche d’arrêts, de lignes et d’adresses, prochains départs avec retards en direct, véhicules sur la carte, fiches horaires, infos trafic, favoris (arrêts, lignes, trajets), itinéraires jusqu’à {0} correspondances avec suivi pas à pas, et horaires hors ligne.", MAX_TRANSFERS)}</p>
       <h3>${tr("Limites connues")}</h3>
-      <p class="small">${tr("Itinéraires calculés sur les horaires théoriques, les retards en direct s’affichent à côté. Le suivi d’itinéraire s’arrête si la page est fermée. Certains véhicules n’envoient pas leur position, surtout dans le métro de Charleroi : ils sont placés d’après l’horaire, avec une petite horloge sur leur icône.")}</p>
+      <p class="small">${tr("Les itinéraires des deux prochaines heures tiennent compte des retards en direct, quand ils sont connus ; les autres suivent les horaires théoriques. Le suivi d’itinéraire s’arrête si la page est fermée. Certains véhicules n’envoient pas leur position, surtout dans le métro de Charleroi : ils sont placés d’après l’horaire, avec une petite horloge sur leur icône.")}</p>
       <p class="small muted">${tr("Projet indépendant, non affilié au TEC, à la STIB ni à De Lijn.")}</p>
     </div>`;
 }
@@ -1479,7 +1517,7 @@ const fullNetworks = () => stored<Record<string, string>>(FULL_KEY) ?? {};
 async function syncOffline(manual = false, extra?: string) {
   if (offline.running) return;
   const shown = await version().then(v => v.networks, () => []);
-  let list = shown.filter(n => n.id === TEC || n.id === extra || !liveUntil() || fullNetworks()[n.id]);
+  let list = shown.filter(n => n.id === TEC || n.id === extra || !liveOn() || fullNetworks()[n.id]);
   if (!list.length && manual) list = shown;
   if (offline.running) return;
   if (!manual && (saveData() || (shown.length && !list.length))) {
@@ -1493,7 +1531,10 @@ async function syncOffline(manual = false, extra?: string) {
     await loadEveryRoute((done, total) => { offline.done = done; offline.total = total; drawOffline(); }, shown.length ? list.map(n => n.id) : undefined);
     refreshVehicles().catch(() => {});
     if (kept) {
+      // Not before the worker has them: a visit without network would wait for the missing one, on an empty page.
+      const complete = await keepLoadedFiles();
       await tidy();
+      if (!complete) { offline.failed = true; return; }
       const { v } = await version();
       const full = { ...fullNetworks(), ...Object.fromEntries(list.filter(n => n.id !== TEC).map(n => [n.id, n.index])) };
       for (const id of Object.keys(full)) if (!shown.some(n => n.id === id)) delete full[id];
@@ -1649,7 +1690,7 @@ async function networksView() {
   if (left.aborted) return;
   const on = chosenNetworks();
   view.innerHTML = `${head(tr("Réseaux"))}
-    <div class="pad"><p class="muted">${tr("Choisissez les réseaux à afficher. Un réseau désactivé ne télécharge rien ; un réseau activé charge ses arrêts, puis chaque ligne quand vous l’ouvrez.")}</p>
+    <div class="pad"><p class="muted">${tr("Choisissez les réseaux à afficher. Un réseau désactivé ne télécharge rien. Un réseau activé télécharge ses arrêts, puis ses horaires : en entier, ou ligne par ligne quand vous les ouvrez si le direct est allumé (STIB, De Lijn) ou si l’économiseur de données est actif.")}</p>
       ${all.map(n => `<div class="card net-card">
         <label class="switch"><span class="grow"><span class="net net-${n.id}">${esc(n.name)}</span><small>${esc(NETWORK_NOTES[n.id]?.where ?? "")}</small></span>
           <input type="checkbox" data-net="${n.id}" aria-label="${tr("Afficher le réseau {0}", esc(n.name))}"${on.includes(n.id) ? " checked" : ""}></label>
@@ -2147,6 +2188,7 @@ async function followView() {
       f.warn(danger.change, danger.risk.broken, danger.risk.broken ? tr("Correspondance compromise") : tr("Correspondance risquée"),
         `${lineName(l.route)}, ${s.name[l.pattern.stops[l.from]]}. ${missedText(danger.risk)} ${nextText(l, danger.risk)}`.trim());
     }
+    await still(left);
     if (hash() === "#s") drawFollow(f);
   };
   tick();
@@ -2250,7 +2292,7 @@ async function drawFollow(f: Follower) {
   const focused = document.activeElement?.id;
   if (keepPanel) view.querySelector(".follow")!.outerHTML = html; else view.innerHTML = html;
   // Redrawn every few seconds: the keyboard focus stays on the same button.
-  if (focused) document.getElementById(focused)?.focus();
+  if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
   $("#step-next").addEventListener("click", () => {
     if (f.step.kind === "arrive") { stopFollow(); go("#"); return; }
     f.next();
@@ -2268,7 +2310,10 @@ const sheetHeights = (): Record<Sheet, number> => ({
   full: window.innerHeight,
 });
 function setSheet(state: Sheet) {
+  const covered = mapCovered();
   document.body.dataset.sheet = state;
+  // The vehicles were not drawn meanwhile.
+  if (covered && !mapCovered()) refreshVehicles().catch(() => {});
   $("#panel").style.removeProperty("height");
   document.querySelectorAll("[data-size]").forEach(button => { button.outerHTML = sizeButton(); });
 }
@@ -2395,6 +2440,7 @@ function setupSearch() {
       }).catch(() => {});
     } else {
       const journey = journeyRows(s, q.value);
+      if (journey) startPlanner();
       // Stops are still listed after an itinerary: a stop name can contain "à" too.
       const lines = searchLines(m, q.value, 4);
       const places = searchPlaces(s, q.value, lines.length ? 8 : 10);
@@ -2470,6 +2516,7 @@ function setupSearch() {
 function setupPanel() {
   enlargeMap(false);
   $("#map-size").addEventListener("click", () => enlargeMap(!document.body.classList.contains("map-full")));
+  watchMotion($("#panel"), $("#map"));
   const panel = $("#panel"), handle = $("#handle"), toggle = $("#panel-toggle");
   toggle.addEventListener("click", () => {
     const hidden = document.body.classList.toggle("panel-hidden");
@@ -2699,6 +2746,17 @@ async function route_() {
     slow.querySelector("button")!.addEventListener("click", askAgain);
     view.append(slow);
   }, SLOW_MS);
+  // A new view starts at its top, as soon as it is drawn and not once its live data is there too: whoever scrolls
+  // meanwhile would be sent back up. A trip goes to the stop it is at.
+  let atTop = kind === "t";
+  const firstDrawn = new MutationObserver(changes => {
+    if (generation !== routeGeneration) return firstDrawn.disconnect();
+    if (changes.every(c => [...c.addedNodes, ...c.removedNodes].every(n => n === slow))) return;
+    firstDrawn.disconnect();
+    atTop = true;
+    view.scrollTop = 0;
+  });
+  if (!atTop) firstDrawn.observe(view, { childList: true });
   try {
     if (kind === "p") {
       const place = await placeOf(args[0]);
@@ -2751,7 +2809,7 @@ async function route_() {
     // Left meanwhile: the vehicles, the focus and the scroll are those of the view shown now.
     if (generation !== routeGeneration) return;
     // Selection may have changed (trip opened or left): restyle the vehicles now rather than at the next poll.
-    if (appMap) refreshVehicles().catch(() => {});
+    Promise.resolve(mapComing).then(() => { if (generation === routeGeneration) refreshVehicles().catch(() => {}); });
     if (focusInView) focusView();
   } catch (error) {
     console.error(error);
@@ -2766,10 +2824,10 @@ async function route_() {
     $("#again").addEventListener("click", () => { loading(); route_(); });
   } finally {
     clearTimeout(slowTimer);
+    firstDrawn.disconnect();
     slow?.remove();
   }
-  // A trip has gone to the stop it is at.
-  if (kind !== "t") view.scrollTop = 0;
+  if (!atTop) view.scrollTop = 0;
 }
 
 /** The map, or a stand-in (nomap.ts) when it cannot be shown: the rest of the site never depends on it. */
@@ -2830,9 +2888,12 @@ async function start() {
   const everything = published().then(v => {
     publishedNetworks = v.networks;
     $("#networks-chip").hidden = v.networks.length < 2;
-    if (v.networks.length > 1) liveSwitch();
+    if (LIVE_ON_REQUEST) liveSwitch();
   }, () => {});
-  appMap = await openMap();
+  // Its library is much the largest file: the views do not wait for it.
+  const late = lateMap();
+  appMap = late.map;
+  mapComing = openMap().then(map => { appMap = map; mapComing = undefined; late.handOver(map); });
   await everything;
   onAddress(route_);
   loading();
@@ -2842,9 +2903,10 @@ async function start() {
     follower = await Follower.resume(s, v, settings.automatic, settings.alerts, followChanged);
     follower?.start();
   }
+  watchForUpdates();
   await resumeSearch(kept).catch(() => {});
   await route_();
-  const [m, s] = await Promise.all([meta(), stops()]);
+  const [m, s] = await Promise.all([meta(), stops(), mapComing]);
   appMap.showStops(s, new Map(m.routes.filter(r => kindOf(r) !== "bus").map(r => [r.index, kindOf(r)])), m.networks.map(n => n.id));
   refreshVehicles();
   // Showing the vehicles again places those without GPS at once.
@@ -2863,9 +2925,17 @@ async function start() {
     }, () => {});
   }
   // From close by, the vehicles that come on screen get their minutes late.
-  appMap.map.on("moveend", () => { drawLiveCaption(); if (nearEnough()) refreshVehicles().catch(() => {}); });
+  // Once it is still: on a fast series of flicks, each one would otherwise start on the work left by the one before.
+  let waits = false;
+  appMap.map.on("moveend", async () => {
+    if (waits) return;
+    waits = true;
+    await allStill();
+    waits = false;
+    drawLiveCaption();
+    if (nearEnough()) refreshVehicles().catch(() => {});
+  });
   setupLegend();
-  watchForUpdates();
   // The rest of the timetable, once the map no longer needs the connection.
   await Promise.race([new Promise(resolve => appMap.map.once("idle", resolve)), new Promise(resolve => setTimeout(resolve, 4000))]);
   syncOffline();

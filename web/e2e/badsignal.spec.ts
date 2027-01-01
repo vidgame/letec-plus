@@ -44,7 +44,7 @@ test("a connection gone silent: the page says so, and tries again when asked", a
   await page.goto("./#ln");
   await expect(page.locator("#view").getByRole("link", { name: /Ligne 52/ })).toBeVisible();
   let asked = 0;
-  const lines = /\/data\/tec\/(routes-)?[0-9a-f]{12}\.(txt|json)$/;
+  const lines = /\/data\/tec\/(routes-)?[0-9a-f]{12}\.(bin|json)$/;
   await page.route(lines, () => { asked++; }); // never answered
   await page.goto("./#p/0");
   await expect(page.locator("#deps")).toContainText("Chargement des horaires");

@@ -21,8 +21,17 @@ self.addEventListener("install", event => {
 self.addEventListener("activate", event => {
   event.waitUntil(caches.keys()
     .then(keys => Promise.all(keys.filter(k => ![SHELL, DATA, TILES].includes(k)).map(k => caches.delete(k))))
+    .then(() => forgetLive().catch(() => {}))
     .then(() => self.clients.claim()));
 });
+
+/** The live feeds served from this same site, at its root wherever the app is. */
+const isLive = url => url.origin === self.location.origin && /^\/v[12]\//.test(url.pathname);
+/** Earlier versions of this worker kept every live answer: removed once. */
+async function forgetLive() {
+  const cache = await caches.open(SHELL);
+  await Promise.all((await cache.keys()).filter(k => isLive(new URL(k.url))).map(k => cache.delete(k)));
+}
 
 /** A file named after its content. A "404" may be the browser's copy of an answer given while a new version was being
  * put online: asked again, past that copy. */
@@ -118,30 +127,32 @@ async function packed(event) {
   }), { headers: { "Content-Type": type } });
 }
 
-/** Keeps a timetable file, gzipped when the browser can. A file that cannot be stored (storage full, cache being
- *  replaced) is still answered: storing is a bonus, not a condition. */
+/** Keeps a timetable file, gzipped when the browser can; false when it cannot be stored (storage full, cache being
+ *  replaced). It is still answered: storing is a bonus, not a condition. */
 async function storePacked(cache, request, body, type) {
-  const store = canPack
+  // ".bin": gzipped already.
+  const store = canPack && !String(request.url ?? request).endsWith(".bin")
     ? new Response(new Blob([body]).stream().pipeThrough(new CompressionStream("gzip")), { headers: { "Content-Type": type, [PACKED]: "1" } })
     : new Response(body, { headers: { "Content-Type": type } });
-  try { await cache.put(request, store); } catch { /* answered anyway */ }
+  try { await cache.put(request, store); return true; } catch { return false; /* answered anyway */ }
 }
 
 // The files the page loaded before this worker controlled it (first visit): build files and timetable files. Without them the site would only work offline after a second visit. Only files of
-// this site's assets/ and data/ folders are taken.
+// this site's assets/ and data/ folders are taken. False when one of them could not be kept.
 async function keep(url) {
   const scope = self.registration.scope;
   const path = url.slice(scope.length);
   const assets = path.startsWith("assets/");
-  if (!assets && !/^data\/[a-z]+\/([a-z]+-)?[0-9a-f]{12}\.(json|txt)$/.test(path)) return;
+  if (!assets && !/^data\/[a-z]+\/([a-z]+-)?[0-9a-f]{12}\.(json|txt|bin)$/.test(path)) return true;
   const cache = await caches.open(assets ? SHELL : DATA);
-  if (await cache.match(url, { ignoreVary: true })) return;
+  if (await cache.match(url, { ignoreVary: true })) return true;
   try {
     const response = await fetch(url);
-    if (!response.ok) return;
-    if (assets) await cache.put(url, response);
-    else await storePacked(cache, url, await response.arrayBuffer(), response.headers.get("Content-Type") || "application/json");
-  } catch { /* offline again: kept at the next visit */ }
+    if (!response.ok) return false;
+    if (!assets) return await storePacked(cache, url, await response.arrayBuffer(), response.headers.get("Content-Type") || "application/json");
+    await cache.put(url, response);
+    return true;
+  } catch { return false; /* offline again: kept at the next visit */ }
 }
 
 self.addEventListener("message", event => {
@@ -149,7 +160,8 @@ self.addEventListener("message", event => {
   if (!Array.isArray(urls)) return;
   const scope = self.registration.scope;
   const wanted = urls.filter(u => typeof u === "string" && u.startsWith(scope) && !u.includes("..") && !u.includes("?")).slice(0, 300);
-  event.waitUntil(Promise.all(wanted.map(keep)));
+  // The page only says that everything is on the device once told so (keepLoadedFiles() in src/update.ts).
+  event.waitUntil(Promise.all(wanted.map(keep)).then(kept => event.ports[0]?.postMessage(kept.every(Boolean))));
 });
 
 // The map. OpenFreeMap publishes a new version every week, under a new address for each tile: each one is kept under
@@ -235,11 +247,11 @@ self.addEventListener("fetch", event => {
   const request = event.request;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
+  // Straight to the network, never stored.
+  if (isLive(url)) return;
   if (url.origin === self.location.origin) {
     const scope = new URL(self.registration.scope).pathname;
     const path = url.pathname.startsWith(scope) ? url.pathname.slice(scope.length) : url.pathname;
-    // Live feeds served from this same site (a relay behind the same host): straight to the network, never stored.
-    if (path.startsWith("v1/")) return;
     if (request.mode === "navigate") event.respondWith(networkFirst(request, SHELL, path === "" || path === "index.html" ? "./" : undefined));
     // "?check": the page asks whether a newer timetable is out: only the network knows.
     else if (path === "data/version.json") event.respondWith(url.searchParams.has("check") ? fetch(request) : dataVersion(request));

@@ -23,12 +23,22 @@ function offsetAt(at: number): number {
   return Math.round((asUtc - Math.floor(at / 1000) * 1000) / 60000);
 }
 
+/** Minute 0 of each service day asked for. Reading a time zone is slow, and the map asks for the same day once for every
+ *  stop of every vehicle. */
+const starts = new Map<string, number>();
+
 /** Epoch milliseconds of a GTFS service-day time (minutes after midnight, may exceed 24 h). */
 export function epochOf(date: string, minutes: number): number {
+  let start = starts.get(date);
+  if (start === undefined) starts.set(date, start = startOf(date));
+  return start + minutes * 60000;
+}
+
+function startOf(date: string): number {
   const [y, m, d] = date.split("-").map(Number);
   // GTFS counts from "noon minus 12 h", so the offset is the one in force at noon on the service day.
   const noon = Date.UTC(y, m - 1, d, 12);
-  return Date.UTC(y, m - 1, d) + minutes * 60000 - offsetAt(noon) * 60000;
+  return Date.UTC(y, m - 1, d) - offsetAt(noon) * 60000;
 }
 
 export function addDays(date: string, days: number): string {

@@ -1,0 +1,42 @@
+name: Direct du site officiel
+# Puts online the relay that answers halte.norlide.com/v2/ (the Worker "halte-live", server/networks/wrangler.live.toml),
+# from main only and once its tests pass. The test site has its own (horaires-test.yml).
+on:
+  push:
+    branches: [main]
+    # gtfs-rt.mjs: read by feeds.mjs.
+    paths: ['server/networks/**', 'server/cloudflare/gtfs-rt.mjs', '.github/workflows/direct.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: direct
+
+jobs:
+  publish:
+    if: github.repository == 'vidgame/letec-plus' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Jeton Cloudflare présent
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::Secret CLOUDFLARE_TEST_API_TOKEN absent (web/README.md, « Direct du site officiel »)"
+            exit 1
+          fi
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_TEST_API_TOKEN }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - run: node --test server/networks/test/*.test.mjs
+      # Only this step sees the token.
+      - run: npx --yes wrangler@4.177.0 deploy --config server/networks/wrangler.live.toml
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_TEST_API_TOKEN }}

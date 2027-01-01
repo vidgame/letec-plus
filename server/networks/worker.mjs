@@ -1,5 +1,6 @@
-// The test site (halte-test.norlide.com): its static files, and the live data of the three networks under /v2/, as tables
-// of which only what changed is sent (tables.mjs). docs/temps-reel.md explains all of it.
+// The live data of the three networks under /v2/, as tables of which only what changed is sent (tables.mjs).
+// docs/temps-reel.md explains all of it. Two Workers run this code, each with its own cache and count of calls: that of
+// halte.norlide.com (wrangler.live.toml), and that of the test site, which serves its pages too (wrangler.toml).
 //
 // /v1/ gives the STIB and De Lijn whole each time, as before: for pages opened before /v2/ existed.
 //
@@ -49,8 +50,9 @@ const TABLES = new Map([
   ["/v2/delijn/alert", ["/v1/delijn/alert", tables.notices]],
 ]);
 /** The most calls allowed, [calls, period]. Belgian Mobility allows 12,000 a day with a key, and the TEC's relay may use
- *  5,760 of the same one; 100 a day without. */
-const BUDGET = { key: [[8, MINUTE], [4000, DAY]], free: [[80, DAY]] };
+ *  5,760 of the same one; 100 a day without. 6,000: the two live feeds of the STIB every 30 s, day and night. Less for the
+ *  test site, which shares the key (BMC_DAILY_CALLS in wrangler.toml). */
+const BUDGET = { key: [[8, MINUTE], [6000, DAY]], free: [[80, DAY]] };
 /** De Lijn allows 6,000 calls a minute and 864,000 a day: one every 8 s, 10,800 a day, needs no count. An app that asks
  *  every 20 s always gets something new. It has no alerts there. */
 const DIRECT_TTL = 8;
@@ -91,6 +93,12 @@ export class NetworksRelay {
         this.paths = await state.storage.get("paths");
       } catch (error) { console.error("Stockage indisponible", error); }
     });
+  }
+
+  /** What this Worker may call: with a key, its own share of the day when it has one. */
+  get budget() {
+    const [minute, day] = BUDGET.key;
+    return this.access === "free" ? BUDGET.free : [minute, [Number(this.env.BMC_DAILY_CALLS) || day[0], DAY]];
   }
 
   get access() { return this.env.BMC_API_KEY ? "key" : "free"; }
@@ -178,12 +186,20 @@ export class NetworksRelay {
     }
   }
 
-  /** Where the stops of each STIB line are, to place its vehicles: read once a day. */
+  /** Where the stops of each STIB line are, to place its vehicles: read once a day. Those of the day before stay good when they cannot be read. */
   async stibPaths() {
-    if (this.paths && Date.now() - this.paths.at < DAY) return true;
-    const [lines, stops] = [await this.call(`${STIB}/static/stopsByLine`, 4 * MB), await this.call(`${STIB}/static/StopDetails`, 4 * MB)];
-    if (lines.wait || stops.wait) return !!this.paths; // yesterday's are fine
-    this.paths = { at: Date.now(), lines: stibPaths(lines.bytes, stops.bytes) };
+    if (this.paths && (Date.now() - this.paths.at < DAY || Date.now() < (this.retryAt.get("paths") ?? 0))) return true;
+    try {
+      const [lines, stops] = [await this.call(`${STIB}/static/stopsByLine`, 4 * MB), await this.call(`${STIB}/static/StopDetails`, 4 * MB)];
+      if (lines.wait || stops.wait) return !!this.paths;
+      this.paths = { at: Date.now(), lines: stibPaths(lines.bytes, stops.bytes) };
+    } catch (error) {
+      if (!this.paths) throw error;
+      console.error("Tracés de la veille gardés", error);
+      // Not at every reading of the positions: these two calls count in the day's budget.
+      this.retryAt.set("paths", Date.now() + Math.max(3600, error.retry ?? 0) * 1000);
+      return true;
+    }
     await this.state.storage.put("paths", this.paths).catch(error => console.error("Tracés non enregistrés", error));
     return true;
   }
@@ -192,7 +208,7 @@ export class NetworksRelay {
   budgetWait() {
     const now = Date.now();
     this.calls = this.calls.filter(at => at > now - DAY);
-    return Math.max(...BUDGET[this.access].map(([most, span]) => {
+    return Math.max(...this.budget.map(([most, span]) => {
       const recent = this.calls.filter(at => at > now - span);
       return recent.length < most ? 0 : recent.at(-most) + span - now;
     }));

@@ -180,6 +180,7 @@ data/<réseau>/index-<h>.json      préfixes des identifiants, calendrier, ligne
 data/<réseau>/<h>.json            une partie : l’horaire d’une ligne, ou jusqu’à 128 arrêts
 data/<réseau>/routes-<h>.txt      toutes les lignes en un téléchargement (≈ 550 Ko)
 data/<réseau>/stops-<h>.txt       tous les arrêts, de même (≈ 400 Ko)
+data/<réseau>/….bin               ces deux fichiers, déjà compressés : ce que télécharge un navigateur récent
 ```
 
 Les arrêts où l’on ne peut que monter ou que descendre (`pickup_type`, `drop_off_type`) sont notés avec chaque trajet : ils n’apparaissent ni dans les départs ni dans les itinéraires là où c’est interdit.
@@ -194,26 +195,50 @@ Pour qu’un jour sans changement ne coûte rien, le contenu ne doit pas bouger 
 
 Mesuré sur les horaires réels de décembre 2026 : rien à télécharger du 27 au 28 ; après trois semaines d’absence et un changement de période, 580 Ko de lignes et 75 Ko d’arrêts. Sans publication précédente lisible, tout est reconstruit : c’est correct, mais chacun retélécharge tout une fois.
 
+Cloudflare compresse moins bien à la volée que `gzip -9` à la construction : d’où les `.bin`, décompressés par l’app (`DecompressionStream`) ; les `.txt` restent pour les vieux navigateurs. Les courses de la STIB, que son direct ne nomme pas, sont numérotées d’après leur heure (`timed`). Mesuré le 1er janvier 2027, toutes les lignes : TEC 633 → 571 Ko, STIB 220 → 129 Ko, De Lijn 939 → 593 Ko.
+
 ### Plusieurs réseaux
+
+Pour mettre les trois réseaux sur `halte.norlide.com` : publier d’abord le Worker `halte-live` (« Direct du site officiel »), vérifier que `https://halte.norlide.com/v2/stib/alert` répond, puis fusionner dans `main`. Dans l’ordre inverse, rien ne casse : la STIB et De Lijn n’ont que leurs horaires en attendant. Pour revenir en arrière : annuler la fusion ; les favoris sont gardés.
 
 `version.json` liste les réseaux publiés. L’app n’affiche que ceux choisis (`localStorage`, `letec.networks`, le TEC au départ) : un réseau désactivé ne télécharge rien. Avec un seul réseau publié, rien ne change à l’écran. Un arrêt hors du TEC porte son réseau dans les favoris et les adresses (`stib:1234`).
 
-- `tools/build_data.py` : `NETWORKS` décrit chaque réseau (GTFS, préfixes, forme des identifiants). Sans `--network`, seul le TEC est construit : c’est ce que fait GitHub.
+- `tools/build_data.py` : `NETWORKS` décrit chaque réseau (GTFS, préfixes, forme des identifiants). Sans `--network`, seul le TEC est construit ; GitHub construit les trois, pour `halte.norlide.com` comme pour le site de test.
 - `src/networks.ts` : choix, régions et mentions légales. `src/tables.ts` et `src/live.ts` : lecture du direct.
 - `server/networks/` : relais du direct des trois réseaux, qui n’envoie que ce qui a changé. Il lit celui du TEC (`server/cloudflare`) sans le modifier. Tout est décrit dans [docs/temps-reel.md](../docs/temps-reel.md), avec quoi faire si une API change.
 
+### Direct du site officiel
+
+Le Worker `halte-live` (`server/networks/wrangler.live.toml`) répond à `https://halte.norlide.com/v2/*`, et `https://halte.norlide.com/v1/status` dit comment il va. Il a le même code que le site de test, mais son propre cache, ses propres secrets et son propre compte d’appels : un essai sur le site de test ne peut pas le casser. Le workflow « Direct du site officiel » (`.github/workflows/direct.yml`) le publie depuis `main` seulement, quand `server/networks/` change et que ses tests passent.
+
+À régler une fois, avant la première fusion dans `main` :
+
+1. Avec le jeton du site de test (ci-dessous, étapes 1 et 2), qui sert aussi ici : `npm run publish:live`, depuis un ordinateur connecté à Cloudflare.
+2. **Cloudflare → Workers et Pages → `halte-live` → Paramètres → Variables et secrets** : les secrets `BMC_API_KEY` et `DELIJN_API_KEY`, les mêmes que pour `halte-test`. Sans le premier, le relais n’a droit qu’à 80 appels par jour.
+
 ### Site de test
 
-`https://halte-test.norlide.com/` montre le TEC, la STIB et De Lijn. C’est un Worker Cloudflare à part (`halte-test`, `server/networks/wrangler.toml`), sans lien avec ceux de `halte.norlide.com`. Ses horaires sont construits et envoyés depuis un ordinateur, jamais par GitHub :
+`https://halte-test.norlide.com/` montre le TEC, la STIB et De Lijn. C’est un Worker Cloudflare à part (`halte-test`, `server/networks/wrangler.toml`), à part de ceux de `halte.norlide.com` : rien de ce qui y est publié ne touche le site officiel. Le workflow « Horaires du site de test » (`.github/workflows/horaires-test.yml`) télécharge chaque nuit les trois GTFS et remet en ligne la tête de la branche `test/stib-delijn`, ou de `main` quand cette branche n’existe plus.
+
+- Un réseau injoignable (après trois essais), illisible ou sans service à venir garde ses horaires en ligne ; les autres sont mis à jour, puis le workflow échoue pour que GitHub prévienne. Si aucun n’est nouveau, ou si le site lui-même est illisible à ce moment-là, rien n’est publié.
+- De Lijn numérote ses services autrement d’une archive à l’autre : `tools/build_data.py` les nomme d’après leurs jours (`renumbered`), pour que les lignes inchangées gardent leur fichier.
+
+À régler une fois :
+
+1. **Cloudflare → Mon profil → Jetons API** : un jeton du modèle « Modifier Cloudflare Workers », limité à ce compte et à la zone `norlide.com` (le Worker `halte-test` a un domaine personnalisé et un Durable Object).
+2. **GitHub → Settings → Secrets and variables → Actions** : ce jeton dans `CLOUDFLARE_TEST_API_TOKEN`. `CLOUDFLARE_ACCOUNT_ID` sert déjà au site officiel.
+3. Le fichier du workflow doit être sur `main` : GitHub ne lance les horaires, et le bouton **Run workflow**, que depuis la branche par défaut. Ce fichier seul ne change rien à `halte.norlide.com`.
+
+À la main, depuis un ordinateur :
 
 ```sh
 npm run data:test     # télécharge les trois GTFS, écrit public/data (ignoré par Git)
 npm run publish:test  # construit le site et le met en ligne
 ```
 
-Sous Windows, remplacer `python3` par `python`. À refaire quand les horaires changent : rien ne les renouvelle seul.
+Sous Windows, remplacer `python3` par `python`.
 
-Le direct y est éteint par défaut : un bouton l’allume pour 30 minutes, TEC compris. Le relais de la STIB et de De Lijn est indépendant de celui de Halte. Il a sa propre copie de la clé Belgian Mobility, le secret `BMC_API_KEY` du Worker `halte-test` : 8 appels par minute et 4 000 par jour au plus. Sans clé, 80 par jour.
+Le direct y est éteint par défaut : un bouton l’allume pour 30 minutes, TEC compris. Le relais de la STIB et de De Lijn est indépendant de celui du TEC. Il a sa propre copie de la clé Belgian Mobility, le secret `BMC_API_KEY` du Worker `halte-test` : 8 appels par minute et 200 par jour au plus, soit environ 50 minutes de direct de la STIB, car le site officiel utilise la même clé. Avec une clé à lui, augmenter `BMC_DAILY_CALLS` dans `server/networks/wrangler.toml`. Sans clé, 80 par jour.
 
 Les trajets de De Lijn viennent de sa propre API (`data.delijn.be`, produit « De Lijn GTFS Realtime ») quand le secret `DELIJN_API_KEY` est là : ils ne comptent alors plus dans le quota de Belgian Mobility, qui prend le relais si cette API échoue ou nomme les trajets autrement que l’horaire. Elle donne aussi la position des véhicules. Cadences, format et limites : [docs/temps-reel.md](../docs/temps-reel.md). Les perturbations restent chez Belgian Mobility. `/v1/status` dit d’où vient la dernière réponse, avec le nombre de trajets et de positions de véhicules reçus.
 
