@@ -1,7 +1,7 @@
 // Vehicles without GPS, placed from the timetable ("position estimée", the icon with a clock), as in the Android
 // app (TecScheduledVehicle.kt): between the two stops they run between, by time, but in a straight line (the site has
 // no line shapes).
-import { still } from "./calm.ts";
+import { allStill } from "./calm.ts";
 import { compactRoute, distanceMeters, fullTripId, routeHere, runs, type CompactTrip, type Meta, type Stops } from "./data.ts";
 import type { Vehicle } from "./gtfsrt.ts";
 import type { RealTimes } from "./ontime.ts";
@@ -25,13 +25,14 @@ export class DayTrips {
   /** How many lines have been read. */
   get size() { return this.lines.size; }
 
-  /** Reads these lines, those whose timetable is here, a few milliseconds at a time: the page stays fluid. */
-  async add(routes: Iterable<number>) {
+  /** Reads these lines, those whose timetable is here, a few milliseconds at a time: the page stays fluid. Stops
+   *  when `over`: the drawing that took over reads the rest. */
+  async add(routes: Iterable<number>, over?: AbortSignal) {
     let since = performance.now();
     for (const route of routes) {
       if (this.lines.has(route) || !routeHere(route)) continue;
       this.lines.set(route, this.read(route));
-      if (performance.now() - since > 10) { await new Promise(resolve => setTimeout(resolve)); await still(); since = performance.now(); }
+      if (performance.now() - since > 10) { await new Promise(resolve => setTimeout(resolve)); await allStill(over); if (over?.aborted) return; since = performance.now(); }
     }
   }
 

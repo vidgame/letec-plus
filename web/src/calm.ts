@@ -1,38 +1,69 @@
-// Scrolling comes first: drawing the map again, or a list under the finger, freezes a fast scroll on a phone. What can
-// wait does so until the page is still; the map does not draw at all behind a page that covers it.
+// The finger comes first: working out the vehicles, drawing the map again or a list, freezes a fast scroll or a map being
+// moved. What can wait does so until they are still; the map does not draw at all behind a page that covers it.
 
 /** Longer than the time between two flicks of a fast scroll. */
 const QUIET_MS = 400;
-/** A finger resting on the page, which sends nothing: not held against the updates for ever. */
+/** A finger resting on the screen, which sends nothing: not held against the updates for ever. */
 const RESTING_MS = 2000;
-let moving = false, timer: ReturnType<typeof setTimeout> | undefined, waiting: (() => void)[] = [];
 
-function busyFor(ms: number) {
-  moving = true;
-  clearTimeout(timer);
-  timer = setTimeout(() => {
-    moving = false;
-    const ready = waiting;
-    waiting = [];
-    for (const go of ready) go();
-  }, ms);
+class Motion {
+  moving = false;
+  private touching = false;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private waiting: (() => void)[] = [];
+
+  /** It moves now: scrolls, goes on by itself after the finger, or flies to what it has to show. */
+  moved() {
+    this.moving = true;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.moving = false;
+      const ready = this.waiting;
+      this.waiting = [];
+      for (const go of ready) go();
+    }, this.touching ? RESTING_MS : QUIET_MS);
+  }
+
+  /** Watches the fingers on `box`. */
+  watch(box: HTMLElement) {
+    for (const [type, touching] of [["touchstart", true], ["touchmove", true], ["touchend", false], ["touchcancel", false]] as const) {
+      box.addEventListener(type, () => { this.touching = touching; this.moved(); }, { capture: true, passive: true });
+    }
+  }
+
+  /** Once it no longer moves; at once when it does not, or when `left` says that nobody waits any more. */
+  still(left?: AbortSignal): Promise<void> {
+    if (!this.moving || left?.aborted) return Promise.resolve();
+    return new Promise(resolve => {
+      this.waiting.push(resolve);
+      left?.addEventListener("abort", () => resolve(), { once: true });
+    });
+  }
 }
 
-/** Watches the fingers on `box` and what scrolls inside it. */
-export function watchScroll(box: HTMLElement) {
+const page = new Motion(), map = new Motion();
+
+/** Watches the panel, with what scrolls inside it, and the map. */
+export function watchMotion(panel: HTMLElement, mapBox: HTMLElement) {
+  page.watch(panel);
+  map.watch(mapBox);
   // Capture: a scroll does not bubble.
-  const watch = (type: string, then: () => void) => box.addEventListener(type, then, { capture: true, passive: true });
-  let touching = false;
-  watch("touchstart", () => { touching = true; busyFor(RESTING_MS); });
-  watch("touchmove", () => busyFor(RESTING_MS));
-  for (const type of ["touchend", "touchcancel"]) watch(type, () => { touching = false; busyFor(QUIET_MS); });
-  watch("scroll", () => busyFor(touching ? RESTING_MS : QUIET_MS));
+  panel.addEventListener("scroll", () => page.moved(), { capture: true, passive: true });
 }
 
-export const scrolling = () => moving;
+/** The map moves, whoever moves it (map.ts). */
+export const mapMoved = () => map.moved();
 
-/** Once nothing scrolls any more; at once when nothing does. */
-export const still = (): Promise<void> => moving ? new Promise(resolve => { waiting.push(resolve); }) : Promise.resolve();
+/** For the lists of a page: once it no longer scrolls, or is left (to be checked then). */
+export const still = (left: AbortSignal) => page.still(left);
+
+/** For the vehicles: once neither the page nor the map moves, or when `over` says that a newer drawing took over. */
+export async function allStill(over?: AbortSignal) {
+  while (moving() && !over?.aborted) { await page.still(over); await map.still(over); }
+}
+
+/** Whether the page or the map moves, or may be about to. */
+export const moving = () => page.moving || map.moving;
 
 /** Phones: a page, or the sheet at full height, hides the whole map. */
 export const mapCovered = () => window.innerWidth < 800 && document.body.dataset.sheet === "full" && !document.body.classList.contains("home");
