@@ -696,6 +696,24 @@ function setupLegend() {
   document.addEventListener("pointerdown", e => { if (!box.hidden && !(e.target as Element).closest?.("#legend, #live")) show(false); });
 }
 
+/** The options of the map, behind one button on phones: the vehicles, the detailed map, the networks. */
+function setupMapMenu() {
+  const button = $("#map-options"), tools = $("#map-tools"), detailed = $("#detailed-chip");
+  const show = (on: boolean) => { tools.classList.toggle("menu", on); button.setAttribute("aria-expanded", String(on)); };
+  const open = () => tools.classList.contains("menu");
+  button.addEventListener("click", () => show(!open()));
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && open()) { show(false); button.focus(); } });
+  document.addEventListener("pointerdown", e => { if (open() && !(e.target as Element).closest?.("#map-menu, #map-options")) show(false); });
+  $("#networks-chip").addEventListener("click", () => show(false));
+  detailed.setAttribute("aria-pressed", String(detailedMap()));
+  detailed.addEventListener("click", () => chooseDetailed(!detailedMap()));
+}
+function chooseDetailed(on: boolean) {
+  setDetailedMap(on);
+  $("#detailed-chip").setAttribute("aria-pressed", String(on));
+  appMap.detailed(on);
+}
+
 /** Column titles above a list of stops. */
 const TIMELINE_HEAD = `<div class="tl-head" aria-hidden="true"><span>${tr("Horaire")}</span><span>${tr("Arrêt")}</span></div>`;
 
@@ -1887,9 +1905,7 @@ async function optionsView() {
     if (lang && lang !== LANG) changeLanguage(lang, APP, hash());
   });
   $<HTMLInputElement>("#opt-detailed").addEventListener("change", e => {
-    const on = (e.target as HTMLInputElement).checked;
-    setDetailedMap(on);
-    appMap.detailed(on);
+    chooseDetailed((e.target as HTMLInputElement).checked);
   });
   for (const [id, key] of [["#opt-alerts", "alerts"], ["#opt-auto", "automatic"]] as const) {
     $<HTMLInputElement>(id).addEventListener("change", e => {
@@ -2972,6 +2988,7 @@ async function start() {
   layout(hash().slice(1).split("/")[0]);
   setupSearch();
   setupPanel();
+  setupMapMenu();
   // Before any view shows them.
   meta().then(m => renewFavouriteLines(id => lineById(m, id)?.id)).catch(() => {});
   // The gear opens the settings, and closes them when they are open (back to where the user was).

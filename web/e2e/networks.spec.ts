@@ -33,6 +33,9 @@ async function published(page: Page, chosen: string[] | null = ["tec"]) {
   return asked;
 }
 
+/** On a phone, the vehicles and the networks are behind a button. */
+const openOptions = async (page: Page) => { const button = page.locator("#map-options"); if (await button.isVisible()) await button.click(); };
+
 // A file still on its way when a test ends (the offline download goes on by itself) is no failure of that test.
 test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
 
@@ -149,6 +152,7 @@ test("the vehicles hidden on the map: the pages keep their live times", async ({
   await open(page);
   const button = page.locator("#vehicles-chip");
   await expect(page.locator("#live")).toContainText("1 véhicule en direct");
+  await openOptions(page);
   await button.click();
   await expect(button).toHaveAttribute("aria-pressed", "false");
   await page.reload();
@@ -177,6 +181,7 @@ test("without the relay of the other networks, the TEC stays live and they keep 
 test("the networks page: what each one weighs, one of them always on", async ({ page }) => {
   await published(page);
   await open(page);
+  await openOptions(page);
   await page.locator("#networks-chip").click();
   const card = (name: string) => page.locator(".net-card").filter({ hasText: name });
   await expect(card("De Lijn")).toContainText("Position en direct des véhicules");
@@ -300,23 +305,33 @@ test("nothing chosen yet, with the data saver: no network, no vehicle, and the p
   await expect(page.locator(".badge.net-delijn").first()).toContainText("1");
 });
 
-test("on a phone, the vehicles and the networks are one button in two parts", async ({ page }, { project }) => {
+test("on a phone, one button opens the options of the map", async ({ page }, { project }) => {
   test.skip(project.name !== "phone", "the phone's layout");
   await published(page);
   await open(page);
-  // The button answers once the map is there.
+  // The options answer once the map is there.
   await expect(page.locator("#map canvas").first()).toBeVisible();
-  await page.locator("#live").click();
-  await expect(page.locator("#legend")).toBeVisible();
-  for (const width of [412, 320]) {
-    await page.setViewportSize({ width, height: 800 });
-    const [vehicles, networks, size] = await Promise.all(["#vehicles-chip", "#networks-chip", "#map-size"].map(async id => (await page.locator(id).boundingBox())!));
-    expect(networks.y).toBe(vehicles.y);
-    expect(Math.abs(networks.x - vehicles.x - vehicles.width)).toBeLessThan(1);
-    expect(networks.x + networks.width).toBeLessThanOrEqual(size.x - 8);
-  }
-  await page.locator("#vehicles-chip").click();
-  await expect(page.locator("#vehicles-chip")).toHaveAttribute("aria-pressed", "false");
-  await page.locator("#networks-chip").click();
+  const button = page.getByRole("button", { name: "Carte", exact: true }), menu = page.locator("#map-menu");
+  await expect(menu).toBeHidden();
+  await button.click();
+  const vehicles = menu.getByRole("button", { name: "Véhicules" }), detailed = menu.getByRole("button", { name: "Carte détaillée" });
+  await vehicles.click();
+  await expect(vehicles).toHaveAttribute("aria-pressed", "false");
+  const style = page.waitForRequest(/openfreemap\.org\/styles\/liberty/);
+  await detailed.click();
+  await style;
+  await expect(detailed).toHaveAttribute("aria-pressed", "true");
+  const { violations } = await new AxeBuilder({ page }).include("#map-tools").analyze();
+  expect(violations.map(v => v.id)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(button).toBeFocused();
+  // A tap beside it closes it too.
+  await button.click();
+  await page.mouse.click(200, 600);
+  await expect(menu).toBeHidden();
+  await button.click();
+  await menu.getByRole("link", { name: "Réseaux" }).click();
   await expect(page.locator("#view h2")).toHaveText("Réseaux");
+  await expect(menu).toBeHidden();
 });
