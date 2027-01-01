@@ -55,7 +55,7 @@ export function watchMotion(panel: HTMLElement, mapBox: HTMLElement) {
 export const mapMoved = () => map.moved();
 
 /** For the lists of a page: once it no longer scrolls, or is left (to be checked then). */
-export const still = (left: AbortSignal) => page.still(left);
+export const still = (left?: AbortSignal) => page.still(left);
 
 /** For the vehicles: once neither the page nor the map moves, or when `over` says that a newer drawing took over. */
 export async function allStill(over?: AbortSignal) {

@@ -721,6 +721,8 @@ const journeyState: {
   arrive?: boolean; by?: number;
   /** The journey advised, so that it stays first through small changes of the live times. */
   first?: string;
+  /** The order the list was last drawn in: kept for whoever is reading further down. */
+  order?: string[];
 } = { sort: "best" };
 /** What was in the two fields when a network was added (activate). */
 let typed: { from: string; to: string; active: "from" | "to" } | undefined;
@@ -1214,7 +1216,7 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
     const buses = results.filter(j => j.legs.length);
     journeyState.results = results;
     journeyState.date = date;
-    journeyState.open = journeyState.first = undefined;
+    journeyState.open = journeyState.first = journeyState.order = undefined;
     // Late in the evening, the first journeys found may be tomorrow's.
     journeyState.by = arrive ? h * 60 + mi : undefined;
     journeyState.note = arrive ? tr("Pour arriver au plus tard à {0} : les départs les plus tardifs d’abord.", clock(h * 60 + mi))
@@ -1281,6 +1283,49 @@ const SORTS: [Sort, string][] = [
 /** The follow-up is for a journey about to start (within six hours), not for one days ahead. */
 const followable = (j: Journey) => !!journeyState.date && epochOf(journeyState.date, j.depart) - Date.now() < 6 * 3600_000;
 
+/** What each card of the journeys was drawn from. */
+const cardHtml = new WeakMap<Element, string>();
+/** Draws the cards of `html` in `box`, and gives those that are new. One that says the same stays the same element, and
+ *  the card being read stays where it is on the screen: the live times change the list while a finger scrolls it. */
+function drawCards(box: HTMLElement, html: string): Element[] {
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  const name = (e: Element) => (e as HTMLElement).dataset.key ?? e.className;
+  const top = view.getBoundingClientRect().top;
+  const read = view.scrollTop > 0 ? [...box.querySelectorAll<HTMLElement>("details")].find(d => d.getBoundingClientRect().bottom > top) : undefined;
+  const readAt = read?.getBoundingClientRect().top;
+  const before = new Map([...box.children].map(e => [name(e), e]));
+  const fresh: Element[] = [];
+  const cards = [...template.content.children].map(card => {
+    const old = before.get(name(card));
+    if (old && cardHtml.get(old) === card.outerHTML) return old;
+    cardHtml.set(card, card.outerHTML);
+    fresh.push(card);
+    return card;
+  });
+  const wanted = new Set(cards);
+  for (const node of [...box.childNodes]) if (!wanted.has(node as Element)) node.remove();
+  // Only what is not in its place moves.
+  let at = box.firstChild;
+  for (const card of cards) if (card === at) at = at.nextSibling; else box.insertBefore(card, at);
+  for (const d of box.querySelectorAll<HTMLDetailsElement>("details")) {
+    const open = d.dataset.key === journeyState.open;
+    if (d.open !== open) d.open = open;
+  }
+  const same = read && [...box.querySelectorAll<HTMLElement>("details")].find(d => d.dataset.key === read.dataset.key);
+  if (same) view.scrollTop += same.getBoundingClientRect().top - readAt!;
+  return fresh;
+}
+
+/** Opens this journey and closes the others, as on the phone, without moving it on the screen: one that closes above it
+ *  would otherwise send it out of sight. */
+function openJourney(d: HTMLDetailsElement) {
+  const before = d.getBoundingClientRect().top;
+  d.open = true;
+  d.parentElement!.querySelectorAll<HTMLDetailsElement>("details[open]").forEach(o => { if (o !== d) o.open = false; });
+  view.scrollTop += d.getBoundingClientRect().top - before;
+}
+
 function renderJourneys(m: Meta, s: Stops, updates?: Map<string, TripUpdate>, buses?: Map<string, Vehicle>) {
   const box = $("#journeys");
   const all = journeyState.results ?? [];
@@ -1291,17 +1336,26 @@ function renderJourneys(m: Meta, s: Stops, updates?: Map<string, TripUpdate>, bu
   sorts.hidden = all.length < 2;
   const arriveBy = journeyState.by !== undefined;
   const labels = SORTS.map(([key, label]): [Sort, string] => [key, arriveBy && key === "arrival" ? tr("Départ le plus tard") : label]);
-  sorts.innerHTML = labels.map(([key, label]) => `<button class="chip${journeyState.sort === key ? " on" : ""}" data-sort="${key}" aria-pressed="${journeyState.sort === key}">${esc(label)}</button>`).join("");
+  const chips = labels.map(([key, label]) => `<button class="chip${journeyState.sort === key ? " on" : ""}" data-sort="${key}" aria-pressed="${journeyState.sort === key}">${esc(label)}</button>`).join("");
+  // Not under the finger that slides them.
+  if (cardHtml.get(sorts) !== chips) { sorts.innerHTML = chips; cardHtml.set(sorts, chips); }
   // What to expect of each one moves with the live times: so does the order.
   const date = journeyState.date ?? brusselsNow().date, missing: Missed[] = [];
   if (updates) for (const j of all) if (j.legs.length) {
     const { start, risks, off } = journeyRisks(j, date, j.legs.map(l => legLive(m, s, l, updates, buses)), missing);
     j.outlook = outlookOf(j, start.chance, risks, off, risks.map(r => r.onward));
   }
-  const list = sortJourneys(all, journeyState.sort, journeyState.by).slice(0, 8);
+  let list = sortJourneys(all, journeyState.sort, journeyState.by).slice(0, 8);
   // The one advised gives way to another only when that one is clearly better: no swapping back and forth.
   const kept = list.findIndex(j => journeyKey(j) === journeyState.first);
   if (journeyState.sort === "best" && !arriveBy && kept > 0 && score(list[kept]) < score(list[0]) + 3) list.unshift(...list.splice(kept, 1));
+  // Further down the list, nothing changes places under the eyes: the new order waits for the return to the top.
+  const order = journeyState.order;
+  if (order && view.scrollTop > 0) {
+    const drawn = order.map(key => all.find(j => journeyKey(j) === key)).filter(j => j !== undefined);
+    if (drawn.length === list.length) list = drawn;
+  }
+  journeyState.order = list.map(journeyKey);
   journeyState.first = journeyState.sort === "best" && list.length ? journeyKey(list[0]) : undefined;
   const sortLabel = labels.find(([key]) => key === journeyState.sort)?.[1] ?? "";
   if (!list.length) {
@@ -1322,14 +1376,18 @@ function renderJourneys(m: Meta, s: Stops, updates?: Map<string, TripUpdate>, bu
   });
   if (missing.length) {
     const results = journeyState.results;
-    findNexts(m, s, missing, date).then(news => { if (news && box.isConnected && journeyState.results === results) renderJourneys(m, s, updates, buses); });
+    findNexts(m, s, missing, date).then(async news => {
+      if (!news) return;
+      await still();
+      if (box.isConnected && journeyState.results === results) renderJourneys(m, s, updates, buses);
+    });
   }
   /** Instead of a journey with a change, or its first vehicle, at risk (`risks`): the first to arrive without one, if it does better than missing the change. */
   const saferThan = (j: Journey, risks: Risk[]) => {
     const lost = Math.max(0, ...risks.filter(r => r.risky || r.chance >= DOUBT).map(r => r.lost ?? 0));
     return list.filter((o, i) => o !== j && !seen[i].cancelled && !seen[i].start.risky && !seen[i].risks.some(r => r.risky) && seen[i].costly < HIGH && o.arrive < j.arrive + lost).sort((a, b) => a.arrive - b.arrive)[0];
   };
-  box.innerHTML = list.map((j, n) => {
+  const fresh = drawCards(box, list.map((j, n) => {
     const key = journeyKey(j);
     const { lives, start, risks, total, costly, cancelled } = seen[n];
     const firstDep = lives[0]?.dep, lastArr = lives[lives.length - 1]?.arr;
@@ -1380,7 +1438,7 @@ function renderJourneys(m: Meta, s: Stops, updates?: Map<string, TripUpdate>, bu
         ${!j.legs.length ? "" : followable(j) ? `<button class="go-here" data-follow="${esc(key)}">${icon("directions")} ${tr("Lancer le suivi")}</button>`
           : `<p class="muted small">${tr("Le suivi pas à pas se lance au plus tôt 6 h avant le départ.")}</p>`}`;
     return `
-    <details class="journey" data-key="${esc(key)}"${journeyState.open === key ? " open" : ""}>
+    <details class="journey" data-key="${esc(key)}">
       <summary>
         <span class="grow"><b>${times}</b>
           <small>${duration((arriveLive ?? j.arrive) - (departLive ?? j.depart))} · ${changes(j)}${j.legs.length && walkTotal ? ` · ${tr("{0} min à pied", walkTotal)}` : ""}</small>
@@ -1392,40 +1450,50 @@ function renderJourneys(m: Meta, s: Stops, updates?: Map<string, TripUpdate>, bu
       <ol class="timeline jl">${steps.join("")}</ol>
       <p class="legend">${tr(j.legs.length ? "Sur la carte : une couleur par étape, les pointillés pour la marche, et les bus du trajet en direct." : "Sur la carte : une couleur par étape, les pointillés pour la marche.")}</p>
     </details>${n === 0 ? `<div class="jactions quick">${actions}</div>` : ""}`;
-  }).join("");
+  }).join(""));
 
   if (activeKey && activePart) {
     const details = [...box.querySelectorAll<HTMLElement>("details")].find(d => d.dataset.key === activeKey);
     (activeQuick ? box.querySelector(".quick") : details)?.querySelector<HTMLElement>(activePart)?.focus({ preventScroll: true });
   }
   const byKey = new Map(list.map(j => [journeyKey(j), j]));
-  box.querySelectorAll<HTMLDetailsElement>("details").forEach(d => d.addEventListener("toggle", () => {
-    if (!d.open) { if (journeyState.open === d.dataset.key) journeyState.open = undefined; return; }
-    journeyState.open = d.dataset.key;
-    // One open at a time, as on the phone.
-    box.querySelectorAll<HTMLDetailsElement>("details[open]").forEach(o => { if (o !== d) o.open = false; });
-    drawJourney(s, byKey.get(d.dataset.key!)!, from, to);
-  }));
-  box.querySelectorAll<HTMLButtonElement>("[data-map]").forEach(b => b.addEventListener("click", () => {
+  // The cards still there have theirs.
+  const added = <E extends HTMLElement>(what: string) => fresh.flatMap(card => [...(card.matches(what) ? [card] : []), ...card.querySelectorAll(what)]) as E[];
+  added<HTMLDetailsElement>("details").forEach(d => {
+    d.querySelector("summary")!.addEventListener("click", e => { if (!d.open) { e.preventDefault(); openJourney(d); } });
+    d.addEventListener("toggle", () => {
+      // Replaced, or closed by a redraw: nothing the user did.
+      if (!d.isConnected) return;
+      if (!d.open) { if (journeyState.open === d.dataset.key) journeyState.open = undefined; return; }
+      if (journeyState.open === d.dataset.key) return;
+      journeyState.open = d.dataset.key;
+      drawJourney(s, byKey.get(d.dataset.key!)!, from, to);
+    });
+  });
+  added<HTMLButtonElement>("[data-map]").forEach(b => b.addEventListener("click", () => {
     const key = b.dataset.map!;
     if (!wide()) setSheet("half");
     drawJourney(s, byKey.get(key)!, from, to);
     [...box.querySelectorAll<HTMLElement>("details")].find(d => d.dataset.key === key)?.scrollIntoView({ block: "start" });
   }));
-  box.querySelectorAll<HTMLButtonElement>("[data-safer]").forEach(b => b.addEventListener("click", () => {
+  added<HTMLButtonElement>("[data-safer]").forEach(b => b.addEventListener("click", () => {
     const other = [...box.querySelectorAll<HTMLDetailsElement>("details")].find(d => d.dataset.key === b.dataset.safer);
     if (!other) return;
-    other.open = true;
+    openJourney(other);
     other.querySelector("summary")!.focus({ preventScroll: true });
     other.scrollIntoView({ block: "start" });
   }));
-  box.querySelectorAll<HTMLButtonElement>("[data-follow]").forEach(b => b.addEventListener("click", () => {
+  added<HTMLButtonElement>("[data-follow]").forEach(b => b.addEventListener("click", () => {
     startFollow(byKey.get(b.dataset.follow!)!);
   }));
-  sorts.querySelectorAll<HTMLButtonElement>("[data-sort]").forEach(b => b.addEventListener("click", () => {
-    journeyState.sort = b.dataset.sort as Sort;
+  // One for the row, which stays from one drawing to the next: with the live times of the last.
+  sorts.onclick = e => {
+    const chip = (e.target as Element).closest<HTMLElement>("[data-sort]");
+    if (!chip) return;
+    journeyState.sort = chip.dataset.sort as Sort;
+    journeyState.order = undefined;
     renderJourneys(m, s, updates, buses);
-  }));
+  };
   // The open journey (or the first one) on the map.
   const shown = (journeyState.open && byKey.get(journeyState.open)) || list[0];
   if (!updates) drawJourney(s, shown, from, to);
