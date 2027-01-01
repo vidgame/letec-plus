@@ -110,12 +110,14 @@ async function packed(event) {
   const type = response.headers.get("Content-Type") || "application/json";
   // Handed over as it comes: the page tells a slow connection from a silent one (src/download.ts).
   const parts = [], reader = response.body.getReader();
-  let finish;
+  let finish, left = false;
   event.waitUntil(new Promise(resolve => { finish = resolve; }));
   return new Response(new ReadableStream({
     async pull(page) {
       try {
         const { done, value } = await reader.read();
+        // A page that leaves ends the reading too: what came until then is not the file.
+        if (left) return;
         if (!done) { parts.push(value); page.enqueue(value); return; }
         // Stored before the end: a page that downloads every file and then measures the cache sees all of them.
         await storePacked(cache, request, new Blob(parts), type);
@@ -123,7 +125,7 @@ async function packed(event) {
       } catch (error) { page.error(error); }
       finish();
     },
-    cancel(reason) { finish(); return reader.cancel(reason); },
+    cancel(reason) { left = true; finish(); return reader.cancel(reason); },
   }), { headers: { "Content-Type": type } });
 }
 

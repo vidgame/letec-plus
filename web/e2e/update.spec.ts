@@ -59,6 +59,45 @@ test.describe("with the service worker", () => {
     }).toPass();
   });
 
+  for (const damage of ["empty", "cut short"]) test(`files kept ${damage} on the device: downloaded again, and the page works`, async ({ page, context }) => {
+    await page.clock.setFixedTime(NOW);
+    await answerOutside(context);
+    await page.goto("./#ln");
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.reload();
+    // The list, the stops and the lines.
+    await expect.poll(async () => (await cached(page)).filter(name => name !== "version.json").length, { timeout: 15_000 }).toBeGreaterThan(2);
+    const damaged = await page.evaluate(async damage => {
+      const cache = await caches.open("letec-data-v2"), names: string[] = [];
+      for (const key of await cache.keys()) if (!key.url.endsWith("version.json")) {
+        const kept = (await cache.match(key))!, packed = kept.headers.has("X-Letec-Packed");
+        const gzip = (b: Blob) => b.stream().pipeThrough(new CompressionStream("gzip"));
+        const content = await new Response(packed ? kept.body!.pipeThrough(new DecompressionStream("gzip")) : kept.body).blob();
+        const part = content.slice(0, damage === "empty" ? 0 : content.size >> 1);
+        await cache.put(key, new Response(packed ? gzip(part) : part, { headers: kept.headers }));
+        names.push(key.url);
+      }
+      return names.length;
+    }, damage);
+    expect(damaged).toBeGreaterThan(2);
+    await page.goto("./#p/0");
+    await page.reload();
+    await expect(page.locator("#deps a.dep").first()).toContainText("10:0", { timeout: 15_000 });
+    // The copies are good again.
+    await expect.poll(() => page.evaluate(async () => {
+      const cache = await caches.open("letec-data-v2");
+      const good = await Promise.all((await cache.keys()).map(async key => {
+        const kept = (await cache.match(key))!, packed = kept.headers.has("X-Letec-Packed") || key.url.endsWith(".bin");
+        try {
+          const text = await new Response(packed ? kept.body!.pipeThrough(new DecompressionStream("gzip")) : kept.body).text();
+          if (!key.url.endsWith(".bin")) JSON.parse(text);
+          return text.length > 0;
+        } catch { return false; }
+      }));
+      return good.length > 2 && good.every(Boolean);
+    }), { timeout: 15_000 }).toBe(true);
+  });
+
   test("the half-hourly check keeps the timetable this page still runs on", async ({ page, context }) => {
     await open(page, "#ln");
     await page.evaluate(() => navigator.serviceWorker.ready);
