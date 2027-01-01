@@ -2377,8 +2377,13 @@ const sheetHeights = (): Record<Sheet, number> => ({
   half: Math.round(window.innerHeight * (document.body.classList.contains("trip") ? 0.44 : 0.54)),
   full: window.innerHeight,
 });
+let sliding: ReturnType<typeof setTimeout> | undefined;
 function setSheet(state: Sheet) {
   const covered = mapCovered();
+  // The time of its transition (styles.css).
+  $("#panel").classList.add("sliding");
+  clearTimeout(sliding);
+  sliding = setTimeout(() => $("#panel").classList.remove("sliding"), 300);
   document.body.dataset.sheet = state;
   // The vehicles were not drawn meanwhile.
   if (covered && !mapCovered()) refreshVehicles().catch(() => {});
