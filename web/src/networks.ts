@@ -26,22 +26,6 @@ export function chooseNetwork(id: string, on: boolean): boolean {
   return chosenNetworks().includes(id) === on;
 }
 
-const LIVE_KEY = "letec.live";
-const LIVE_MINUTES = 30;
-/** On the test site, live data only runs on request, and stops by itself. Everywhere else it is always on. */
-export const LIVE_ON_REQUEST = typeof location !== "undefined" && location.hostname === "halte-test.norlide.com";
-export const liveOn = () => !LIVE_ON_REQUEST || liveUntil() > 0;
-/** On request: until when, 0 when it is off. */
-export function liveUntil(): number {
-  try {
-    const until = Number(localStorage.getItem(LIVE_KEY));
-    return until > Date.now() ? until : 0;
-  } catch { return 0; }
-}
-export function setLive(on: boolean) {
-  try { if (on) localStorage.setItem(LIVE_KEY, String(Date.now() + LIVE_MINUTES * 60_000)); else localStorage.removeItem(LIVE_KEY); } catch { /* stays off */ }
-}
-
 export const runsAround = (id: string, lat: number, lon: number) => {
   const area = AREAS[id];
   return !area || (lat >= area[0] && lon >= area[1] && lat <= area[2] && lon <= area[3]);

@@ -6,7 +6,7 @@ import { meta, routesRead, stops, version } from "./data.ts";
 import { decodeFeed, type Alert, type Feed, type TripUpdate, type Vehicle } from "./gtfsrt.ts";
 import { tr } from "./i18n.ts";
 import { lijnPositions, lijnUpdates, lijnVehicles, notices, stibUpdates, stibVehicles, type LijnPlaces, type LijnTrips, type Notices, type StibVehicles, type StibWaiting } from "./live.ts";
-import { liveOn, TEC } from "./networks.ts";
+import { TEC } from "./networks.ts";
 import type { LiveAnswers } from "./ontime.ts";
 import { RELAY } from "./relay.ts";
 import * as read from "./tables.ts";
@@ -45,17 +45,10 @@ const TEC_DIRECT = 10 * 60_000;
 interface Entry<T> { at: number; data?: T; tables?: read.Tables; pending?: Promise<T | undefined>; retryAt: number; error?: string }
 const cache = new Map<Name, Entry<Answers[Name]>>();
 
-export const OFF = tr("Direct éteint");
-
 /** Latest data, asked again when older than its freshness window. Undefined while the relay is unreachable. */
 async function ask<N extends Name>(name: N): Promise<Answers[N] | undefined> {
   const entry = (cache.get(name) ?? { at: 0, retryAt: 0 }) as Entry<Answers[N]>;
   cache.set(name, entry as Entry<Answers[Name]>);
-  if (!liveOn()) {
-    Object.assign(entry, { data: undefined, tables: undefined, at: 0, error: OFF });
-    indexed = undefined;
-    return undefined;
-  }
   const now = Date.now(), tec = name.startsWith("tec/"), [network, endpoint] = name.split("/") as [string, Endpoint];
   if (entry.data && now - entry.at < freshFor(network)[endpoint]) return entry.data;
   if (now < entry.retryAt) return entry.data;
