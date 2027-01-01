@@ -222,6 +222,24 @@ async function keptBundle(n: NetworkFiles, kind: Kind) {
   }).catch(() => { /* as if there were none */ });
 }
 
+/** In the planner's worker: the parts the page has, or is getting with a whole network (main.ts). */
+let neighbour: ((network: string, hashes: string[]) => Promise<[string, string][]>) | undefined;
+export const setNeighbour = (ask: typeof neighbour) => { neighbour = ask; };
+/** Those of these parts that are here, with their text. */
+const partsHere = (hashes: string[]) => hashes.flatMap((h): [string, string][] => texts.has(h) ? [[h, texts.get(h)!]] : []);
+
+/** For the planner's worker: the text of these lines, when a download of the whole network brings them. Waited for when it is
+ *  on its way, started now when `soon` says that this page is about to need it. */
+export async function linesFromWhole(network: string, hashes: string[], soon: boolean): Promise<[string, string][]> {
+  const n = (await networks()).find(x => x.id === network);
+  if (n && hashes.some(h => !texts.has(h))) {
+    const running = pending.get(bundleName(n, "routes", n.raw.bundles.routes));
+    // Its failure is for the one who asked for it: the worker then asks for the lines one by one.
+    await (running ?? (soon ? ensure(n, "routes") : undefined))?.catch(() => {});
+  }
+  return partsHere(hashes);
+}
+
 export const partHere = (hash: string) => texts.has(hash);
 /** A part already here. */
 export const part = <T>(hash: string) => JSON.parse(texts.get(hash)!) as T;
@@ -232,7 +250,12 @@ export async function ensure(n: NetworkFiles, kind: Kind, hashes = hashesOf(n, k
   if (!left().length) return;
   await keptBundle(n, kind);
   let missing = left();
-  if (missing.length > 1 && missing.length * 2 > new Set(hashesOf(n, kind)).size) {
+  if (missing.length && neighbour && kind === "routes") {
+    for (const [hash, text] of await neighbour(n.id, missing).catch(() => [])) texts.set(hash, text);
+    missing = left();
+  }
+  // One download rather than dozens, each with its own wait: from a third of the network on.
+  if (missing.length > 1 && missing.length * 3 > new Set(hashesOf(n, kind)).size) {
     try {
       await readBundle(n, kind, n.raw.bundles[kind]);
     } catch (error) {

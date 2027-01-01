@@ -60,6 +60,19 @@ const DIRECT_TTL = 8;
  *  the second has to wait, and the third twice as long. Up to this many seconds in all, it is done here rather than
  *  answering that it failed. */
 const SHORT_WAIT = 12;
+/** What is kept ready without waiting for anyone (WARM_SECONDS in wrangler.toml: how often this Worker wakes up), and how old
+ *  it may get, in seconds. Cloudflare puts a Worker nobody calls to sleep after 10 s and forgets its memory: the answers are
+ *  also kept in its storage. The TEC's relay allows 4 calls a minute for everybody, the Android app too: one of its feeds at
+ *  each waking, never two, which leaves it half of them. */
+const READY = { "tec/vehicle-position": 60, "tec/trip-update": 60, "tec/alert": 600, "/v1/delijn/trip-update": 60, "/v1/delijn/alert": 900,
+  "/v1/stib/vehicle-position": 60, "/v1/stib/trip-update": 60, "/v1/stib/alert": 900 };
+/** Calls a day to Belgian Mobility that keeping its feeds ready takes: not done by a Worker that is allowed fewer. */
+const READY_CALLS = 4500;
+/** An answer younger than RECENT is given when a new one takes longer than PATIENCE, which then serves the next one who asks. */
+const RECENT = 90_000, PATIENCE = 1000;
+/** Stored at most this often when people ask, and in no more bytes than one value may hold. */
+const SAVE_EVERY = 25_000, SAVE_BYTES = 1_900_000;
+const through = async (body, stream) => new Uint8Array(await new Response(new Blob([body]).stream().pipeThrough(stream)).arrayBuffer());
 const DE_LIJN_API = "https://api.delijn.be/gtfs/v3/realtime?canceled=true&delay=true&position=true";
 const HOSTS = { key: "api-management-opendata-production", free: "api-management-discovery-production" };
 
@@ -91,12 +104,68 @@ export class NetworksRelay {
     this.states = new Map();
     /** By feed: how its last reading went, for /v1/status. */
     this.health = new Map();
+    /** By feed: the reading of its stored answer, done once, and when it was last stored. */
+    this.recalled = new Map();
+    this.saved = new Map();
     state.blockConcurrencyWhile(async () => {
       try {
         this.calls = (await state.storage.get("calls")) ?? [];
         this.paths = await state.storage.get("paths");
+        if (this.env.WARM_SECONDS && !(await state.storage.getAlarm())) await state.storage.setAlarm(Date.now() + 1000);
       } catch (error) { console.error("Stockage indisponible", error); }
     });
+  }
+
+  /** Wakes up by itself, to keep ready what the next visitor will ask for. */
+  async alarm() {
+    try {
+      await this.keepReady();
+    } catch (error) { console.error("Direct gardé prêt", error); } finally {
+      if (this.env.WARM_SECONDS) await this.state.storage.setAlarm(Date.now() + this.env.WARM_SECONDS * 1000);
+    }
+  }
+
+  async keepReady() {
+    const late = [];
+    for (const [path, seconds] of Object.entries(READY)) {
+      const age = (Date.now() - ((await this.recall(path))?.at ?? 0)) / 1000 / seconds;
+      if (age >= 0.75) late.push({ path, age });
+    }
+    const tec = late.filter(x => x.path.startsWith("tec/")).sort((a, b) => b.age - a.age)[0];
+    const roomy = this.access === "key" && this.budget[1][0] >= READY_CALLS;
+    await Promise.all(late.map(({ path }) => {
+      if (path.startsWith("tec/")) return path === tec.path && this.env.TEC ? this.renew(path) : undefined;
+      if (roomy) return this.renew(path);
+      // De Lijn's own API only: it does not count.
+      return path === TRIPS ? this.fromDeLijn() : undefined;
+    }));
+  }
+
+  /** The last answer of a feed, from the storage after a sleep. */
+  async recall(path) {
+    if (this.cache.has(path)) return this.cache.get(path);
+    if (!this.recalled.has(path)) this.recalled.set(path, (async () => {
+      try {
+        const stored = await this.state.storage.get(`feed ${path}`);
+        if (stored && !this.cache.has(path)) this.cache.set(path, JSON.parse(new TextDecoder().decode(await through(stored, new DecompressionStream("gzip")))));
+      } catch (error) { console.error("Réponse gardée illisible", path, error); }
+    })());
+    await this.recalled.get(path);
+    return this.cache.get(path);
+  }
+
+  /** Keeps an answer, in memory and in the storage. */
+  async keep(path, result) {
+    const feed = FEEDS.get(path), last = await this.recall(path), plain = ({ t, ...rest }) => JSON.stringify(rest);
+    // Disruptions hardly change: the same ones keep their number, for the apps that have them already.
+    result.id = last?.id && feed.ttl.key >= 300 && plain(last.made) === plain(result.made) ? last.id : result.at;
+    this.cache.set(path, result);
+    if (!this.env.WARM_SECONDS || result.at - (this.saved.get(path) ?? 0) < SAVE_EVERY) return;
+    this.saved.set(path, result.at);
+    try {
+      const body = await through(JSON.stringify(result), new CompressionStream("gzip"));
+      if (body.length <= SAVE_BYTES) await this.state.storage.put(`feed ${path}`, body);
+    } catch (error) { console.error("Réponse non enregistrée", path, error); }
   }
 
   /** What this Worker may call: with a key, its own share of the day when it has one. */
@@ -110,37 +179,53 @@ export class NetworksRelay {
   async fetch(request) {
     const { pathname, searchParams } = new URL(request.url);
     if (pathname === "/v1/status") {
+      const ages = {};
+      for (const path of FEEDS.keys()) { const kept = await this.recall(path); if (kept) ages[path] = Math.round((Date.now() - kept.at) / 1000); }
       return Response.json({ access: this.access, calls_24h: this.calls.filter(at => at > Date.now() - DAY).length,
         delijn: this.env.DELIJN_API_KEY ? this.direct ?? "not asked yet" : "no key",
-        feeds: Object.fromEntries(this.health) }, { headers });
+        ages, feeds: Object.fromEntries(this.health) }, { headers });
     }
     const [feed, make] = TABLES.get(pathname) ?? [pathname];
+    const put = result => {
+      let kept = this.states.get(pathname);
+      if (!kept) this.states.set(pathname, kept = { list: new tables.States() });
+      if (kept.from !== result) {
+        kept.list.add(result.made.t, make(result.made, result.vehicles ?? []), result.id);
+        kept.from = result;
+      }
+      return kept;
+    };
+    // After a sleep, the answer the app may already have: only what changed since is then sent.
+    const before = make && !this.states.has(pathname) ? await this.recall(feed) : undefined;
+    if (before) put(before);
     const result = await this.load(feed);
     if (!result.made) return unavailable(result.status, result.retry);
     if (!make) return this.answer(JSON.stringify(result.made));
-    let kept = this.states.get(pathname);
-    if (!kept) this.states.set(pathname, kept = { list: new tables.States() });
-    if (kept.from !== result) {
-      kept.list.add(result.made.t, make(result.made, result.vehicles ?? []));
-      kept.from = result;
-    }
-    return this.answer(kept.list.answer(Number(searchParams.get("since"))));
+    return this.answer(put(result).list.answer(Number(searchParams.get("since"))));
   }
 
   /** An answer still fresh, a new one, or the last one for ten minutes; {status, retry} without any. */
   async load(pathname) {
-    const feed = FEEDS.get(pathname), kept = this.cache.get(pathname);
+    const feed = FEEDS.get(pathname), kept = await this.recall(pathname);
     if (kept && Date.now() - kept.at < (kept.ttl ?? feed.ttl[this.access]) * 1000) return kept;
-    // One call for everyone who waits for the same feed.
-    let pending = this.pending.get(pathname);
-    if (!pending) {
-      pending = this.refresh(pathname, feed).finally(() => this.pending.delete(pathname));
-      this.pending.set(pathname, pending);
-    }
-    const result = await pending;
+    const pending = this.renew(pathname);
+    let timer;
+    const result = !kept || Date.now() - kept.at > RECENT ? await pending
+      : await Promise.race([pending, new Promise(resolve => { timer = setTimeout(resolve, PATIENCE, kept); })]);
+    clearTimeout(timer);
     if (result.made) return result;
     // The app itself tells how old the data is, and stops showing it as live after ten minutes.
     return kept && Date.now() - kept.at < 10 * MINUTE ? kept : result;
+  }
+
+  /** One call for everyone who waits for the same feed. */
+  renew(path) {
+    let pending = this.pending.get(path);
+    if (!pending) {
+      pending = this.refresh(path, FEEDS.get(path)).finally(() => this.pending.delete(path));
+      this.pending.set(path, pending);
+    }
+    return pending;
   }
 
   answer(body) {
@@ -156,7 +241,7 @@ export class NetworksRelay {
       const answer = feed.tec ? { bytes: await this.fromTec(feed) } : await this.call(feed.source, feed.limit);
       if (answer.wait) return { status: 429, retry: answer.wait / 1000 };
       const made = feed.make(answer.bytes, Math.floor(Date.now() / 1000), this.paths?.lines), result = { at: Date.now(), made };
-      this.cache.set(path, result);
+      await this.keep(path, result);
       const { t, ...lists } = made;
       this.health.set(path, { at: new Date().toISOString(), ok: true, bytes: answer.bytes.length, data_from: new Date(t * 1000).toISOString(), entries: Object.keys(Object.values(lists)[0]).length });
       return result;
@@ -178,7 +263,7 @@ export class NetworksRelay {
       const bytes = await this.download(DE_LIJN_API, 16 * MB, { "Ocp-Apim-Subscription-Key": key });
       const { trips, vehicles, positions, age } = direct(bytes, Math.floor(Date.now() / 1000));
       this.direct = { at, ok: true, trips: trips.u.length, positions, vehicles: vehicles.length, median_age: age, bytes: bytes.length };
-      this.cache.set(TRIPS, { at: Date.now(), ttl: DIRECT_TTL, made: trips, vehicles });
+      await this.keep(TRIPS, { at: Date.now(), ttl: DIRECT_TTL, made: trips, vehicles });
       return true;
     } catch (error) {
       console.error("De Lijn", error);
@@ -237,7 +322,7 @@ export class NetworksRelay {
         return await this.download(`https://letec-relay${tec}`, limit, {}, this.env.TEC);
       } catch (error) {
         // With a recent answer, nobody waits: load() gives that one.
-        const kept = this.cache.get(path);
+        const kept = await this.recall(path);
         // The alerts let the delays go first: both would otherwise come back at the same moment.
         const seconds = error.retry + (path === "tec/alert" ? 1 : 0);
         if (error.status !== 429 || !(waited + seconds <= SHORT_WAIT) || (kept && Date.now() - kept.at < 10 * MINUTE)) throw error;

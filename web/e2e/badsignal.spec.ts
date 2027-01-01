@@ -1,5 +1,5 @@
 // Old phones and bad signals: a browser that is no longer updated, a script that takes its time, a connection gone silent.
-import { test, expect } from "@playwright/test";
+import { test, expect, type BrowserContext } from "@playwright/test";
 import { answerOutside, NOW, open } from "./helpers.ts";
 
 test("the last browser of Android 5 (Chrome 95) shows departures, lines and journeys", async ({ page }) => {
@@ -87,4 +87,67 @@ test.describe("with the service worker", () => {
     await expect(page.locator("#deps a.dep").first()).toContainText("10:00");
     expect(silent).toBeGreaterThan(0);
   });
+});
+
+/** Calls `each` before every answer that holds lines: one (the map asks for the metro by itself), or the whole network.
+ *  Files of stops are named alike. */
+const onLines = (context: BrowserContext, each: (name: string) => Promise<void> | void) =>
+  context.route(/\/data\/tec\/(routes-)?[0-9a-f]{12}\.(bin|json)$/, async route => {
+    const url = route.request().url(), response = await route.fetch();
+    if (url.includes("/routes-") || "p" in await response.json()) await each(url.includes("/routes-") ? "network" : "line");
+    await route.fulfill({ response });
+  });
+
+test("the lines of a journey come while the live data is still awaited", async ({ page, context }) => {
+  // With the data saver on, nothing but the search asks for lines.
+  await page.addInitScript(() => Object.defineProperty(navigator, "connection", { value: { saveData: true } }));
+  await page.clock.setFixedTime(NOW);
+  await answerOutside(page);
+  let answer = () => {};
+  const live = new Promise<void>(resolve => { answer = resolve; });
+  await page.route("**/v2/tec/trip-update*", async route => { await live; await route.fallback(); });
+  const asked: string[] = [];
+  await onLines(context, name => { asked.push(name); });
+  await page.goto("./#j/4/6");
+  await expect.poll(() => asked, { timeout: 3000 }).toContain("network");
+  await expect(page.locator("#view details.journey")).toHaveCount(0);
+  answer();
+  await expect(page.locator("#view details.journey").first()).toBeVisible();
+});
+
+test("the whole network, in the background, waits for the end of a search", async ({ page, context }) => {
+  await page.clock.setFixedTime(NOW);
+  await answerOutside(page);
+  let answer = () => {};
+  const live = new Promise<void>(resolve => { answer = resolve; }), from: string[] = [];
+  await page.route("**/v2/tec/trip-update*", async route => { await live; await route.fallback(); });
+  // What the page itself asks for: the search has its own worker.
+  await page.addInitScript(() => { const get = window.fetch; window.fetch = (...a) => { if (String(a[0]).includes("/data/")) console.log("asked by the page"); return get(...a); }; });
+  page.on("console", m => { if (m.text() === "asked by the page") from.push(m.text()); });
+  await page.goto("./#j/4/6");
+  await expect(page.locator("#view")).toContainText("Calcul");
+  await page.waitForTimeout(2500);
+  const before = from.length;
+  answer();
+  await expect(page.locator("#view details.journey").first()).toBeVisible();
+  // Had it come before, nothing would be left to ask for.
+  await expect.poll(() => from.length).toBeGreaterThan(before);
+});
+
+test("a journey waits for the whole network already on its way, rather than asking for its lines again", async ({ page, context }) => {
+  await page.clock.setFixedTime(NOW);
+  await answerOutside(page);
+  const asked: string[] = [];
+  let arrive = () => {};
+  const there = new Promise<void>(resolve => { arrive = resolve; });
+  await onLines(context, name => { asked.push(name); return there; });
+  await page.goto("./");
+  await expect.poll(() => asked).toContain("network");
+  asked.length = 0;
+  await page.goto("./#j/4/6");
+  await expect(page.locator("#view")).toContainText("Calcul");
+  await page.waitForTimeout(1000);
+  arrive();
+  await expect(page.locator("#view details.journey").first()).toBeVisible();
+  expect(asked).toEqual([]);
 });

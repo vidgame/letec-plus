@@ -27,11 +27,12 @@ export function changes(now, old) {
 export class States {
   constructor(most = 15) { this.most = most; this.list = []; }
 
-  /** Another reading. Its number is never given twice, even after a restart; the same content keeps its own. */
-  add(t, tables) {
+  /** Another reading. Its number (`id`, or the time it is now) is never given twice, even after a restart; the same content
+   *  keeps its own. */
+  add(t, tables, id = Date.now()) {
     const [last] = this.list;
     if (last && JSON.stringify(last.tables) === JSON.stringify(tables)) { last.t = t; last.told.clear(); return; }
-    this.list = [{ id: Math.max(Date.now(), (last?.id ?? 0) + 1), t, tables, told: new Map() }, ...this.list].slice(0, this.most);
+    this.list = [{ id: Math.max(id, (last?.id ?? 0) + 1), t, tables, told: new Map() }, ...this.list].slice(0, this.most);
   }
 
   /** The JSON for an app that has the state `since`: what changed, or everything if that one is not known (any more). */

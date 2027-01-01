@@ -14,6 +14,10 @@ routes = [{ pattern = "halte-test.norlide.com", custom_domain = true }]
 # What is left here is enough for about 50 minutes of the STIB a day. More only with a key of its own.
 [vars]
 BMC_DAILY_CALLS = "200"
+# Wakes up every 30 s to keep the live data of the TEC and De Lijn ready (READY in worker.mjs). Not that of the STIB, which
+# takes more calls than those above. To remove once halte-live is on line: two relays kept ready would take the 4 calls a
+# minute that the TEC's relay allows for everybody.
+WARM_SECONDS = "30"
 
 # Only the live data runs code: visits to the pages do not count against the daily request limit.
 [assets]
