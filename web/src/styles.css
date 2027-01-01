@@ -350,7 +350,7 @@ button.chip { border: 0; font: inherit; font-weight: 700; }
 .chip-btn[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); }
 .chip-btn.active { background: var(--primary-soft); color: var(--primary); }
 #live { display: inline-flex; align-items: center; gap: 6px; margin: 0; border: 0; cursor: pointer; text-align: left; padding: 7px 12px; border-radius: 12px; background: var(--bg); color: var(--muted); font-size: 13px; font-weight: 500; box-shadow: var(--float); font-variant-numeric: tabular-nums; }
-#networks-chip[hidden], #live-chip[hidden] { display: none; }
+#networks-chip[hidden] { display: none; }
 #live:has(#live-text:empty), .chip-btn[aria-pressed="false"] + #live, .chip-btn[aria-pressed="false"] ~ #legend { display: none; }
 #live .i { flex: none; width: 16px; height: 16px; }
 #legend { width: 270px; padding: 12px 14px; border-radius: 14px; background: var(--bg); box-shadow: var(--float); font-size: 13px; line-height: 1.35; }

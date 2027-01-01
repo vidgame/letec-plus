@@ -238,7 +238,7 @@ npm run publish:test  # construit le site et le met en ligne
 
 Sous Windows, remplacer `python3` par `python`.
 
-Le direct y est éteint par défaut : un bouton l’allume pour 30 minutes, TEC compris. Le relais de la STIB et de De Lijn est indépendant de celui du TEC. Il a sa propre copie de la clé Belgian Mobility, le secret `BMC_API_KEY` du Worker `halte-test` : 8 appels par minute et 200 par jour au plus, soit environ 50 minutes de direct de la STIB, car le site officiel utilise la même clé. Avec une clé à lui, augmenter `BMC_DAILY_CALLS` dans `server/networks/wrangler.toml`. Sans clé, 80 par jour.
+Le direct y est toujours actif, comme sur le site officiel. Le relais de la STIB et de De Lijn est indépendant de celui du TEC. Il a sa propre copie de la clé Belgian Mobility, le secret `BMC_API_KEY` du Worker `halte-test` : 8 appels par minute et 200 par jour au plus, soit environ 50 minutes de direct de la STIB, car le site officiel utilise la même clé. Ensuite, la STIB suit l’horaire jusqu’à ce que des appels se libèrent ; le TEC et De Lijn restent en direct. Avec une clé à lui, augmenter `BMC_DAILY_CALLS` dans `server/networks/wrangler.toml`. Sans clé, 80 par jour.
 
 Les trajets de De Lijn viennent de sa propre API (`data.delijn.be`, produit « De Lijn GTFS Realtime ») quand le secret `DELIJN_API_KEY` est là : ils ne comptent alors plus dans le quota de Belgian Mobility, qui prend le relais si cette API échoue ou nomme les trajets autrement que l’horaire. Elle donne aussi la position des véhicules. Cadences, format et limites : [docs/temps-reel.md](../docs/temps-reel.md). Les perturbations restent chez Belgian Mobility. `/v1/status` dit d’où vient la dernière réponse, avec le nombre de trajets et de positions de véhicules reçus.
 

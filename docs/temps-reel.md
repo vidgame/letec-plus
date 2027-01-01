@@ -2,7 +2,7 @@
 
 D'où viennent les positions, les retards et les perturbations du TEC, de la STIB et de De Lijn, comment ils arrivent dans l'app, et **quoi faire quand une API change**. L'app Android n'est pas concernée : elle lit directement le relais du TEC ([api.md](../api.md)).
 
-État au 31 décembre 2026, pour le [site de test](https://halte-test.norlide.com). `halte.norlide.com` a le même relais, dans un Worker à part, `halte-live` (route Cloudflare `halte.norlide.com/v2/*`, dans `server/networks/wrangler.live.toml`), publié depuis `main` seulement. Sans cette route, l'app y lit le TEC à l'ancienne, voir « Secours ». Le direct y est toujours allumé ; le bouton de 30 minutes n'existe que sur le site de test (`LIVE_ON_REQUEST` dans `networks.ts`).
+État au 31 décembre 2026, pour le [site de test](https://halte-test.norlide.com). `halte.norlide.com` a le même relais, dans un Worker à part, `halte-live` (route Cloudflare `halte.norlide.com/v2/*`, dans `server/networks/wrangler.live.toml`), publié depuis `main` seulement. Sans cette route, l'app y lit le TEC à l'ancienne, voir « Secours ». Le direct est toujours allumé sur les deux sites.
 
 ## En bref
 
@@ -137,7 +137,7 @@ Les préfixes `gt:tec:`, `gs:tec:`, `gr:tec:`, `rv:tec:` sont retirés, puis rem
 
 Les positions sont redemandées au dessin suivant de la carte, toutes les 10 s : d’où 30 s et 40 s pour des réglages de 20 s et 30 s.
 
-Les retards ne sont demandés par la carte qu'à partir du zoom 13 (`NEAR_ZOOM` dans `crowd.ts`), où les minutes s'affichent, et jamais avec l'économiseur de données. **Direct éteint**, rien n'est demandé : les véhicules sont placés d'après l'horaire de chaque réseau choisi, téléchargé alors en entier (`syncOffline` dans `main.ts` ; 0,1 Mo pour la STIB, 0,6 Mo pour De Lijn, une fois).
+Les retards ne sont demandés par la carte qu'à partir du zoom 13 (`NEAR_ZOOM` dans `crowd.ts`), où les minutes s'affichent, et jamais avec l'économiseur de données. Le direct est toujours actif ; le bouton « Véhicules » ne fait que montrer ou cacher les véhicules sur la carte. **Direct d'un réseau absent** deux fois de suite, à 10 s d'écart : ses véhicules sont placés d'après son horaire, téléchargé alors en entier (`checkLive` et `syncOffline` dans `main.ts` ; 0,1 Mo pour la STIB, 0,6 Mo pour De Lijn, une fois).
 
 Réglages : `FRESH`, `FRESH_STIB` et `FRESH_LIJN` dans `realtime.ts` ; `LIVE`, `NEWS`, `same(…)` et `DIRECT_TTL` dans `worker.mjs`. Une position de plus de 3 min n'est plus montrée, un retard de plus de 10 min non plus.
 

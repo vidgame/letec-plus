@@ -22,7 +22,7 @@ import type { AppMap, Feature, VehicleKind } from "./map.ts";
 import { lateMap } from "./latemap.ts";
 import { lineAddresses, zoneOf } from "./lines.ts";
 import { stibDelays, tripOfVehicle } from "./live.ts";
-import { chooseNetwork, chosenNetworks, credits, networkOfId, runsAround, TEC, LIVE_ON_REQUEST, liveOn, liveUntil, setLive } from "./networks.ts";
+import { chooseNetwork, chosenNetworks, credits, networkOfId, runsAround, TEC } from "./networks.ts";
 import { noMap, type MapProblem } from "./nomap.ts";
 import { keepLoadedFiles, watchForUpdates } from "./update.ts";
 import { toast } from "./toast.ts";
@@ -35,7 +35,7 @@ import {
 import type { PlannerFiles } from "./planner.worker.ts";
 import { realTimes, tripLive, type LiveAnswers } from "./ontime.ts";
 import { backFrom, changeRisks, DOUBT, HARMLESS, HIGH, isRisky, nextAfter, oneIn, readyAt, type ChangeRisk, type Next } from "./risk.ts";
-import { alerts, knownTripUpdates, lijnCancelled, liveAnswers, liveTimes, OFF, status, tripUpdates, updateKey, vehicles, type Live } from "./realtime.ts";
+import { alerts, knownTripUpdates, lijnCancelled, liveAnswers, liveTimes, status, tripUpdates, updateKey, vehicles, type Live } from "./realtime.ts";
 import { addDays, brusselsNow, clock, epochOf } from "./time.ts";
 
 // First: the texts of index.html, hidden until then in English and Dutch.
@@ -201,7 +201,6 @@ function liveCaption(features: Feature[], selection: boolean, problem: string | 
     seen = features.filter(f => b.contains((f.geometry as GeoJSON.Point).coordinates as [number, number]));
   }
   const tracked = seen.filter(f => f.properties.tracked).length, live = seen.filter(f => !f.properties.estimated).length - tracked, estimated = seen.length > live + tracked;
-  if (problem === OFF) return estimated ? tr("Direct éteint · positions estimées") : OFF;
   if (problem) return estimated ? tr("Direct indisponible · positions estimées") : tr("Positions en direct indisponibles");
   if (live) return trn(live, "{0} véhicule en direct", "{0} véhicules en direct");
   if (tracked) return trn(tracked, "{0} véhicule suivi d’après son retard", "{0} véhicules suivis d’après leur retard");
@@ -526,7 +525,7 @@ async function placeView(place: number) {
     // Redrawn every 30 seconds: the keyboard focus stays on the same departure.
     const focusedHref = box.contains(document.activeElement) ? (document.activeElement as HTMLElement).getAttribute("href") : null;
     box.innerHTML = rows.slice(0, 40).map(({ d, live }) => row(d, live)).join("")
-      + (rows.length ? (updates && !problem ? "" : `<p class="empty small">${updates === null ? tr("Chargement des retards en direct…") : `${tr("{0} : horaires théoriques.", esc(problem ?? tr("Temps réel indisponible")))}`}</p>${liveOffer(problem)}`) : "")
+      + (rows.length ? (updates && !problem ? "" : `<p class="empty small">${updates === null ? tr("Chargement des retards en direct…") : `${tr("{0} : horaires théoriques.", esc(problem ?? tr("Temps réel indisponible")))}`}</p>`) : "")
       + laterRows
       || `<p class="empty">${esc(coverageEnd(m, brusselsNow().date, 7, s.network[own[0]]) ?? tr("Aucun passage prévu dans les sept prochains jours."))}</p>`;
     if (focusedHref) [...box.querySelectorAll<HTMLElement>("a")].find(a => a.getAttribute("href") === focusedHref)?.focus({ preventScroll: true });
@@ -1241,7 +1240,7 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
     if (note) {
       const problem = u ? undefined : status("trip-update") ?? tr("Temps réel indisponible");
       note.hidden = !problem;
-      note.innerHTML = problem ? esc(tr("{0} : horaires théoriques.", problem)) + liveOffer(problem) : "";
+      note.textContent = problem ? tr("{0} : horaires théoriques.", problem) : "";
     }
     renderJourneys(m, s, updates, buses);
     refreshVehicles().catch(() => {});
@@ -1518,7 +1517,7 @@ async function infoView() {
     const shown = list.filter(a => (!only || (a.network ?? TEC) === only) && (!q || (a.header + " " + a.description).toLowerCase().includes(q) ||
       a.routes.some(id => byId.get(id)?.short.toLowerCase() === q)));
     $("#alerts").innerHTML = shown.length ? shown.slice(0, 100).map(a => alertCard(a, byId)).join("")
-      : `<p class="empty">${esc(status("alert", only || undefined) ?? tr("Aucune perturbation en cours."))}</p>${liveOffer(status("alert"))}`;
+      : `<p class="empty">${esc(status("alert", only || undefined) ?? tr("Aucune perturbation en cours."))}</p>`;
   };
   $("#filter").addEventListener("input", render);
   render();
@@ -1580,12 +1579,26 @@ async function workerInCharge() {
 const FULL_KEY = "letec.offline.networks";
 const fullNetworks = () => stored<Record<string, string>>(FULL_KEY) ?? {};
 
-/** `extra`: another network to bring here whole. With live data on, the lines of the others only come when they are opened;
- *  without it, the timetable is all there is to place their vehicles: it comes whole too. */
+/** The networks without live positions at the last check, and those without any twice in a row: the timetable is all there
+ *  is to place their vehicles, and it comes whole. */
+let lacking = new Set<string>();
+const timetableOnly = new Set<string>();
+function checkLive() {
+  const now = new Set(publishedNetworks.map(n => n.id).filter(id => navigator.onLine && id !== TEC && !timetableOnly.has(id) && !fullNetworks()[id] &&
+    status("vehicle-position", id) && !lastVehicles.some(v => networkOfId(v.trip.routeId) === id)));
+  const still = [...now].filter(id => lacking.has(id));
+  lacking = now;
+  if (!still.length || offline.running) return;
+  still.forEach(id => timetableOnly.add(id));
+  syncOffline();
+}
+
+/** `extra`: another network to bring here whole. The lines of the others only come when they are opened, unless their live
+ *  data is missing (checkLive). */
 async function syncOffline(manual = false, extra?: string) {
   if (offline.running) return;
   const shown = await version().then(v => v.networks, () => []);
-  let list = shown.filter(n => n.id === TEC || n.id === extra || !liveOn() || fullNetworks()[n.id]);
+  let list = shown.filter(n => n.id === TEC || n.id === extra || timetableOnly.has(n.id) || fullNetworks()[n.id]);
   if (!list.length && manual) list = shown;
   if (offline.running) return;
   if (!manual && (saveData() || (shown.length && !list.length))) {
@@ -2920,25 +2933,6 @@ async function openMap(): Promise<AppMap> {
   }
 }
 
-/** On phones the pages cover the map and its buttons: where live data is missed, the page offers it itself. */
-const liveOffer = (problem: string | undefined) => problem === OFF ? `<button class="chip-btn" data-live-on>${tr("Allumer le direct")}</button>` : "";
-
-/** The button that turns live data on, for half an hour, and off. The page is read again, as when a network is chosen. */
-function liveSwitch() {
-  const chip = $("#live-chip"), until = liveUntil();
-  chip.hidden = false;
-  chip.setAttribute("aria-pressed", String(!!until));
-  $("#live-label").textContent = until ? tr("Direct allumé") : tr("Allumer le direct");
-  chip.title = until ? tr("S’éteint tout seul après 30 minutes") : tr("Retards, véhicules et perturbations en direct, pendant 30 minutes");
-  chip.onclick = () => { setLive(!liveUntil()); location.reload(); };
-  document.addEventListener("click", e => {
-    if (!(e.target as Element).closest("[data-live-on]")) return;
-    setLive(true);
-    location.reload();
-  });
-  if (until) setTimeout(() => location.reload(), until - Date.now() + 500);
-}
-
 async function start() {
   const kept = takeKeptSearch();
   // Timetables first: they download while the much larger map library is still on its way.
@@ -2961,7 +2955,6 @@ async function start() {
   const everything = published().then(v => {
     publishedNetworks = v.networks;
     $("#networks-chip").hidden = v.networks.length < 2;
-    if (LIVE_ON_REQUEST) liveSwitch();
   }, () => {});
   // Its library is much the largest file: the views do not wait for it.
   const late = lateMap();
@@ -2985,7 +2978,7 @@ async function start() {
   // Showing the vehicles again places those without GPS at once.
   $("#vehicles-chip").addEventListener("click", () => { refreshVehicles().catch(() => {}); });
   // Every 10 s: estimated vehicles move smoothly; live positions are only fetched again once they are 20 s old.
-  setInterval(() => { if (!document.hidden) refreshVehicles().catch(() => {}); }, 10_000);
+  setInterval(() => { if (!document.hidden) { checkLive(); refreshVehicles().catch(() => {}); } }, 10_000);
   // Map buttons on phones ride just above the sheet, whatever its height (none on the bare map).
   const panel = $("#panel");
   new ResizeObserver(() => document.documentElement.style.setProperty("--sheet-height", `${panel.getBoundingClientRect().height}px`)).observe(panel);

@@ -24,29 +24,14 @@ const sent = (path: string) => {
 };
 
 /** The site with the three networks published; gives the addresses asked for the other two. */
-async function published(page: Page, chosen?: string[], testSite = false) {
+async function published(page: Page, chosen?: string[]) {
   const asked: string[] = [];
-  if (!testSite) await page.route("**/data/version.json*", route => route.continue({ url: route.request().url().replace(/version\.json.*/, "version-networks.json") }));
+  await page.route("**/data/version.json*", route => route.continue({ url: route.request().url().replace(/version\.json.*/, "version-networks.json") }));
   await page.route(/\/v2\/(stib|delijn)\//, route => route.fulfill({ contentType: "application/json", body: sent(new URL(route.request().url()).pathname) }));
   page.on("request", r => { if (/\/(stib|delijn)\//.test(r.url())) asked.push(new URL(r.url()).pathname); });
   if (chosen) await page.addInitScript(list => { if (!localStorage.getItem("letec.networks")) localStorage.setItem("letec.networks", list); }, JSON.stringify(chosen));
   return asked;
 }
-
-/** The pages under the address of the test site, the only one where live data is on request. Called first: the routes
- *  added after it answer before it. */
-async function testSite(page: Page, base: string) {
-  await page.route("https://halte-test.norlide.com/**", async route => {
-    const url = new URL(route.request().url());
-    const path = url.pathname.endsWith("/data/version.json") ? "/data/version-networks.json" : url.pathname;
-    await route.fulfill({ response: await route.fetch({ url: new URL(path, base).href }) });
-  });
-}
-const openTestSite = async (page: Page, hash = "") => {
-  await page.clock.setFixedTime(NOW);
-  await answerOutside(page);
-  await page.goto(`https://halte-test.norlide.com/${hash}`);
-};
 
 // A file still on its way when a test ends (the offline download goes on by itself) is no failure of that test.
 test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
@@ -140,41 +125,36 @@ test("the lines of the STIB vehicles on screen come from close by only, for thei
   expect(lines()).toBeGreaterThan(before);
 });
 
-test("without live data, the vehicles of every network chosen are placed from their timetable", async ({ page, baseURL }) => {
-  await testSite(page, baseURL!);
-  const asked = await published(page, ["stib", "delijn"], true);
+test("the live data of a network missing: its vehicles are placed from its timetable", async ({ page }) => {
+  const asked = await published(page, ["stib", "delijn"]);
+  await page.route(/\/v2\/(stib|delijn)\//, route => route.fulfill({ status: 503, headers: { "Retry-After": "600" }, body: "" }));
   await page.addInitScript(() => localStorage.setItem("letec.view", JSON.stringify({ c: [4.05, 50.93], z: 8.5 })));
-  await openTestSite(page);
-  await expect(page.locator("#live")).toHaveText("Direct éteint · positions estimées");
-  // One line each in the made-up timetable, with a trip under way at ten.
-  await expect.poll(() => page.locator("#vehicles-chip").getAttribute("title")).toMatch(/2 véhicules estimés/);
-  expect(asked.filter(path => path.startsWith("/v"))).toEqual([]);
+  await open(page);
+  // One line each in the made-up timetable, with a trip under way at ten. Looked at every ten seconds, twice.
+  await expect.poll(() => page.locator("#vehicles-chip").getAttribute("title"), { timeout: 40_000 }).toMatch(/2 véhicules estimés/);
+  await expect(page.locator("#live")).toHaveText("Direct indisponible · positions estimées");
+  expect(asked.filter(path => path.startsWith("/v2/")).length).toBeGreaterThan(0);
 });
 
-test("live data is asked for on request only, the TEC's included", async ({ page, baseURL }) => {
-  await testSite(page, baseURL!);
-  await published(page, ["tec", "stib", "delijn"], true);
-  const live: string[] = [];
-  page.on("request", r => { if (/\/v[12]\//.test(r.url())) live.push(r.url()); });
-  await openTestSite(page, "#i");
-  await expect(page.locator("#live-chip")).toHaveText(/Allumer le direct/);
-  await expect(page.locator("#view")).toContainText("Direct éteint");
-  await page.waitForTimeout(500);
-  expect(live).toEqual([]);
-  await page.locator("#view [data-live-on]").click();
-  await expect(page.locator("#live-chip")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("#alerts")).toContainText("Travaux à Flagey");
-  await page.goto("https://halte-test.norlide.com/#");
-  await page.locator("#live-chip").click();
-  await expect(page.locator("#live-chip")).toHaveAttribute("aria-pressed", "false");
-});
-
-test("on the official site, live data is always on, for each network chosen", async ({ page }) => {
+test("live data is always on, for each network chosen, without a button for it", async ({ page }) => {
   const asked = await published(page, ["tec", "stib"]);
   await open(page, "#i");
   await expect(page.locator("#alerts")).toContainText("Travaux à Flagey");
-  await expect(page.locator("#live-chip")).toBeHidden();
+  await expect(page.getByRole("button", { name: /direct/i })).toHaveCount(0);
   expect(asked.filter(path => path.includes("/delijn/"))).toEqual([]);
+});
+
+test("the vehicles hidden on the map: the pages keep their live times", async ({ page }) => {
+  await published(page, ["stib"]);
+  await open(page);
+  const button = page.locator("#vehicles-chip");
+  await expect(page.locator("#live")).toContainText("1 véhicule en direct");
+  await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", "false");
+  await page.reload();
+  await expect(button).toHaveAttribute("aria-pressed", "false");
+  await page.goto("./#p/0");
+  await expect(page.locator("#deps a.dep").first()).toContainText("4 min");
 });
 
 test("without the relay of the other networks, the TEC stays live and they keep their timetables", async ({ page }) => {
