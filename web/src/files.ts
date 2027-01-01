@@ -127,6 +127,23 @@ export async function newerVersion(): Promise<boolean> {
 }
 
 const RETRY_MS = [700, 1500, 3000];
+/** A copy kept on this device can be cut short, or empty: removed, for the next try to get the file from the site. */
+const dropKept = async (name: string) => {
+  if (typeof caches !== "undefined") await caches.open(DATA_CACHE).then(c => c.delete(DATA + name, { ignoreVary: true })).catch(() => {});
+};
+/** The text of a file, once sure that it goes to its end. (A ".bin" cut short does not unpack.) */
+async function whole(name: string, response: Response): Promise<string> {
+  try {
+    if (name.endsWith(".bin")) return await new Response(response.body!.pipeThrough(new DecompressionStream("gzip"))).text();
+    const text = await response.text();
+    // A bundle has one file a line, after its name.
+    JSON.parse(name.endsWith(".txt") ? text.trimEnd().split("\n").at(-1)!.replace(/^[^\t]*\t/, "") : text);
+    return text;
+  } catch (error) {
+    await dropKept(name);
+    throw error;
+  }
+}
 /** A file under data/, as text. */
 async function read(name: string): Promise<string> {
   for (let attempt = 0; ; attempt++) {
@@ -134,8 +151,7 @@ async function read(name: string): Promise<string> {
     try {
       // Tried again past the browser's cache: it may have kept a "404" given while the site was being updated.
       const response = await download(DATA + name, attempt ? { cache: "reload" } : undefined);
-      if (response.ok) return name.endsWith(".bin")
-        ? await new Response(response.body!.pipeThrough(new DecompressionStream("gzip"))).text() : await response.text();
+      if (response.ok) return await whole(name, response);
       failure = new Error(`${response.status} ${name}`);
     } catch (error) { failure = error; }
     // A silent connection already took its time: asked once more, on a new one, then the page says so.
