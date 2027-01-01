@@ -1,8 +1,8 @@
-// The timetable as the app uses it: every network of this device (TEC, and those added in the settings) put together in single lists of stops and
+// The timetable as the app uses it: every network of this device (TEC unless chosen otherwise in the settings) put together in single lists of stops and
 // lines, read from the files of files.ts. An index in these lists is only good until the next timetable; ids last.
 import { ensure, keepVersion, MAIN_NETWORK, networks, part, partHere, setBase, version, type NetworkFiles, type RawLine, type RawStops } from "./files.ts";
 import { addDays, daysBetween } from "./time.ts";
-export { addedNetworks, chooseNetwork, DATA_CACHE, isOutdated, MAIN_NETWORK, missingNetworks, newerVersion, tidy, useNetworks, version } from "./files.ts";
+export { chooseNetwork, chosenNetworks, DATA_CACHE, isOutdated, MAIN_NETWORK, missingNetworks, newerVersion, tidy, useNetworks, version } from "./files.ts";
 
 export interface Route {
   index: number; short: string; long: string; color: string; text: string; type: number; id: string;

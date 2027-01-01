@@ -26,22 +26,23 @@ export interface NetworkFiles extends PublishedNetwork { raw: NetworkIndex }
 /** Where the service worker keeps these files: same name in public/sw.js. */
 export const DATA_CACHE = "letec-data-v2";
 
-/** The network everyone has: the live data, and most of the app, are about it. */
+/** The network shown until another choice is made, and the only one with live data. */
 export const MAIN_NETWORK = "tec";
 const NETWORKS_KEY = "letec.networks";
-/** The networks added to it on this device, in the settings. (A worker thread has no localStorage: it is told.) */
-let added: string[] = [];
+/** The networks of this device, chosen in the settings: one at least. (A worker thread has no localStorage: it is told.) */
+let chosen: readonly string[] = [MAIN_NETWORK];
 try {
   const list = JSON.parse(localStorage.getItem(NETWORKS_KEY) ?? "[]");
-  if (Array.isArray(list)) added = list.filter(id => typeof id === "string");
-} catch { /* none */ }
-export const addedNetworks = (): readonly string[] => added;
+  if (Array.isArray(list) && list.length && list.every(id => typeof id === "string")) chosen = list;
+} catch { /* the main one */ }
+export const chosenNetworks = () => chosen;
 /** For workers and tests: to be followed by setBase(). */
-export const useNetworks = (ids: readonly string[]) => { added = [...ids]; };
+export const useNetworks = (ids: readonly string[]) => { chosen = [...ids]; };
 /** Remembers a choice made in the settings; the page then has to be reloaded. */
 export function chooseNetwork(id: string, on: boolean) {
-  const list = added.filter(other => other !== id);
-  localStorage.setItem(NETWORKS_KEY, JSON.stringify(on ? [...list, id] : list));
+  const list = chosen.filter(other => other !== id);
+  if (on) list.push(id);
+  if (list.length) localStorage.setItem(NETWORKS_KEY, JSON.stringify(list));
 }
 
 let DATA = typeof document === "undefined" ? "data/" : new URL("data/", document.baseURI).href;
@@ -49,7 +50,7 @@ let versionPromise: Promise<Version> | undefined;
 let networksPromise: Promise<NetworkFiles[]> | undefined;
 /** What version.json says, word for word: kept for the visits without network. */
 let publishedText = "";
-/** Names of the added networks that could not be loaded: this visit goes without them. */
+/** Names of the other networks that could not be loaded: this visit goes without them. */
 let missing: string[] = [];
 export const missingNetworks = (): readonly string[] => missing;
 /** Parts here in memory, as text: each one is only read when it is needed. */
@@ -82,7 +83,9 @@ function once<T>(key: string, load: () => Promise<T>): Promise<T> {
 function ours(text: string): Version {
   const all = JSON.parse(text) as Omit<Version, "available">;
   if (!Array.isArray(all.networks)) throw new Error("version.json : ancien format");
-  const networks = all.networks.filter(n => n.id === MAIN_NETWORK || added.includes(n.id));
+  const mine = all.networks.filter(n => chosen.includes(n.id));
+  // None of them is published any more: the main one rather than an empty app.
+  const networks = mine.length ? mine : all.networks.filter(n => n.id === MAIN_NETWORK);
   return {
     v: networks.map(n => n.index).join("-"), networks, available: all.networks,
     published: networks.map(n => n.published).sort().at(-1) ?? all.published,
@@ -151,12 +154,13 @@ async function read(name: string): Promise<string> {
   }
 }
 
-/** The networks of this device, with their index. An added one comes with its stops, or not at all: the TEC must not
- *  wait for a file of another network that is missing (added just before going offline, say). */
+/** The networks of this device, with their index. One other than the TEC comes with its stops, or not at all: the rest must
+ *  not wait for a file of it that is missing (added just before going offline, say). */
 export function networks(): Promise<NetworkFiles[]> {
   if (!networksPromise) {
     networksPromise = version().then(async v => {
       const unavailable: string[] = [];
+      let failure: unknown;
       const list = await Promise.all(v.networks.map(async n => {
         try {
           const files: NetworkFiles = { ...n, raw: JSON.parse(await read(`${n.id}/index-${n.index}.json`)) as NetworkIndex };
@@ -166,10 +170,13 @@ export function networks(): Promise<NetworkFiles[]> {
           if (n.id === MAIN_NETWORK || isOutdated(error)) throw error;
           console.warn(n.name, error);
           unavailable.push(n.name);
+          failure = error;
         }
       }));
+      const here = list.filter(n => n !== undefined);
+      if (failure && !here.length) throw failure; // nothing to show: the next view tries again
       missing = unavailable;
-      return list.filter(n => n !== undefined);
+      return here;
     });
     networksPromise.catch(() => { networksPromise = undefined; });
   }

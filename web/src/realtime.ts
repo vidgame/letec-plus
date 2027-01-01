@@ -1,6 +1,7 @@
 // Live TEC data through the app's relay (the Cloudflare Worker in server/cloudflare). The relay shares one cache and
 // one Belgian Mobility quota between every user, so the website adds no infrastructure of its own.
 import { decodeFeed, type Alert, type Feed, type TripUpdate, type Vehicle } from "./gtfsrt.ts";
+import { chosenNetworks, MAIN_NETWORK } from "./files.ts";
 import { tr } from "./i18n.ts";
 import { RELAY } from "./relay.ts";
 import { compactDate, epochOf } from "./time.ts";
@@ -12,8 +13,12 @@ const FRESH: Record<Endpoint, number> = { "vehicle-position": 20_000, "trip-upda
 interface Entry { at: number; feed?: Feed; pending?: Promise<Feed | undefined>; retryAt: number; error?: string }
 const cache = new Map<Endpoint, Entry>();
 
+/** Only the TEC has live data: without it on this device, the relay is not asked for anything. */
+export const hasLive = () => chosenNetworks().includes(MAIN_NETWORK);
+
 /** Latest feed, refetched when older than its freshness window. Undefined while the relay is unreachable. */
 export async function feed(endpoint: Endpoint): Promise<Feed | undefined> {
+  if (!hasLive()) return undefined;
   const entry = cache.get(endpoint) ?? { at: 0, retryAt: 0 };
   cache.set(endpoint, entry);
   const now = Date.now();
@@ -58,6 +63,8 @@ const isStale = (f: Feed | undefined) => !!f?.timestamp && Date.now() / 1000 - f
 export const STALE = tr("Le dernier relevé TEC est trop ancien");
 
 export const status = (endpoint: Endpoint) => {
+  // The map says by itself that the vehicles are placed from the timetable.
+  if (!hasLive()) return endpoint === "vehicle-position" ? undefined : tr("Pas de temps réel pour les réseaux choisis");
   const entry = cache.get(endpoint);
   return entry?.error ?? (endpoint !== "alert" && isStale(entry?.feed) ? STALE : undefined);
 };

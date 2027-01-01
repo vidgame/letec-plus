@@ -1,5 +1,5 @@
 // Whose timetables the app shows, as their licence (CC BY 4.0) asks.
-import { addedNetworks } from "./files.ts";
+import { chosenNetworks } from "./files.ts";
 
-const SOURCES: Record<string, string> = { stib: "STIB-MIVB", delijn: "De Lijn" };
-export const sources = () => ["LETEC", ...addedNetworks().map(id => SOURCES[id] ?? id)].join(", ");
+const SOURCES: Record<string, string> = { tec: "LETEC", stib: "STIB-MIVB", delijn: "De Lijn" };
+export const sources = () => Object.keys(SOURCES).filter(id => chosenNetworks().includes(id)).map(id => SOURCES[id]).join(", ");

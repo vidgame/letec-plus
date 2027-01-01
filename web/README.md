@@ -203,7 +203,7 @@ Chaque nuit, le workflow « Site web » télécharge les archives officielles de
 | Lieux | stations du GTFS | arrêts de même nom (`same_name`) | stations du GTFS |
 
 - **Un réseau en panne n’arrête pas les autres.** Archive injoignable (après trois essais), illisible ou sans service à venir : ses fichiers déjà en ligne sont repris tels quels, les autres réseaux sont mis à jour, puis la tâche `timetables` du workflow échoue pour que GitHub prévienne. Si le site lui-même est illisible à ce moment-là, rien n’est publié.
-- **Dans l’app, le TEC est seul par défaut.** Les autres s’ajoutent dans **Réglages → Réseaux** (`letec.networks`). Un réseau non choisi n’est jamais téléchargé, et ses nouveaux horaires n’affichent pas « Nouveaux horaires disponibles ».
+- **Dans l’app, le TEC est seul par défaut.** Les réseaux se choisissent dans **Réglages → Réseaux** (`letec.networks`), un au moins ; le TEC peut être retiré, et le relais n’est alors plus interrogé. Un réseau non choisi n’est jamais téléchargé, et ses nouveaux horaires n’affichent pas « Nouveaux horaires disponibles ».
 - Pas de temps réel pour la STIB et De Lijn : `src/realtime.ts` ne demande que `/v1/tec/…` au relais. Il faudrait un flux par réseau et, pour De Lijn, retrouver la course par sa ligne et son numéro.
 - L’app Android et le dépôt `letec-horaires` ne connaissent que le TEC.
 

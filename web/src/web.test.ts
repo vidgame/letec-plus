@@ -136,6 +136,10 @@ test("two networks: one list of stops and lines, each with its own ids and calen
   assert.ok(!asked.some(name => name.startsWith("stib/")));
   const alone = (await version()).v;
   useNetworks(["stib"]);
+  serve("stib://", both);
+  assert.deepEqual([(await meta()).routes.map(r => r.id), (await stops()).id], [["gr:stib:r1"], ["stib:X1", "stib:END"]]);
+  assert.ok(!asked.some(name => name.startsWith("tec/")));
+  useNetworks(["tec", "stib"]);
   serve("two://", both);
   assert.notEqual((await version()).v, alone);
   const [m, s] = await Promise.all([meta(), stops()]);
@@ -159,7 +163,7 @@ test("two networks: one list of stops and lines, each with its own ids and calen
   serve("broken://", broken);
   assert.deepEqual((await stops()).id, ["X1", "END"]);
   assert.deepEqual(missingNetworks(), ["STIB"]);
-  useNetworks([]);
+  useNetworks(["tec"]);
   serve("mem://", small);
 });
 

@@ -3,7 +3,7 @@ import { go, goHome, hash, installed, keepShortAddresses, onAddress, rename, set
 import { ANDROID_APP_NAME, APP_NAME } from "./app.ts";
 import { APP } from "./base.ts";
 import {
-  addedNetworks, calendarRange, canAlight, canBoard, chooseNetwork, DATA_CACHE, departures, directions, distanceMeters, fold, fullStopId, fullTripId, isOutdated, lineById, loadEveryRoute, MAIN_NETWORK, meta, missingNetworks, nearby, route, routesOf, runs, searchPlaces, stops, tidy, version,
+  calendarRange, canAlight, canBoard, chooseNetwork, chosenNetworks, DATA_CACHE, departures, directions, distanceMeters, fold, fullStopId, fullTripId, isOutdated, lineById, loadEveryRoute, MAIN_NETWORK, meta, missingNetworks, nearby, route, routesOf, runs, searchPlaces, stops, tidy, version,
   type Departure, type Meta, type Pattern, type Route, type RouteTimetable, type Stops, type Trip,
 } from "./data.ts";
 import { DayTrips, withoutLive } from "./estimates.ts";
@@ -176,7 +176,7 @@ function liveCaption(features: Feature[], selection: boolean, problem: string | 
   const live = seen.filter(f => !f.properties.estimated).length, estimated = seen.length > live;
   if (problem) return estimated ? tr("Direct indisponible · positions estimées") : tr("Positions en direct indisponibles");
   if (live) return trn(live, "{0} véhicule TEC en direct", "{0} véhicules TEC en direct");
-  return estimated ? tr("Aucun GPS visible · positions estimées") : tr("Aucun véhicule TEC visible");
+  return estimated ? tr("Aucun GPS visible · positions estimées") : tr("Aucun véhicule visible");
 }
 
 const saveData = () => !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
@@ -621,7 +621,7 @@ function planInBackground(arrive: boolean, from: Place, to: Place, date: string,
   const base = `${APP}data/`;
   return new Promise<Journey[]>((resolve, reject) => {
     planWaiting.set(id, { resolve, reject, progress });
-    plannerWorker!.postMessage({ id, base, networks: addedNetworks(), arrive, from, to, date, minutes });
+    plannerWorker!.postMessage({ id, base, networks: chosenNetworks(), arrive, from, to, date, minutes });
   }).catch(error => {
     if (plannerWorker !== null) throw error;
     return inlinePlan(arrive, from, to, date, minutes, progress);
@@ -1314,7 +1314,7 @@ async function drawOffline() {
     box.innerHTML = `<p class="small">${offline.reason ? tr("Le téléchargement des horaires n’a pas abouti ({0}).", esc(offline.reason)) : tr("Le téléchargement des horaires n’a pas abouti.")}</p><button id="dl" class="wide">${icon("download")} ${tr("Réessayer")}</button>`;
     $("#dl").addEventListener("click", () => syncOffline(true));
   } else {
-    box.innerHTML = `<p class="small">${saveData() ? tr("L’économiseur de données est actif : seuls les arrêts et lignes consultés restent disponibles sans réseau.") : tr("Les arrêts et lignes consultés restent disponibles sans réseau.")} ${addedNetworks().length ? "" : tr("Tous les horaires pèsent environ 1 Mo.")}</p><button id="dl" class="wide">${icon("download")} ${tr("Télécharger maintenant")}</button>`;
+    box.innerHTML = `<p class="small">${saveData() ? tr("L’économiseur de données est actif : seuls les arrêts et lignes consultés restent disponibles sans réseau.") : tr("Les arrêts et lignes consultés restent disponibles sans réseau.")} ${chosenNetworks().join() === MAIN_NETWORK ? tr("Tous les horaires pèsent environ 1 Mo.") : ""}</p><button id="dl" class="wide">${icon("download")} ${tr("Télécharger maintenant")}</button>`;
     $("#dl").addEventListener("click", () => syncOffline(true));
   }
 }
@@ -1346,25 +1346,26 @@ function addNetwork(id: string, on: boolean) {
 /** An address of a network published but not on this device (a shared link, say): offers to add it. */
 async function otherNetworkView(id: string | undefined): Promise<boolean> {
   const left = viewLeft();
-  const network = (await version()).available.find(n => n.id === id && n.id !== MAIN_NETWORK && !addedNetworks().includes(n.id));
+  const network = (await version()).available.find(n => n.id === id && !chosenNetworks().includes(n.id));
   if (!network || left.aborted) return !!network;
   selectedTrip = undefined;
   view.innerHTML = `${head(esc(network.name))}
     <div class="pad"><p>${tr("Cette adresse est celle d’un réseau qui n’est pas encore sur cet appareil : {0}.", esc(network.name))}</p>
       <button id="add-network" class="wide">${icon("download")} ${tr("Ajouter {0}", esc(network.name))}</button>
-      <p class="note">${tr("Un réseau ajouté se télécharge une fois (moins de 2 Mo), puis se met à jour tout seul comme le TEC.")}</p></div>`;
+      <p class="note">${tr("Un réseau ajouté se télécharge une fois (moins de 2 Mo), puis se met à jour tout seul.")}</p></div>`;
   $("#add-network").addEventListener("click", () => addNetwork(network.id, true));
   return true;
 }
-/** The network of a stop or line id in an address: "stib:1234", "gr:delijn:1001". */
-const networkOfKey = (arg: string | undefined) => /^(?:gr:)?([a-z]+):/.exec(keyed(arg).key ?? "")?.[1];
+/** The network of a stop or line id: "stib:1234", "gr:delijn:1001"; the TEC's stops have its name nowhere. */
+const networkOfId = (id: string) => /^(?:gr:)?([a-z]+):/.exec(id)?.[1] ?? MAIN_NETWORK;
+const networkOfKey = (arg: string | undefined) => { const { key } = keyed(arg); return key === undefined ? undefined : networkOfId(key); };
 
 async function optionsView() {
   const left = viewLeft();
   selectedTrip = undefined;
   const [m, v] = await Promise.all([meta(), version()]);
   if (left.aborted) return;
-  const others = v.available.filter(n => n.id !== MAIN_NETWORK);
+  const here = v.networks.map(n => n.id);
   view.innerHTML = `${head(tr("Réglages"))}
     <div class="pad">
       <div class="app-card">
@@ -1377,11 +1378,11 @@ async function optionsView() {
       <h3>${tr("Langue")}</h3>
       <div id="languages" class="chips" role="group" aria-label="${tr("Langue")}">${LANGUAGES.map(([lang, name]) => `<button class="chip${lang === LANG ? " on" : ""}" lang="${lang}" data-lang="${lang}" aria-pressed="${lang === LANG}">${name}</button>`).join("")}</div>
       <p class="note">${tr("Les noms des arrêts et des lignes et les infos trafic restent ceux du transporteur.")}</p>
-      ${others.length ? `<h3>${tr("Réseaux")}</h3>
-      <p class="small">${tr("Le TEC est toujours là. Ajoutez d’autres réseaux pour leurs arrêts, leurs lignes et des itinéraires qui les combinent.")}</p>
-      ${others.map(n => `<label class="switch"><span class="grow"><b>${esc(n.name)}</b><small>${tr("Horaires théoriques, sans retards en direct. Publiés le {0}.", longDay(n.published))}</small></span>
-        <input type="checkbox" data-network="${esc(n.id)}"${addedNetworks().includes(n.id) ? " checked" : ""}></label>`).join("")}
-      <p class="note">${tr("Un réseau ajouté se télécharge une fois (moins de 2 Mo), puis se met à jour tout seul comme le TEC.")}</p>` : ""}
+      ${v.available.length > 1 ? `<h3>${tr("Réseaux")}</h3>
+      <p class="small">${tr("Choisissez ceux que vous utilisez, un au moins. Les itinéraires les combinent.")}</p>
+      ${v.available.map(n => `<label class="switch"><span class="grow"><b>${esc(n.name)}</b><small>${tr(n.id === MAIN_NETWORK ? "Horaires, avec les retards en direct. Publiés le {0}." : "Horaires théoriques, sans retards en direct. Publiés le {0}.", longDay(n.published))}</small></span>
+        <input type="checkbox" data-network="${esc(n.id)}"${here.includes(n.id) ? ` checked${here.length === 1 ? " disabled" : ""}` : ""}></label>`).join("")}
+      <p class="note">${tr("Un réseau ajouté se télécharge une fois (moins de 2 Mo), puis se met à jour tout seul.")}</p>` : ""}
       <h3>${tr("Installer ce site")}</h3>
       <p class="small">${tr("Téléchargez le site sur votre appareil : une icône sur l’écran d’accueil, et il s’ouvre comme une app.")}</p>
       ${installed()
@@ -1684,8 +1685,10 @@ async function favouritesView() {
   const trips = favouriteJourneys();
   // Kept, not dropped: the TEC often takes a stop or a line out of the timetable during works and puts it back
   // after. Said, so a favourite does not just vanish, with a way to remove it for good.
-  const goneStops = favourites().filter(f => placeOfStopId(s, f.stopId) < 0);
-  const goneLines = favouriteLines().filter(f => !m.routes.some(r => r.id === f.routeId));
+  // Those of a network left out in the settings are kept too, but not called gone.
+  const shown = (id: string) => chosenNetworks().includes(networkOfId(id));
+  const goneStops = favourites().filter(f => shown(f.stopId) && placeOfStopId(s, f.stopId) < 0);
+  const goneLines = favouriteLines().filter(f => shown(f.routeId) && !m.routes.some(r => r.id === f.routeId));
   const goneRow = (name: string, note: string, attribute: string, id: string) => `<div class="row-wrap gone">
       <div class="row"><span class="pin">${icon("alert")}</span><span class="grow">${esc(name)}<small>${note}</small></span></div>
       <button class="go" ${attribute}="${esc(id)}" aria-label="${tr("Retirer {0} des favoris", esc(name))}" title="${tr("Retirer des favoris")}">${icon("close")}</button></div>`;

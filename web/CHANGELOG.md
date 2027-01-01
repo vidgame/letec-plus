@@ -2,7 +2,7 @@
 
 ## À venir
 
-- Les horaires de la STIB et de De Lijn sont disponibles et se mettent à jour chaque nuit, comme ceux du TEC. Ils s’ajoutent dans Réglages → Réseaux : arrêts, lignes, itinéraires qui combinent les réseaux, hors ligne compris. Sans retards en direct pour l’instant. Rien ne change, ni n’est téléchargé en plus, pour qui n’utilise que le TEC.
+- Les horaires de la STIB et de De Lijn sont disponibles et se mettent à jour chaque nuit, comme ceux du TEC. Ils s’ajoutent dans Réglages → Réseaux : arrêts, lignes, itinéraires qui combinent les réseaux, hors ligne compris. Sans retards en direct pour l’instant. Le TEC devient facultatif : on peut ne garder que la STIB ou De Lijn. Rien ne change, ni n’est téléchargé en plus, pour qui n’utilise que le TEC.
 - L’app existe aussi en anglais et en néerlandais. Elle s’ouvre dans la langue du navigateur, et les réglages permettent d’en changer. Les noms des arrêts, des lignes et des destinations, et les infos trafic, restent ceux du TEC.
 - L’accueil et la page de confidentialité existent aussi en néerlandais.
 
