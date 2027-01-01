@@ -104,19 +104,22 @@ test("De Lijn vehicles: recent, in Flanders, one place each, on the trip under w
 
 // ---------- the Worker ----------
 let asked, status, lijn;
+/** The address, or a part of it, that does not work. */
+let broken;
 /** What the TEC's relay answers, by feed. */
 let tec;
 const TEC_TRIP = "gt:tec:56769131-H_2026";
 globalThis.fetch = async (url, options) => {
   asked.push([url, options.headers]);
   if (url.startsWith("https://api.delijn.be/")) return typeof lijn === "number" ? new Response("no", { status: lijn }) : new Response(lijn);
+  if (broken && url.includes(broken)) return new Response("no", { status: 500 });
   if (status !== 200) return new Response("no", { status, headers: { "Retry-After": "40" } });
   if (url.includes("delijn/rt/trip-update")) return new Response(OWN(TRIP));
   return new Response(url.includes("stopsByLine") ? LINES : url.includes("StopDetails") ? STOPS : url.includes("VehiclePositions") ? VEHICLES([{ pointId: "20", directionId: "30", distanceFromPoint: 0 }])
     : bytes({ results: [] }));
 };
 beforeEach(() => {
-  asked = []; status = 200; lijn = 500;
+  asked = []; status = 200; lijn = 500; broken = "";
   tec = () => new Response(feed(NOW, [{ tripId: TEC_TRIP, startDate: "20261230", stops: [{ sequence: 1, stopId: "gs:tec:a", relationship: 2 }, { sequence: 2, stopId: "gs:tec:b", departure: { delay: 60, time: NOW } }] }]));
 });
 
@@ -147,6 +150,33 @@ test("one call upstream for everyone, kept for a while; paths are read once", as
   assert.ok(asked.every(([url, headers]) => url.startsWith("https://api-management-discovery-production.") && !("bmc-partner-key" in headers)));
   await get(env, "/v1/stib/vehicle-position");
   assert.equal(asked.length, 3);
+});
+
+test("STIB vehicles stay when the paths cannot be read again: those of the day before, asked for once an hour", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW * 1000 });
+  const env = environment({ BMC_API_KEY: "secret-key" });
+  broken = "stopsByLine";
+  assert.equal((await get(env, "/v1/stib/vehicle-position")).status, 503, "no paths at all yet");
+  broken = "";
+  t.mock.timers.tick(60_000);
+  assert.equal((await get(env, "/v1/stib/vehicle-position")).status, 200);
+  const reads = () => asked.filter(([url]) => url.includes("stopsByLine")).length;
+  for (broken of ["stopsByLine", "StopDetails"]) {
+    t.mock.timers.tick(25 * 3600_000);
+    const before = reads();
+    for (let i = 0; i < 10; i++) {
+      const answer = await get(env, "/v1/stib/vehicle-position");
+      assert.equal(answer.status, 200, broken);
+      assert.deepEqual((await answer.json()).v, [["71", 50.81, 4.35, "20", "30"]]);
+      t.mock.timers.tick(31_000);
+    }
+    assert.equal(reads(), before + 1);
+  }
+  broken = "";
+  t.mock.timers.tick(3600_000);
+  const before = reads();
+  for (let i = 0; i < 2; i++) { await get(env, "/v1/stib/vehicle-position"); t.mock.timers.tick(31_000); }
+  assert.equal(reads(), before + 1, "read again once it works, then kept for the day");
 });
 
 test("the key goes in a header, to the subscription, and never comes back; 8 calls a minute and 4000 a day at most", async t => {

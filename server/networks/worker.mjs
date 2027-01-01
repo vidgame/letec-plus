@@ -178,12 +178,20 @@ export class NetworksRelay {
     }
   }
 
-  /** Where the stops of each STIB line are, to place its vehicles: read once a day. */
+  /** Where the stops of each STIB line are, to place its vehicles: read once a day. Those of the day before stay good when they cannot be read. */
   async stibPaths() {
-    if (this.paths && Date.now() - this.paths.at < DAY) return true;
-    const [lines, stops] = [await this.call(`${STIB}/static/stopsByLine`, 4 * MB), await this.call(`${STIB}/static/StopDetails`, 4 * MB)];
-    if (lines.wait || stops.wait) return !!this.paths; // yesterday's are fine
-    this.paths = { at: Date.now(), lines: stibPaths(lines.bytes, stops.bytes) };
+    if (this.paths && (Date.now() - this.paths.at < DAY || Date.now() < (this.retryAt.get("paths") ?? 0))) return true;
+    try {
+      const [lines, stops] = [await this.call(`${STIB}/static/stopsByLine`, 4 * MB), await this.call(`${STIB}/static/StopDetails`, 4 * MB)];
+      if (lines.wait || stops.wait) return !!this.paths;
+      this.paths = { at: Date.now(), lines: stibPaths(lines.bytes, stops.bytes) };
+    } catch (error) {
+      if (!this.paths) throw error;
+      console.error("Tracés de la veille gardés", error);
+      // Not at every reading of the positions: these two calls count in the day's budget.
+      this.retryAt.set("paths", Date.now() + Math.max(3600, error.retry ?? 0) * 1000);
+      return true;
+    }
     await this.state.storage.put("paths", this.paths).catch(error => console.error("Tracés non enregistrés", error));
     return true;
   }

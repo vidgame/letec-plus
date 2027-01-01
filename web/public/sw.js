@@ -21,8 +21,17 @@ self.addEventListener("install", event => {
 self.addEventListener("activate", event => {
   event.waitUntil(caches.keys()
     .then(keys => Promise.all(keys.filter(k => ![SHELL, DATA, TILES].includes(k)).map(k => caches.delete(k))))
+    .then(() => forgetLive().catch(() => {}))
     .then(() => self.clients.claim()));
 });
+
+/** The live feeds served from this same site, at its root wherever the app is. */
+const isLive = url => url.origin === self.location.origin && /^\/v[12]\//.test(url.pathname);
+/** Earlier versions of this worker kept every live answer: removed once. */
+async function forgetLive() {
+  const cache = await caches.open(SHELL);
+  await Promise.all((await cache.keys()).filter(k => isLive(new URL(k.url))).map(k => cache.delete(k)));
+}
 
 /** A file named after its content. A "404" may be the browser's copy of an answer given while a new version was being
  * put online: asked again, past that copy. */
@@ -237,11 +246,11 @@ self.addEventListener("fetch", event => {
   const request = event.request;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
+  // Straight to the network, never stored.
+  if (isLive(url)) return;
   if (url.origin === self.location.origin) {
     const scope = new URL(self.registration.scope).pathname;
     const path = url.pathname.startsWith(scope) ? url.pathname.slice(scope.length) : url.pathname;
-    // Live feeds served from this same site (a relay behind the same host): straight to the network, never stored.
-    if (path.startsWith("v1/")) return;
     if (request.mode === "navigate") event.respondWith(networkFirst(request, SHELL, path === "" || path === "index.html" ? "./" : undefined));
     // "?check": the page asks whether a newer timetable is out: only the network knows.
     else if (path === "data/version.json") event.respondWith(url.searchParams.has("check") ? fetch(request) : dataVersion(request));

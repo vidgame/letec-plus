@@ -1446,7 +1446,7 @@ function stageView() {
       <h3>${tr("Ce qui marche")}</h3>
       <p class="small">${tr("Recherche d’arrêts, de lignes et d’adresses, prochains départs avec retards en direct, véhicules sur la carte, fiches horaires, infos trafic, favoris (arrêts, lignes, trajets), itinéraires jusqu’à {0} correspondances avec suivi pas à pas, et horaires hors ligne.", MAX_TRANSFERS)}</p>
       <h3>${tr("Limites connues")}</h3>
-      <p class="small">${tr("Itinéraires calculés sur les horaires théoriques, les retards en direct s’affichent à côté. Le suivi d’itinéraire s’arrête si la page est fermée. Certains véhicules n’envoient pas leur position, surtout dans le métro de Charleroi : ils sont placés d’après l’horaire, avec une petite horloge sur leur icône.")}</p>
+      <p class="small">${tr("Les itinéraires des deux prochaines heures tiennent compte des retards en direct, quand ils sont connus ; les autres suivent les horaires théoriques. Le suivi d’itinéraire s’arrête si la page est fermée. Certains véhicules n’envoient pas leur position, surtout dans le métro de Charleroi : ils sont placés d’après l’horaire, avec une petite horloge sur leur icône.")}</p>
       <p class="small muted">${tr("Projet indépendant, non affilié au TEC, à la STIB ni à De Lijn.")}</p>
     </div>`;
 }
@@ -1666,7 +1666,7 @@ async function networksView() {
   if (left.aborted) return;
   const on = chosenNetworks();
   view.innerHTML = `${head(tr("Réseaux"))}
-    <div class="pad"><p class="muted">${tr("Choisissez les réseaux à afficher. Un réseau désactivé ne télécharge rien ; un réseau activé charge ses arrêts, puis chaque ligne quand vous l’ouvrez.")}</p>
+    <div class="pad"><p class="muted">${tr("Choisissez les réseaux à afficher. Un réseau désactivé ne télécharge rien. Un réseau activé télécharge ses arrêts, puis ses horaires : en entier, ou ligne par ligne quand vous les ouvrez si le direct est allumé (STIB, De Lijn) ou si l’économiseur de données est actif.")}</p>
       ${all.map(n => `<div class="card net-card">
         <label class="switch"><span class="grow"><span class="net net-${n.id}">${esc(n.name)}</span><small>${esc(NETWORK_NOTES[n.id]?.where ?? "")}</small></span>
           <input type="checkbox" data-net="${n.id}" aria-label="${tr("Afficher le réseau {0}", esc(n.name))}"${on.includes(n.id) ? " checked" : ""}></label>
