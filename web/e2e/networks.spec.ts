@@ -313,7 +313,7 @@ test("on a phone, the vehicles and the networks are one button in two parts", as
     const [vehicles, networks, size] = await Promise.all(["#vehicles-chip", "#networks-chip", "#map-size"].map(async id => (await page.locator(id).boundingBox())!));
     expect(networks.y).toBe(vehicles.y);
     expect(Math.abs(networks.x - vehicles.x - vehicles.width)).toBeLessThan(1);
-    expect(networks.x + networks.width).toBeLessThanOrEqual(size.x);
+    expect(networks.x + networks.width).toBeLessThanOrEqual(size.x - 8);
   }
   await page.locator("#vehicles-chip").click();
   await expect(page.locator("#vehicles-chip")).toHaveAttribute("aria-pressed", "false");

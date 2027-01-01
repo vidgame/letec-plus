@@ -467,6 +467,12 @@ body.home #panel, body.home #panel-toggle { display: none; }
   #vehicles-chip:has(~ #networks-chip:not([hidden])) { padding-right: 13px; border-radius: 23px 0 0 23px; }
   #vehicles-chip[aria-pressed="false"]:has(~ #networks-chip:not([hidden])) { border-right: 1px solid var(--line); }
   #live, #legend { grid-column: 1 / -1; }
+  /* The narrowest phones: clear of the button that enlarges the map, whatever the font. */
+  @media (max-width: 359px) {
+    #map-tools .chip-btn { gap: 6px; font-size: 14px; }
+    #networks-chip { padding: 0 12px 0 9px; }
+    #vehicles-chip:has(~ #networks-chip:not([hidden])) { padding: 0 9px 0 12px; }
+  }
   body:not(.home) #map-size { display: none; }
   body.map-full #top { display: none; }
   body.map-full #map { top: 0; bottom: 0; }
