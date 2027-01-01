@@ -6,7 +6,7 @@ import { meta, routesRead, stops, version } from "./data.ts";
 import { decodeFeed, type Alert, type Feed, type TripUpdate, type Vehicle } from "./gtfsrt.ts";
 import { tr } from "./i18n.ts";
 import { lijnPositions, lijnUpdates, lijnVehicles, notices, stibUpdates, stibVehicles, type LijnPlaces, type LijnTrips, type Notices, type StibVehicles, type StibWaiting } from "./live.ts";
-import { TEC } from "./networks.ts";
+import { saveData, TEC } from "./networks.ts";
 import type { LiveAnswers } from "./ontime.ts";
 import { RELAY } from "./relay.ts";
 import * as read from "./tables.ts";
@@ -21,7 +21,6 @@ const FRESH_STIB: Record<Endpoint, number> = { "vehicle-position": 30_000, "trip
 /** De Lijn's own API has something new each time: every 20 s (the map asks every 10 s). The times at every stop weigh
  *  50 KB the first time: only the pages that show them ask for those. */
 const FRESH_LIJN: Record<Endpoint, number> = { ...FRESH_STIB, "vehicle-position": 18_000 };
-const saveData = () => typeof navigator !== "undefined" && !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
 const freshFor = (network: string) => network === TEC ? FRESH : network === "delijn" && !saveData() ? FRESH_LIJN : FRESH_STIB;
 
 /** What each "<network>/<endpoint>" answers. */
@@ -125,7 +124,7 @@ async function current<N extends Name>(name: N): Promise<Answers[N] | undefined>
 }
 
 /** The networks chosen; the TEC's live data does not wait for a timetable that cannot be read. */
-const shown = async () => { const list = await version().then(v => v.networks.map(n => n.id), () => []); return new Set(list.length ? list : [TEC]); };
+const shown = async () => new Set(await version().then(v => v.networks.map(n => n.id), () => [TEC]));
 
 /** Why there is no live data, for one network, or for the first of them that has none. */
 export function status(endpoint: Endpoint, network?: string): string | undefined {

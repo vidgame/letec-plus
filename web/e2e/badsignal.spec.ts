@@ -37,8 +37,8 @@ test("a search typed before the script is there is answered once it is", async (
 });
 
 test("a connection gone silent: the page says so, and tries again when asked", async ({ page }) => {
-  // With the data saver on, the lines are only downloaded when a stop needs them.
-  await page.addInitScript(() => Object.defineProperty(navigator, "connection", { value: { saveData: true } }));
+  // With the data saver on, the lines are only downloaded when a stop needs them, or the map for its vehicles (the metro).
+  await page.addInitScript(() => { Object.defineProperty(navigator, "connection", { value: { saveData: true } }); localStorage.setItem("letec.vehicles", "true"); });
   await page.clock.install({ time: NOW });
   await answerOutside(page);
   await page.goto("./#ln");

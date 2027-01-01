@@ -1,4 +1,4 @@
-// Several networks: the TEC alone until another one is asked for, which then costs its stops and the lines opened.
+// Several networks: one that is off costs nothing until it is asked for, then its stops and the lines opened.
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { answerOutside, NOW, open, tablesOf, TODAY } from "./helpers.ts";
@@ -23,8 +23,8 @@ const sent = (path: string) => {
   return tablesOf([{ t: data.t, tables: PUT[name](data, []) }]);
 };
 
-/** The site with the three networks published; gives the addresses asked for the other two. */
-async function published(page: Page, chosen?: string[]) {
+/** The site with the three networks published, the TEC alone chosen, or nothing yet (null); gives the addresses asked for the other two. */
+async function published(page: Page, chosen: string[] | null = ["tec"]) {
   const asked: string[] = [];
   await page.route("**/data/version.json*", route => route.continue({ url: route.request().url().replace(/version\.json.*/, "version-networks.json") }));
   await page.route(/\/v2\/(stib|delijn)\//, route => route.fulfill({ contentType: "application/json", body: sent(new URL(route.request().url()).pathname) }));
@@ -257,4 +257,66 @@ test("a favourite of a network turned off is said to be off, not gone", async ({
   await page.addInitScript(() => localStorage.setItem("letec.favs", JSON.stringify([{ stopId: "stib:0010F", name: "Flagey" }])));
   await open(page, "#f");
   await expect(page.locator(".gone-favs")).toContainText("Le réseau STIB est désactivé");
+});
+
+test("nothing chosen yet: every network and the vehicles on a phone, the TEC alone on a computer", async ({ page }, { project }) => {
+  const asked = await published(page, null);
+  await open(page);
+  await expect(page.locator("#vehicles-chip")).toHaveAttribute("aria-pressed", "true");
+  // The first map is close enough to see some.
+  if (project.name === "phone") await expect(page.locator("#live")).toContainText(/^\d+ véhicules? en direct/, { timeout: 15_000 });
+  await page.goto("./#r");
+  await expect(page.getByRole("checkbox", { name: "Afficher le réseau TEC" })).toBeChecked();
+  for (const name of ["STIB", "De Lijn"]) await expect(page.getByRole("checkbox", { name: `Afficher le réseau ${name}` })).toBeChecked({ checked: project.name === "phone" });
+  await expect(page.locator("#no-network")).toHaveCount(0);
+  if (project.name !== "phone") return expect(asked).toEqual([]);
+  // One of them turned off: the others stay.
+  await page.getByRole("checkbox", { name: "Afficher le réseau De Lijn" }).click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("letec.networks"))).toBe('["tec","stib"]');
+});
+
+test("nothing chosen yet, with the data saver: no network, no vehicle, and the page to choose", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "connection", { value: { saveData: true } }));
+  await published(page, null);
+  const asked: string[] = [];
+  page.on("request", r => { if (/\/data\/(tec|stib|delijn)\/|\/v[12]\//.test(r.url())) asked.push(r.url()); });
+  await open(page);
+  await expect(page.locator("#no-network")).toContainText("aucun réseau n’est activé");
+  await expect(page.locator("#vehicles-chip")).toHaveAttribute("aria-pressed", "false");
+  const tec = page.getByRole("checkbox", { name: "Afficher le réseau TEC" });
+  await expect(tec).not.toBeChecked();
+  await page.waitForTimeout(1500);
+  expect(asked).toEqual([]);
+  // One is enough to go on.
+  await tec.click();
+  await expect(page.locator("#no-network")).toHaveCount(0);
+  await expect(tec).toBeChecked();
+  await page.locator("#q").fill("gosselies");
+  await expect(page.locator("#results")).toContainText("GOSSELIES Place");
+  // A link to a line of a network that is off still opens.
+  await page.evaluate(() => localStorage.removeItem("letec.networks"));
+  await page.goto("about:blank");
+  await page.goto("./#delijn/1");
+  await expect(page.locator(".badge.net-delijn").first()).toContainText("1");
+});
+
+test("on a phone, the vehicles and the networks are one button in two parts", async ({ page }, { project }) => {
+  test.skip(project.name !== "phone", "the phone's layout");
+  await published(page);
+  await open(page);
+  // The button answers once the map is there.
+  await expect(page.locator("#map canvas").first()).toBeVisible();
+  await page.locator("#live").click();
+  await expect(page.locator("#legend")).toBeVisible();
+  for (const width of [412, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const [vehicles, networks, size] = await Promise.all(["#vehicles-chip", "#networks-chip", "#map-size"].map(async id => (await page.locator(id).boundingBox())!));
+    expect(networks.y).toBe(vehicles.y);
+    expect(Math.abs(networks.x - vehicles.x - vehicles.width)).toBeLessThan(1);
+    expect(networks.x + networks.width).toBeLessThanOrEqual(size.x);
+  }
+  await page.locator("#vehicles-chip").click();
+  await expect(page.locator("#vehicles-chip")).toHaveAttribute("aria-pressed", "false");
+  await page.locator("#networks-chip").click();
+  await expect(page.locator("#view h2")).toHaveText("Réseaux");
 });

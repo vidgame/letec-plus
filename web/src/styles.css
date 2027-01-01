@@ -460,6 +460,13 @@ body.home #panel, body.home #panel-toggle { display: none; }
   #results { top: var(--top); left: 12px; right: 12px; max-height: calc(100dvh - var(--top) - 12px); }
   #map-tools { top: calc(var(--top) + 12px); left: 12px; }
   #map-size { top: calc(var(--top) + 12px); }
+  /* The vehicles and the networks, one button in two parts: more of the map shows. What the vehicles are is under it. */
+  #map-tools { display: grid; grid-template-columns: auto 1fr; justify-items: start; gap: 8px 0; }
+  #networks-chip { grid-area: 1 / 2; padding: 0 16px 0 13px; border-radius: 0 23px 23px 0; }
+  #vehicles-chip { z-index: 1; }
+  #vehicles-chip:has(~ #networks-chip:not([hidden])) { padding-right: 13px; border-radius: 23px 0 0 23px; }
+  #vehicles-chip[aria-pressed="false"]:has(~ #networks-chip:not([hidden])) { border-right: 1px solid var(--line); }
+  #live, #legend { grid-column: 1 / -1; }
   body:not(.home) #map-size { display: none; }
   body.map-full #top { display: none; }
   body.map-full #map { top: 0; bottom: 0; }
