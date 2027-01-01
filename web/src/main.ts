@@ -1493,7 +1493,10 @@ async function syncOffline(manual = false, extra?: string) {
     await loadEveryRoute((done, total) => { offline.done = done; offline.total = total; drawOffline(); }, shown.length ? list.map(n => n.id) : undefined);
     refreshVehicles().catch(() => {});
     if (kept) {
+      // Not before the worker has them: a visit without network would wait for the missing one, on an empty page.
+      const complete = await keepLoadedFiles();
       await tidy();
+      if (!complete) { offline.failed = true; return; }
       const { v } = await version();
       const full = { ...fullNetworks(), ...Object.fromEntries(list.filter(n => n.id !== TEC).map(n => [n.id, n.index])) };
       for (const id of Object.keys(full)) if (!shown.some(n => n.id === id)) delete full[id];
