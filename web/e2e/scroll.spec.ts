@@ -97,3 +97,20 @@ test("a journey opened under an open one stays under the finger", async ({ page 
   await page.waitForTimeout(300);
   expect(Math.abs((await places(page))[1].top - before)).toBeLessThan(2);
 });
+
+// The address bar of a phone's browser hides and comes back while a page scrolls: the window changes height each time.
+for (const [name, hash] of [["a page", "#j"], ["a stop at full height", "#p/0"]]) test(`the address bar hides and comes back: ${name} covers the header all along`, async ({ page }) => {
+  await open(page, hash);
+  await expect(page.locator("#view .head")).toBeVisible();
+  if (hash !== "#j") await page.locator("[data-size]").click();
+  await expect(page.locator("body")).toHaveAttribute("data-sheet", "full");
+  await page.waitForTimeout(500);
+  await page.evaluate(() => {
+    const w = window as unknown as { gap: number }, panel = document.querySelector("#panel")!;
+    w.gap = 0;
+    const look = () => { w.gap = Math.max(w.gap, Math.abs(panel.getBoundingClientRect().top)); requestAnimationFrame(look); };
+    look();
+  });
+  for (const height of [540, 480, 540, 480]) { await page.setViewportSize({ width: 390, height }); await page.waitForTimeout(350); }
+  expect(await page.evaluate(() => (window as unknown as { gap: number }).gap), "pixels of the header showing above").toBeLessThan(1);
+});

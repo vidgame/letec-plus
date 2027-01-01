@@ -48,15 +48,15 @@ test("a connection gone silent: the page says so, and tries again when asked", a
   await page.route(lines, () => { asked++; }); // never answered
   await page.goto("./#p/0");
   await expect(page.locator("#deps")).toContainText("Chargement des horaires");
-  await expect.poll(() => asked).toBeGreaterThan(0);
+  // Both files, before the clock moves: one asked for later would have its three minutes still to wait.
+  await expect.poll(() => asked).toBe(2);
   // Said after a while; asked again by hand, then given up after a long silence.
   const notice = page.getByRole("status").filter({ hasText: "La connexion est lente ou ne répond plus." });
   await expect(notice).toHaveCount(0);
   await page.clock.fastForward(16_000);
   await expect(notice).toBeVisible();
-  const first = asked;
   await notice.getByRole("button", { name: "Réessayer" }).click();
-  await expect.poll(() => asked).toBeGreaterThan(first);
+  await expect.poll(() => asked).toBe(4);
   await page.clock.fastForward(185_000);
   await expect(page.locator("#view")).toContainText("Impossible de charger les horaires.");
   await expect(notice).toHaveCount(0);
