@@ -331,3 +331,21 @@ for (const [name, answer, error, wait] of [["busy", () => new Response("no", { s
     const { feeds } = await (await get(env, "/v1/status")).json();
     assert.deepEqual([feeds["tec/trip-update"].ok, feeds["tec/trip-update"].error], [false, error]);
   });
+
+test("the TEC's relay asks for a few seconds between two feeds: waited for here, unless a recent answer is at hand", async t => {
+  const answer = tec, busy = () => new Response("", { status: 429, headers: { "Retry-After": "5" } });
+  const wait = globalThis.setTimeout, waited = [];
+  t.mock.method(globalThis, "setTimeout", (go, ms, ...rest) => { waited.push(ms); return wait(go, 0, ...rest); });
+  let calls = 0;
+  tec = () => ++calls === 1 ? busy() : answer();
+  const env = environment();
+  assert.equal((await get(env, "/v2/tec/trip-update")).status, 200);
+  assert.deepEqual([calls, waited.includes(5000)], [2, true]);
+  // Longer than that, or still busy: said at once, with when to come back.
+  for (const [seconds, asked] of [["60", 1], ["5", 2]]) {
+    calls = 0;
+    tec = () => { calls++; return new Response("", { status: 429, headers: { "Retry-After": seconds } }); };
+    const response = await get(environment(), "/v2/tec/trip-update");
+    assert.deepEqual([response.status, response.headers.get("Retry-After"), calls], [503, seconds, asked]);
+  }
+});

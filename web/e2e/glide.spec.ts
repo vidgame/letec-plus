@@ -8,6 +8,15 @@ const state = (t: number, [lon, lat]: number[]) => ({ t, tables: lijnMap({ t, u:
 
 /** The green dot of the only live vehicle: its middle, in pixels from the left, and its width; undefined when none is drawn. */
 async function dot(page: Page): Promise<{ x: number; width: number } | undefined> {
+  // On a busy machine, the test browser makes the whole window 1 pixel wide for a moment: the map, drawn again at that
+  // size, is then empty. Looked at again when that happened since the last look, and only then.
+  for (;;) {
+    const found = await look(page);
+    if (found || !await page.evaluate(() => { const w = window as unknown as { resized?: boolean }, was = w.resized; w.resized = false; return was; })) return found;
+    await page.waitForTimeout(200);
+  }
+}
+async function look(page: Page): Promise<{ x: number; width: number } | undefined> {
   const png = (await page.locator("#map canvas").first().screenshot()).toString("base64");
   return page.evaluate(async data => {
     const image = new Image();
@@ -34,6 +43,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) test(`a vehicl
   await page.route("**/v2/delijn/vehicle-position*", route => route.fulfill({ body: tablesOf(states.slice(0, ++asked), new URL(route.request().url()).searchParams.get("since")) }));
   await page.route("**/v2/delijn/alert", route => route.fulfill({ body: tablesOf([{ t: T, tables: { a: [] } }]) }));
   await page.addInitScript(home => {
+    window.addEventListener("resize", () => { (window as unknown as { resized?: boolean }).resized = true; });
     localStorage.setItem("letec.networks", '["delijn"]');
     localStorage.setItem("letec.view", JSON.stringify({ c: home, z: 15 }));
   }, HOME);
