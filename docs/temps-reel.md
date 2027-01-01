@@ -2,7 +2,7 @@
 
 D'où viennent les positions, les retards et les perturbations du TEC, de la STIB et de De Lijn, comment ils arrivent dans l'app, et **quoi faire quand une API change**. L'app Android n'est pas concernée : elle lit directement le relais du TEC ([api.md](../api.md)).
 
-État au 31 décembre 2026, pour le [site de test](https://halte-test.norlide.com). `halte.norlide.com` utilise le même relais, par une route Cloudflare (`halte.norlide.com/v2/*` vers le Worker `halte-test`, dans `server/networks/wrangler.toml`). Sans elle, l'app y lit le TEC à l'ancienne, voir « Secours ». Le direct y est toujours allumé ; le bouton de 30 minutes n'existe que sur le site de test (`LIVE_ON_REQUEST` dans `networks.ts`).
+État au 31 décembre 2026, pour le [site de test](https://halte-test.norlide.com). `halte.norlide.com` a le même relais, dans un Worker à part, `halte-live` (route Cloudflare `halte.norlide.com/v2/*`, dans `server/networks/wrangler.live.toml`), publié depuis `main` seulement. Sans cette route, l'app y lit le TEC à l'ancienne, voir « Secours ». Le direct y est toujours allumé ; le bouton de 30 minutes n'existe que sur le site de test (`LIVE_ON_REQUEST` dans `networks.ts`).
 
 ## En bref
 
@@ -38,7 +38,7 @@ L'app demande toujours un réseau entier. Le relais ne sait donc jamais quel arr
 
 ## Les sources
 
-| Réseau | Source | Format | Clé (secret Cloudflare de `halte-test`) | Lue au plus |
+| Réseau | Source | Format | Clé (secret Cloudflare de `halte-live` et de `halte-test`) | Lue au plus |
 |---|---|---|---|---|
 | TEC | relais `letec-relay`, `/v1/tec/vehicle-position`, `trip-update`, `alert` | GTFS-RT | aucune | 10 s, 15 s, 5 min. Ce relais a son propre cache : 30 s, et 10 min pour les alertes |
 | STIB | Belgian Mobility, `datasets/stibmivb/rt/VehiclePositions`, `WaitingTimes`, `TravellersInformation` | JSON | `BMC_API_KEY` | 30 s, 15 min pour les perturbations |
@@ -47,7 +47,7 @@ L'app demande toujours un réseau entier. Le relais ne sait donc jamais quel arr
 | De Lijn, secours | Belgian Mobility, `gtfs/feed/delijn/rt/trip-update` | GTFS-RT, sans position | `BMC_API_KEY` | 30 s |
 | De Lijn, perturbations | Belgian Mobility, `gtfs/feed/delijn/rt/alert` | GTFS-RT | `BMC_API_KEY` | 15 min |
 
-**Limites.** Belgian Mobility : 12 000 appels par jour avec la clé, partagés avec le relais du TEC ; ce relais-ci s'arrête à 8 par minute et 6 000 par jour (`BUDGET`), assez pour lire la STIB toutes les 30 s jour et nuit ; avec les 5 760 du relais du TEC, le total reste sous la limite. De Lijn : 6 000 par minute et 864 000 par jour ; une lecture toutes les 8 s en fait 10 800. Cloudflare, offre gratuite : 100 000 requêtes par jour pour tout le compte.
+**Limites.** Belgian Mobility : 12 000 appels par jour avec la clé, partagés avec le relais du TEC ; celui du site officiel s'arrête à 8 par minute et 6 000 par jour (`BUDGET`), assez pour lire la STIB toutes les 30 s jour et nuit ; celui du site de test à 200 par jour (`BMC_DAILY_CALLS` dans `wrangler.toml`). Avec les 5 760 du relais du TEC, le total reste sous la limite. De Lijn : 6 000 par minute et 864 000 par jour ; une lecture toutes les 8 s en fait 10 800. Cloudflare, offre gratuite : 100 000 requêtes par jour pour tout le compte.
 
 Le relais du TEC sert aussi l'app Android et `halte.norlide.com`. `server/networks` le lit par une liaison interne (`TEC` dans `wrangler.toml`) et ne peut pas le modifier.
 
@@ -161,13 +161,13 @@ node --experimental-strip-types tools/check_live.ts
 
 L'outil lit chaque flux, compare le TEC avant et après réduction, donne le nombre d'entrées, l'âge et le poids, puis affiche `/v1/status`. Il ne demande aucune clé et ne modifie rien.
 
-**2. Lire `/v1/status`** (`https://halte-test.norlide.com/v1/status`). Dans `feeds`, pour chaque flux déjà demandé : `ok`, `error`, `entries` (nombre d'entrées), `data_from` (heure des données), `bytes`. Dans `delijn` : `trips`, `positions` (reçues), `vehicles` (gardées), `median_age` (en secondes).
+**2. Lire `/v1/status`** (`https://halte.norlide.com/v1/status`, ou `https://halte-test.norlide.com/v1/status` pour le site de test). Dans `feeds`, pour chaque flux déjà demandé : `ok`, `error`, `entries` (nombre d'entrées), `data_from` (heure des données), `bytes`. Dans `delijn` : `trips`, `positions` (reçues), `vehicles` (gardées), `median_age` (en secondes).
 
 | Ce qu'on voit | Cause probable | Où corriger |
 |---|---|---|
-| `error: 401` ou `403` | clé expirée, retirée ou produit changé | secret dans Cloudflare, Worker `halte-test` ; aucun code |
+| `error: 401` ou `403` | clé expirée, retirée ou produit changé | secret dans Cloudflare, Worker `halte-live` ou `halte-test` ; aucun code |
 | `error: 404` | adresse déplacée | `FEEDS`, `HOSTS` ou `DE_LIJN_API` dans `worker.mjs` |
-| `error: 429` | quota atteint | `BUDGET` et cadences dans `worker.mjs` |
+| `error: 429` | quota atteint | `BUDGET` et cadences dans `worker.mjs` ; sur le site de test, `BMC_DAILY_CALLS` |
 | `unreachable or unreadable` | panne, ou format tout autre (JSON au lieu de GTFS-RT…) | attendre, puis `feeds.mjs` |
 | `unusable: 0 of 900 trips` ou proche | identifiants écrits autrement que dans l'horaire, champ disparu | `feeds.mjs` : `shortTrip`, préfixes `TEC`, `tecTrips`, `tecVehicles`, `direct` |
 | `unusable: … stops with a delay` | le TEC ne donne plus le retard mais seulement l'heure | `tecRuns` : il faudra envoyer l'heure, et la lire dans `tecUpdate` |
@@ -184,7 +184,7 @@ node --test server/networks/test/*.test.mjs
 cd web && npm test && npm run test:e2e
 ```
 
-**5. Déployer** (`web/README.md`, « Site de test ») et relancer l'outil de contrôle.
+**5. Déployer** sur le site de test, puis fusionner dans `main` pour le site officiel (`web/README.md`, « Site de test » et « Direct du site officiel ») et relancer l'outil de contrôle.
 
 ### Changer un tableau
 

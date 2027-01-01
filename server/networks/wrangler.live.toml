@@ -1,0 +1,29 @@
+# The live data of the official site, and nothing else there: https://halte.norlide.com/v2/ (web/README.md, « Direct du
+# site officiel »). Same code as the test site (wrangler.toml), but a Worker of its own, with its own cache, secrets and
+# count of calls: only deployed from main (.github/workflows/direct.yml), so that a trial on the test site cannot break it.
+# A route goes before the custom domain of the pages ("letec"). Without it, the app there reads the TEC from its own
+# relay, and the two others from their timetables.
+name = "halte-live"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = false
+preview_urls = false
+# Variables set in the Cloudflare dashboard survive a deploy.
+keep_vars = true
+routes = [
+  { pattern = "halte.norlide.com/v2/*", zone_name = "norlide.com" },
+  { pattern = "halte.norlide.com/v1/status", zone_name = "norlide.com" },
+]
+
+# The TEC's relay, read as any app does: this binding cannot change it.
+[[services]]
+binding = "TEC"
+service = "letec-relay"
+
+[[durable_objects.bindings]]
+name = "NETWORKS"
+class_name = "NetworksRelay"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["NetworksRelay"]

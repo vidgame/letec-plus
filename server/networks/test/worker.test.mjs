@@ -1,4 +1,5 @@
 // The Worker of the test site, with made-up answers of Belgian Mobility: nothing leaves the machine.
+import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { feed, varint } from "../../cloudflare/test/helpers.mjs";
@@ -198,6 +199,27 @@ test("the key goes in a header, to the subscription, and never comes back; 8 cal
   }
   assert.ok(most <= 8, `${most} in a minute`);
   assert.equal(asked.length, 6000);
+});
+
+test("the test site keeps to its share of the key it has in common with the official one", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW * 1000 });
+  const env = environment({ BMC_API_KEY: "secret-key", BMC_DAILY_CALLS: "200" });
+  for (let at = 0; at < 2 * 60; at++) {
+    for (const path of ["stib/vehicle-position", "stib/trip-update"]) await get(env, `/v1/${path}`);
+    t.mock.timers.tick(30_000);
+  }
+  assert.equal(asked.length, 200);
+});
+
+test("only the Worker of the official site answers on its domain, and the calls of both stay within the key", async () => {
+  const read = name => readFile(new URL(`../${name}`, import.meta.url), "utf8");
+  const [trial, live] = [await read("wrangler.toml"), await read("wrangler.live.toml")];
+  const patterns = text => [...text.matchAll(/pattern = "([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(patterns(trial), ["halte-test.norlide.com"]);
+  assert.deepEqual(patterns(live), ["halte.norlide.com/v2/*", "halte.norlide.com/v1/status"]);
+  assert.match(live, /^name = "halte-live"$/m);
+  const share = Number(/^BMC_DAILY_CALLS = "(\d+)"$/m.exec(trial)[1]);
+  assert.ok(share > 0 && 5760 + 6000 + share <= 12_000);
 });
 
 test("with its own key, De Lijn's trips do not count against Belgian Mobility", async () => {
