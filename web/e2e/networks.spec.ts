@@ -175,7 +175,7 @@ test("the short address of a line of another network shows it, its trips and its
   await open(page, "#delijn/1");
   await expect(page.locator("#view h2")).toContainText("Fiche horaire");
   await expect(page.locator(".badge.net-delijn").first()).toContainText("1");
-  await expect(page.locator('#trip-chips [data-trip="615-385"]')).toHaveClass(/cancelled/);
+  await expect(page.locator('#trip-chips [data-trip^="615-"]')).toHaveClass(/cancelled/);
   await page.locator("#line-alerts summary").first().click();
   await page.locator("#line-alerts details.alert summary").click();
   await expect(page.locator("#line-alerts")).toContainText("Arrêts concernés : Korenmarkt");
