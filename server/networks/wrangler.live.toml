@@ -15,6 +15,10 @@ routes = [
   { pattern = "halte.norlide.com/v1/status", zone_name = "norlide.com" },
 ]
 
+# Wakes up every 30 s to keep the live data of the three networks ready (READY in worker.mjs).
+[vars]
+WARM_SECONDS = "30"
+
 # The TEC's relay, read as any app does: this binding cannot change it.
 [[services]]
 binding = "TEC"

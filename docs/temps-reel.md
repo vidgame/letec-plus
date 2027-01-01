@@ -49,6 +49,15 @@ L'app demande toujours un réseau entier. Le relais ne sait donc jamais quel arr
 
 **Limites.** Belgian Mobility : 12 000 appels par jour avec la clé, partagés avec le relais du TEC ; celui du site officiel s'arrête à 8 par minute et 6 000 par jour (`BUDGET`), assez pour lire la STIB toutes les 30 s jour et nuit ; celui du site de test à 200 par jour (`BMC_DAILY_CALLS` dans `wrangler.toml`). Avec les 5 760 du relais du TEC, le total reste sous la limite. De Lijn : 6 000 par minute et 864 000 par jour ; une lecture toutes les 8 s en fait 10 800. Cloudflare, offre gratuite : 100 000 requêtes par jour pour tout le compte.
 
+**Toujours prêt.** Cloudflare endort un relais que personne n'appelle pendant 10 s et oublie sa mémoire : le premier visiteur attendait alors le TEC 4 à 6 s. Avec `WARM_SECONDS` (30 s, dans `wrangler.toml` et `wrangler.live.toml`), le relais se réveille seul, relit ce qui vieillit (`READY` dans `worker.mjs`) et garde la dernière réponse dans son stockage.
+
+- **Qui est gardé prêt** : le TEC et De Lijn (par sa propre API) partout ; la STIB seulement où les appels à Belgian Mobility suffisent (`READY_CALLS`, 4 500 par jour), donc pas sur le site de test.
+- **Âge** : environ 1 min au plus pour les positions et les retards, 10 à 15 min pour les perturbations. Dès qu'un visiteur demande, les cadences du tableau ci-dessus s'appliquent.
+- **Attente** : si la source met plus de 1 s, la réponse gardée est donnée tant qu'elle a moins de 90 s ; la nouvelle sert à la demande suivante.
+- **Relais du TEC** : 4 appels par minute pour tout le monde, app Android comprise. Un seul de ses flux est lu à chaque réveil, soit 2 par minute. **Deux relais gardés prêts (test et officiel) prendraient les 4** : retirer `WARM_SECONDS` du site de test quand `halte-live` est en ligne.
+- **Cloudflare, offre gratuite, par jour** : 2 880 réveils sur 100 000 requêtes ; moins de 15 000 écritures sur 100 000 ; la durée en mémoire compte aussi (13 000 Go-s), surtout le temps passé à attendre les sources.
+- Un relais tout neuf s'endort tant que personne ne l'a appelé une fois : ouvrir `/v1/status` après la première mise en ligne. `ages` y donne l'âge de chaque réponse gardée, en secondes.
+
 Le relais du TEC sert aussi l'app Android et `halte.norlide.com`. `server/networks` le lit par une liaison interne (`TEC` dans `wrangler.toml`) et ne peut pas le modifier.
 
 ## Ce qui est gardé

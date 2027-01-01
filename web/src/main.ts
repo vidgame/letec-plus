@@ -3,7 +3,7 @@ import { go, goHome, hash, installed, keepShortAddresses, onAddress, rename, set
 import { ANDROID_APP_NAME, APP_NAME } from "./app.ts";
 import { APP } from "./base.ts";
 import {
-  calendarRange, canAlight, canBoard, DATA_CACHE, departures, directions, distanceMeters, fold, fullStopId, fullTripId, isOutdated, lineById, loadEveryRoute, meta, nearby, published, route, routesOf, runs, searchPlaces, stops, tidy, version,
+  calendarRange, canAlight, canBoard, DATA_CACHE, departures, directions, distanceMeters, fold, fullStopId, fullTripId, isOutdated, lineById, linesFromWhole, loadEveryRoute, meta, nearby, published, route, routesOf, runs, searchPlaces, stops, tidy, version,
   type Departure, type Meta, type Pattern, type PublishedNetwork, type Route, type RouteTimetable, type Stops, type Trip,
   compactRoute, routeHere,
 } from "./data.ts";
@@ -29,10 +29,10 @@ import { toast } from "./toast.ts";
 import { legClass, legColor, lineLook, M_GLYPH, routeColour, TRAM_GLYPH, vehicleColour } from "./palette.ts";
 import { debounced, searchAddresses, type FoundPlace } from "./places.ts";
 import {
-  centreOf, journeyKey, journeyWalk, MAX_TRANSFERS, placeFromPlace, placeFromPoint, loadJourney, outlookOf, placeFromRef, plan, planArriving, type PlaceRef, type SavedJourney, score, sortJourneys,
+  centreOf, journeyKey, journeyWalk, MAX_TRANSFERS, placeFromPlace, placeFromPoint, loadJourney, outlookOf, placeFromRef, bringLines, plan, planArriving, type PlaceRef, type SavedJourney, score, sortJourneys,
   type Journey, type Leg, type Place, type Sort, type Transfer,
 } from "./planner.ts";
-import type { PlannerFiles } from "./planner.worker.ts";
+import type { PageParts, PlannerFiles } from "./planner.worker.ts";
 import { realTimes, tripLive, type LiveAnswers } from "./ontime.ts";
 import { backFrom, changeRisks, DOUBT, HARMLESS, HIGH, isRisky, nextAfter, oneIn, readyAt, type ChangeRisk, type Next } from "./risk.ts";
 import { alerts, knownTripUpdates, lijnCancelled, liveAnswers, liveTimes, status, tripUpdates, updateKey, vehicles, type Live } from "./realtime.ts";
@@ -749,7 +749,15 @@ function startPlanner() {
   if (plannerWorker === undefined) {
     try {
       plannerWorker = new Worker(new URL("./planner.worker.ts", import.meta.url), { type: "module" });
-      plannerWorker.onmessage = async (e: MessageEvent<{ id: number; progress?: number; journeys?: SavedJourney[]; error?: string }>) => {
+      plannerWorker.onmessage = async (e: MessageEvent<{ id: number; progress?: number; journeys?: SavedJourney[]; error?: string } | { need: number; network: string; hashes: string[] }>) => {
+        if ("need" in e.data) {
+          const { need, network, hashes } = e.data;
+          // Dozens of lines one by one take longer than the whole network, which syncOffline is about to bring.
+          const soon = hashes.length > 20 && network === TEC && !saveData();
+          const parts = await linesFromWhole(network, hashes, soon).catch(() => []);
+          plannerWorker?.postMessage({ need, parts } satisfies PageParts);
+          return;
+        }
         const waiting = planWaiting.get(e.data.id);
         if (!waiting) return;
         if (e.data.progress !== undefined) return waiting.progress(e.data.progress);
@@ -767,6 +775,19 @@ function startPlanner() {
       plannerWorker.postMessage({ base: `${APP}data/`, networks: chosenNetworks() } satisfies PlannerFiles);
     } catch { plannerWorker = null; }
   }
+}
+
+/** Searches going on, and what waits for the last one to end: a download in the background would share the connection. */
+let searches = 0;
+const afterSearches = new Set<() => void>();
+const noSearch = () => new Promise<void>(resolve => { if (searches) afterSearches.add(resolve); else resolve(); });
+const searchOver = () => { if (--searches) return; for (const go of afterSearches) go(); afterSearches.clear(); };
+
+/** The lines between two places start coming before the live data is there. A failure shows in the search itself. */
+function bringLinesFor(from: Place, to: Place) {
+  startPlanner();
+  if (plannerWorker) plannerWorker.postMessage({ base: `${APP}data/`, networks: chosenNetworks(), lines: [from, to] } satisfies PlannerFiles);
+  else bringLines(from, to).catch(() => {});
 }
 
 function planInBackground(arrive: boolean, from: Place, to: Place, date: string, minutes: number, progress: (lines: number) => void, live?: LiveAnswers): Promise<Journey[]> {
@@ -1199,7 +1220,8 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
       return;
     }
     box.innerHTML = `<p class="empty">${tr("Calcul des trajets possibles…")}</p>`;
-    startPlanner();
+    searches++;
+    bringLinesFor(journeyState.from, journeyState.to);
     let results: Journey[] = [];
     const arrive = !!journeyState.when && !!journeyState.arrive;
     try {
@@ -1210,7 +1232,7 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
       if (isOutdated(error) && mine === generation && reloadOnce()) return;
       if (mine === generation && box.isConnected) box.innerHTML = `<p class="empty">${tr(navigator.onLine ? "Le calcul a échoué. Réessayez." : "Le calcul a échoué : certaines lignes ne sont pas disponibles hors ligne. Réessayez.")}</p>`;
       return;
-    }
+    } finally { searchOver(); }
     if (mine !== generation || left.aborted) return;
     const buses = results.filter(j => j.legs.length);
     journeyState.results = results;
@@ -3004,6 +3026,8 @@ async function start() {
   setupLegend();
   // The rest of the timetable, once the map no longer needs the connection.
   await Promise.race([new Promise(resolve => appMap.map.once("idle", resolve)), new Promise(resolve => setTimeout(resolve, 4000))]);
+  // Nor a search, which brings what it needs of it first.
+  await noSearch();
   syncOffline();
 }
 

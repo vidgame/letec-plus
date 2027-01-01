@@ -116,6 +116,7 @@ globalThis.fetch = async (url, options) => {
   if (broken && url.includes(broken)) return new Response("no", { status: 500 });
   if (status !== 200) return new Response("no", { status, headers: { "Retry-After": "40" } });
   if (url.includes("delijn/rt/trip-update")) return new Response(OWN(TRIP));
+  if (url.includes("delijn/rt/alert")) return new Response(feed(NOW, []));
   return new Response(url.includes("stopsByLine") ? LINES : url.includes("StopDetails") ? STOPS : url.includes("VehiclePositions") ? VEHICLES([{ pointId: "20", directionId: "30", distanceFromPoint: 0 }])
     : bytes({ results: [] }));
 };
@@ -124,12 +125,14 @@ beforeEach(() => {
   tec = () => new Response(feed(NOW, [{ tripId: TEC_TRIP, startDate: "20261230", stops: [{ sequence: 1, stopId: "gs:tec:a", relationship: 2 }, { sequence: 2, stopId: "gs:tec:b", departure: { delay: 60, time: NOW } }] }]));
 });
 
-function environment(secrets = {}) {
-  const map = new Map();
+/** `map`: what is stored, to start again with after a sleep. */
+function environment(secrets = {}, map = new Map()) {
   let waiting;
   const env = { ...secrets, ASSETS: { fetch: async () => new Response("page") }, TEC: { fetch: async (url, options) => { asked.push([url, options.headers]); return tec(url); } } };
-  const object = new NetworksRelay({ storage: { get: async key => map.get(key), put: async (key, value) => { map.set(key, structuredClone(value)); } },
+  const object = new NetworksRelay({ storage: { get: async key => map.get(key), put: async (key, value) => { map.set(key, structuredClone(value)); },
+    getAlarm: async () => map.get("alarm") ?? null, setAlarm: async at => { map.set("alarm", at); } },
     blockConcurrencyWhile: run => { waiting = run(); } }, env);
+  env.wake = async () => { await waiting; return object.alarm(); };
   env.NETWORKS = { idFromName: name => name, get: () => ({ fetch: async request => { await waiting; return object.fetch(request); } }) };
   return env;
 }
@@ -369,4 +372,68 @@ test("the three feeds of the TEC asked for at once, with none at hand: all answe
   }));
   assert.deepEqual(statuses, [200, 200, 200]);
   assert.deepEqual(done, ["vehicle-position", "trip-update", "alert"]);
+});
+
+// ---------- kept ready ----------
+const WARM = { WARM_SECONDS: "30" }, count = part => asked.filter(([url]) => url.includes(part)).length;
+
+test("kept ready day and night: two calls a minute to the TEC's relay, and the rest within its share of the key", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW * 1000 });
+  const map = new Map(), env = environment({ BMC_API_KEY: "secret-key", ...WARM }, map);
+  await env.wake();
+  asked = [];
+  const ages = [];
+  for (let i = 0; i < 120; i++) {
+    t.mock.timers.tick(30_000);
+    const before = count("letec-relay");
+    await env.wake();
+    assert.ok(count("letec-relay") - before <= 1, "never two of its feeds at once");
+    assert.equal(map.get("alarm"), Date.now() + 30_000);
+    const { ages: now } = await (await get(env, "/v1/status")).json();
+    if (i > 5) ages.push(now["tec/vehicle-position"], now["tec/trip-update"], now["/v1/stib/vehicle-position"], now["/v1/stib/trip-update"]);
+  }
+  assert.ok(Math.max(...ages) <= 90, `${Math.max(...ages)} s old`);
+  assert.ok(count("letec-relay") <= 120);
+  assert.ok(count("azure-api.net") * 24 <= 4600, `${count("azure-api.net") * 24} a day`);
+});
+
+test("with a small share of the key, only what does not count is kept ready", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW * 1000 });
+  lijn = own(TRIP);
+  const env = environment({ BMC_API_KEY: "secret-key", BMC_DAILY_CALLS: "200", DELIJN_API_KEY: "secret-lijn", ...WARM });
+  for (let i = 0; i < 10; i++) { await env.wake(); t.mock.timers.tick(30_000); }
+  assert.deepEqual([count("azure-api.net"), count("letec-relay"), count("api.delijn.be")], [0, 10, 5]);
+});
+
+test("after a sleep: the stored answer is given without any call, and only what changed after it", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW * 1000 });
+  const map = new Map(), ask = async (env, since = "") => (await get(env, `/v2/tec/trip-update${since && `?since=${since}`}`)).json();
+  const one = await ask(environment(WARM, map));
+  assert.ok(one.all);
+  asked = [];
+  t.mock.timers.tick(5_000);
+  const same = await ask(environment(WARM, map), one.id);
+  assert.deepEqual([same.id, same.all, asked.length], [one.id, undefined, 0]);
+  t.mock.timers.tick(40_000);
+  tec = () => new Response(feed(NOW + 45, [{ tripId: TEC_TRIP, startDate: "20261230", stops: [{ sequence: 1, stopId: "gs:tec:a", relationship: 2 }, { sequence: 2, stopId: "gs:tec:b", departure: { delay: 180, time: NOW } }] }]));
+  const next = await ask(environment(WARM, map), one.id);
+  assert.deepEqual([next.since, next.new.u.d, asked.length], [one.id, [["1n 1:3"], []], 1]);
+});
+
+test("a slow network: the recent answer after a second, the new one for the next who asks; an old answer is not given that way", async t => {
+  const map = new Map(), env = environment(WARM, map);
+  const first = await (await get(env, "/v2/tec/trip-update")).json();
+  const answer = tec, now = Date.now();
+  let arrive;
+  tec = () => new Promise(resolve => { arrive = () => resolve(answer()); });
+  t.mock.method(Date, "now", () => now + 40_000);
+  const second = await (await get(env, "/v2/tec/trip-update")).json();
+  assert.equal(second.t, first.t);
+  t.mock.method(Date, "now", () => now + 200_000);
+  let given = false;
+  const third = get(env, "/v2/tec/trip-update").then(() => { given = true; });
+  await new Promise(resolve => setTimeout(resolve, 1300));
+  assert.equal(given, false);
+  arrive();
+  await third;
 });

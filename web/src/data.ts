@@ -3,7 +3,7 @@
 import { ensure, keepVersion, networks, part, partHere, setBase, version, type NetworkFiles, type RawLine, type RawStops } from "./files.ts";
 import { LANG } from "./i18n.ts";
 import { addDays, daysBetween } from "./time.ts";
-export { DATA_CACHE, isOutdated, newerVersion, published, tidy, version, type PublishedNetwork } from "./files.ts";
+export { DATA_CACHE, isOutdated, linesFromWhole, newerVersion, published, tidy, version, type PublishedNetwork } from "./files.ts";
 
 export interface Route {
   index: number; short: string; long: string; color: string; text: string; type: number; id: string;

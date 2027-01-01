@@ -475,6 +475,12 @@ export async function plan(origin: Place, destination: Place, date: string, afte
   return worthShowing(await search(origin, destination, date, after, options)).sort((a, b) => a.depart - b.depart || a.arrive - b.arrive);
 }
 
+/** Brings the lines a search between these places will read, without waiting for it. */
+export async function bringLines(origin: Place, destination: Place, maxTransfers = MAX_TRANSFERS) {
+  const [m, s] = await Promise.all([meta(), stops()]);
+  await routesOf(candidateRoutes(s, m.routes.length, origin, destination, maxTransfers));
+}
+
 /** Every journey found, with what to expect of it. */
 export async function search(origin: Place, destination: Place, date: string, after: number, options: PlanOptions): Promise<Journey[]> {
   const [m, s] = await Promise.all([meta(), stops()]);

@@ -70,7 +70,10 @@ test.describe("with the service worker", () => {
     const damaged = await page.evaluate(async damage => {
       const cache = await caches.open("letec-data-v2"), names: string[] = [];
       for (const key of await cache.keys()) if (!key.url.endsWith("version.json")) {
-        const kept = (await cache.match(key))!, packed = kept.headers.has("X-Letec-Packed");
+        const kept = await cache.match(key);
+        // The page may be tidying up meanwhile.
+        if (!kept) continue;
+        const packed = kept.headers.has("X-Letec-Packed");
         const gzip = (b: Blob) => b.stream().pipeThrough(new CompressionStream("gzip"));
         const content = await new Response(packed ? kept.body!.pipeThrough(new DecompressionStream("gzip")) : kept.body).blob();
         const part = content.slice(0, damage === "empty" ? 0 : content.size >> 1);
@@ -87,7 +90,9 @@ test.describe("with the service worker", () => {
     await expect.poll(() => page.evaluate(async () => {
       const cache = await caches.open("letec-data-v2");
       const good = await Promise.all((await cache.keys()).map(async key => {
-        const kept = (await cache.match(key))!, packed = kept.headers.has("X-Letec-Packed") || key.url.endsWith(".bin");
+        const kept = await cache.match(key);
+        if (!kept) return false;
+        const packed = kept.headers.has("X-Letec-Packed") || key.url.endsWith(".bin");
         try {
           const text = await new Response(packed ? kept.body!.pipeThrough(new DecompressionStream("gzip")) : kept.body).text();
           if (!key.url.endsWith(".bin")) JSON.parse(text);
