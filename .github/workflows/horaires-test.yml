@@ -31,11 +31,11 @@ jobs:
         working-directory: .
         run: |
           if [ -z "$TOKEN" ]; then
-            echo "::error::Secret CLOUDFLARE_TEST_API_TOKEN absent (web/README.md, « Site de test »)"
+            echo "::error::Secret CLOUDFLARE_NETWORKS_API_TOKEN absent (web/README.md, « Site de test »)"
             exit 1
           fi
         env:
-          TOKEN: ${{ secrets.CLOUDFLARE_TEST_API_TOKEN }}
+          TOKEN: ${{ secrets.CLOUDFLARE_NETWORKS_API_TOKEN }}
       - id: source
         working-directory: .
         run: |
@@ -67,7 +67,7 @@ jobs:
       - run: npx --yes wrangler@4.177.0 deploy --config ../server/networks/wrangler.toml
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_TEST_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_NETWORKS_API_TOKEN }}
       # The site is online, with older timetables for a network: fails for GitHub to say so.
       - if: steps.data.outputs.failed != ''
         run: |

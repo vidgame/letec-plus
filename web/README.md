@@ -213,7 +213,7 @@ Le Worker `halte-live` (`server/networks/wrangler.live.toml`) répond à `https:
 
 À régler une fois, avant la première fusion dans `main` :
 
-1. Avec le jeton du site de test (ci-dessous, étapes 1 et 2), qui sert aussi ici : `npm run publish:live`, depuis un ordinateur connecté à Cloudflare.
+1. Le même jeton que pour le site de test (ci-dessous, étapes 1 et 2), dans `CLOUDFLARE_NETWORKS_API_TOKEN`, puis `npm run publish:live`, depuis un ordinateur connecté à Cloudflare.
 2. **Cloudflare → Workers et Pages → `halte-live` → Paramètres → Variables et secrets** : les secrets `BMC_API_KEY` et `DELIJN_API_KEY`, les mêmes que pour `halte-test`. Sans le premier, le relais n’a droit qu’à 80 appels par jour.
 
 ### Site de test
@@ -226,7 +226,7 @@ Le Worker `halte-live` (`server/networks/wrangler.live.toml`) répond à `https:
 À régler une fois :
 
 1. **Cloudflare → Mon profil → Jetons API** : un jeton du modèle « Modifier Cloudflare Workers », limité à ce compte et à la zone `norlide.com` (le Worker `halte-test` a un domaine personnalisé et un Durable Object).
-2. **GitHub → Settings → Secrets and variables → Actions** : ce jeton dans `CLOUDFLARE_TEST_API_TOKEN`. `CLOUDFLARE_ACCOUNT_ID` sert déjà au site officiel.
+2. **GitHub → Settings → Secrets and variables → Actions** : ce jeton dans `CLOUDFLARE_NETWORKS_API_TOKEN`. `CLOUDFLARE_ACCOUNT_ID` sert déjà au site officiel.
 3. Le fichier du workflow doit être sur `main` : GitHub ne lance les horaires, et le bouton **Run workflow**, que depuis la branche par défaut. Ce fichier seul ne change rien à `halte.norlide.com`.
 
 À la main, depuis un ordinateur :
