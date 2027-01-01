@@ -7,7 +7,7 @@ on:
     paths: ['web/**', '.github/workflows/web.yml']
   pull_request:
     paths: ['web/**', 'server/**', '.github/workflows/web.yml']
-  # New TEC timetables. GitHub only runs schedules from the default branch: this starts once the site is merged.
+  # New timetables (TEC, STIB, De Lijn). GitHub only runs schedules from the default branch: this starts once the site is merged.
   schedule:
     - cron: '37 4 * * *'
   workflow_dispatch:
@@ -23,7 +23,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    outputs:
+      failed: ${{ steps.data.outputs.failed }}
     defaults:
       run:
         working-directory: web
@@ -41,7 +43,7 @@ jobs:
       - run: npm test
       # Browser tests on a build of their own, with the made-up network of tools/fixture_gtfs.py (dist-e2e): the
       # relay, the map tiles and Photon are answered by the tests, so they never depend on TEC or on the network.
-      # Not on the nightly run: it only publishes new TEC timetables with code already tested on its push, and a
+      # Not on the nightly run: it only publishes new timetables with code already tested on its push, and a
       # flaky test or a failed browser download must not hold the timetables back until they run out.
       - if: github.event_name != 'schedule'
         run: npx playwright install --with-deps chromium
@@ -54,7 +56,9 @@ jobs:
           path: web/test-results
           retention-days: 7
       # What is online now: lines and stops that did not change keep their files, so that nobody downloads them again.
-      - run: >-
+      # A network whose archive cannot be read keeps its files online (see "timetables" below).
+      - id: data
+        run: >-
           python tools/build_data.py --output public/data
           --previous https://halte.norlide.com/app/data --previous https://vidgame.github.io/letec-plus/data
       - run: npm run build
@@ -84,3 +88,16 @@ jobs:
     steps:
       - id: pages
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  # Everything is online, but the timetables of a network are still those of a previous night: fails for GitHub to say so.
+  timetables:
+    if: github.event_name != 'pull_request' && needs.build.outputs.failed != ''
+    needs: [build, deploy]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - run: |
+          echo "::error::Horaires non mis à jour : $FAILED (raison : étape build_data.py)"
+          exit 1
+        env:
+          FAILED: ${{ needs.build.outputs.failed }}

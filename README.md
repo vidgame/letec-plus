@@ -39,6 +39,7 @@ The website is the 1.0 release candidate of LETEC+ for browsers, in [`web/`](web
 What it does:
 
 - map with nearby stops, live vehicles and a pin on long press or right click
+- STIB (Brussels) and De Lijn (Flanders) timetables, added in the settings (scheduled times only)
 - search for stops, lines and addresses, or a journey typed as « départ vers arrivée »
 - next departures with live delays, trip details, timetables by date and direction
 - journey planning in the browser (up to 4 transfers, sorts, « Arriver à », live delays and GPS estimates, share link), and step-by-step tracking
@@ -50,14 +51,14 @@ The Android app stays more complete: alerts before departure, tracking with the 
 
 How it is built and published:
 
-- `web/tools/build_data.py` turns the TEC GTFS into static JSON files, one per line, so the browser only downloads the lines it needs.
+- `web/tools/build_data.py` turns the GTFS of TEC, STIB and De Lijn into static JSON files, one per line, so the browser only downloads the lines it needs.
 - The site is Vite + TypeScript, without a framework. Journey search runs in a Web Worker.
 - The « Site web » workflow (`.github/workflows/web.yml`) tests, builds and publishes the site on every push to `main` that touches `web/`, and every night with fresh timetables.
 
 ```sh
 cd web
 npm install
-npm run data    # download the TEC GTFS and write public/data
+npm run data    # download the GTFS archives and write public/data
 npm run dev     # http://localhost:5173
 npm test
 npm run test:e2e   # browser tests on a made-up network, nothing leaves the machine

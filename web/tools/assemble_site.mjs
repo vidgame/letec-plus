@@ -5,6 +5,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { APP_NAME, SITE_URL } from "../src/app.ts";
+import { MAIN_NETWORK } from "../src/files.ts";
 import { lineAddresses, zoneOf } from "../src/lines.ts";
 
 const [app = "dist", site = "dist-site"] = process.argv.slice(2);
@@ -72,7 +73,7 @@ else {
     write(`${id}/404.html`, page(id, "Ligne introuvable", "Cette ligne ne figure plus dans les horaires actuels."));
   }
   const { of, numbers } = lineAddresses(lines);
-  const describe = r => `${r.long.replace(/\s+-\s+/g, " · ")}. Horaires, prochains départs et bus en direct.`;
+  const describe = r => `${r.long.replace(/\s+-\s+/g, " · ")}. ${published[r.network].id === MAIN_NETWORK ? "Horaires, prochains départs et bus en direct" : "Horaires et prochains départs"}.`;
   let count = 0;
   const put = (address, title, description, canonical = address) => { write(`${address}.html`, page(address.split("/")[0], title, description, canonical)); count++; };
   const titleOf = r => { const zone = zoneOf(lines, r); return `${published[r.network].name} ${r.short}${zone ? ` · ${zone.name}` : ""}`; };

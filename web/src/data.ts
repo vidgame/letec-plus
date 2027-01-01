@@ -1,13 +1,15 @@
-// The timetable as the app uses it: every network published (TEC today) put together in single lists of stops and
+// The timetable as the app uses it: every network of this device (TEC, and those added in the settings) put together in single lists of stops and
 // lines, read from the files of files.ts. An index in these lists is only good until the next timetable; ids last.
-import { ensure, keepVersion, networks, part, partHere, setBase, version, type NetworkFiles, type RawLine, type RawStops } from "./files.ts";
+import { ensure, keepVersion, MAIN_NETWORK, networks, part, partHere, setBase, version, type NetworkFiles, type RawLine, type RawStops } from "./files.ts";
 import { addDays, daysBetween } from "./time.ts";
-export { DATA_CACHE, isOutdated, newerVersion, tidy, version } from "./files.ts";
+export { addedNetworks, chooseNetwork, DATA_CACHE, isOutdated, MAIN_NETWORK, missingNetworks, newerVersion, tidy, useNetworks, version } from "./files.ts";
 
 export interface Route {
   index: number; short: string; long: string; color: string; text: string; type: number; id: string;
   /** index in Meta.networks */
   network: number;
+  /** who runs it, when it is not the TEC */
+  operator: string;
 }
 
 export interface Trip { id: string; service: number; times: Int32Array }
@@ -34,6 +36,8 @@ export interface RouteTimetable { route: number; patterns: Pattern[] }
 export interface Stops {
   /** The TEC's own ids; those of another network start with its name ("stib:1234"): favourites and addresses keep them. */
   id: string[]; network: Uint8Array; name: string[]; lat: Float64Array; lon: Float64Array; routes: number[][];
+  /** Name of each network, "" for the TEC: it only needs saying for the others. */
+  operators: string[];
   /** place (parent station) of each stop */
   place: Int32Array;
   placeName: string[];
@@ -45,8 +49,11 @@ export interface Stops {
 
 export interface Meta {
   published: string; day0: string; services: string[]; routes: Route[];
-  networks: { id: string; name: string; trip: string; stop: string; route: string; edition: RegExp }[];
+  networks: { id: string; name: string; trip: string; stop: string; route: string; edition: RegExp;
+    /** where its services start and end in `services` */
+    from: number; to: number }[];
 }
+const operatorOf = (n: NetworkFiles) => n.id === MAIN_NETWORK ? "" : n.name;
 
 let metaPromise: Promise<Meta> | undefined;
 let stopsPromise: Promise<Stops> | undefined;
@@ -66,12 +73,13 @@ let contexts: Context[] | undefined;
 export function meta(): Promise<Meta> {
   metaPromise ??= Promise.all([networks(), version()]).then(([list, { published }]) => {
     const day0 = list.map(n => n.raw.day0).sort()[0] ?? published;
+    let to = 0;
     return {
       published, day0,
-      networks: list.map(n => ({ id: n.id, name: n.name, trip: n.raw.trip, stop: n.raw.stop, route: n.raw.route, edition: new RegExp(n.raw.edition) })),
+      networks: list.map(n => ({ from: to, to: to += Object.keys(n.raw.services).length, id: n.id, name: n.name, trip: n.raw.trip, stop: n.raw.stop, route: n.raw.route, edition: new RegExp(n.raw.edition) })),
       // One calendar for all, from the first day of the earliest.
       services: list.flatMap(n => { const pad = "0".repeat(daysBetween(day0, n.raw.day0)); return Object.values(n.raw.services).map(days => pad + days); }),
-      routes: list.flatMap((n, network) => n.raw.routes.map(r => ({ network, short: r[0], long: r[1], color: "#" + r[2], text: "#" + r[3], type: r[4], id: n.raw.route + r[5] })))
+      routes: list.flatMap((n, network) => n.raw.routes.map(r => ({ network, operator: operatorOf(n), short: r[0], long: r[1], color: "#" + r[2], text: "#" + r[3], type: r[4], id: n.raw.route + r[5] })))
         .map((r, index) => ({ index, ...r })),
     };
   });
@@ -91,7 +99,7 @@ export function lineById(m: Meta, id: string): Route | undefined {
 export const fullTripId = (m: Meta, r: Route, trip: { id: string }) => m.networks[r.network].trip + trip.id;
 export function fullStopId(m: Meta, s: Stops, stop: number) {
   const n = m.networks[s.network[stop]];
-  return n.stop + (n.id === "tec" ? s.id[stop] : s.id[stop].slice(n.id.length + 1));
+  return n.stop + (n.id === MAIN_NETWORK ? s.id[stop] : s.id[stop].slice(n.id.length + 1));
 }
 
 export const fold = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -135,7 +143,7 @@ export function stops(): Promise<Stops> {
             placeStops.push([]);
           }
           placeStops[own].push(index);
-          id.push(files.id === "tec" ? stop : `${files.id}:${stop}`);
+          id.push(files.id === MAIN_NETWORK ? stop : `${files.id}:${stop}`);
           network.push(at); name.push(current); lat.push(y[i] / 1e5); lon.push(x[i] / 1e5); place.push(own); routes.push(lists[raw.r[i]]);
         });
       }
@@ -152,7 +160,7 @@ export function stops(): Promise<Stops> {
       return /\b(gare|sncb|station)\b/.test(folded) ? folded + " gare sncb station" : folded;
     });
     return {
-      id, network: Uint8Array.from(network), name, routes, place: Int32Array.from(place), placeName, placeStops, placeSearch,
+      id, network: Uint8Array.from(network), operators: list.map(operatorOf), name, routes, place: Int32Array.from(place), placeName, placeStops, placeSearch,
       lat: Float64Array.from(lat), lon: Float64Array.from(lon),
     };
   });
@@ -257,10 +265,11 @@ export function runs(m: Meta, service: number, date: string): boolean {
   return day >= 0 && m.services[service]?.[day] === "1";
 }
 
-/** First and last day the loaded timetable has trips on (YYYY-MM-DD). */
-export function calendarRange(m: Meta): { first: string; last: string } {
+/** First and last day the loaded timetable, or that of one network, has trips on (YYYY-MM-DD). */
+export function calendarRange(m: Meta, network?: number): { first: string; last: string } {
+  const own = network === undefined ? undefined : m.networks[network];
   let first = Infinity, last = -1;
-  for (const days of m.services) {
+  for (const days of own ? m.services.slice(own.from, own.to) : m.services) {
     const a = days.indexOf("1"), b = days.lastIndexOf("1");
     if (a >= 0 && a < first) first = a;
     if (b > last) last = b;

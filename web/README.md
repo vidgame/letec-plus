@@ -51,7 +51,7 @@ L’app était à la racine jusqu’en décembre 2026. À garder tant que des ap
 
 Les pages sont écrites à chaque publication des horaires, sans code dans le Worker. `/tec/404.html` répond aux lignes disparues, et `/tec/sw.js` ouvre ces adresses sans réseau. L’app affiche l’adresse courte dans la barre (`src/address.ts`) ; toute adresse relative doit donc partir de `APP` (`src/base.ts`). Sur GitHub Pages et dans l’app installée, la ligne reste en `#tec/liege/8`, mais le bouton partage l’adresse courte.
 
-Un nouveau réseau a ses adresses sans rien faire (`/stib/71`). Si ses numéros se répètent d’une région à l’autre (De Lijn), ajouter ses zones dans `ZONES`.
+La STIB n’a pas de zones (`/stib/71`) ; celles de De Lijn sont les provinces (`/delijn/antwerpen/10`), d’après le premier chiffre du code de la ligne. Si le réseau n’est pas sur l’appareil, l’app propose de l’ajouter.
 
 ## Développer
 
@@ -60,14 +60,14 @@ Node 22 et Python 3.11 ou plus récent.
 ```sh
 cd web
 npm install
-npm run data        # télécharge le GTFS TEC (≈ 90 Mo) et écrit public/data (≈ 20 s)
+npm run data        # télécharge les GTFS (TEC, STIB, De Lijn : ≈ 250 Mo) et écrit public/data (≈ 2 min)
 npm run dev         # http://localhost:5173
 npm test            # tests TypeScript (node:test) et Python (unittest)
 npm run build       # app dans dist/, présentation et app dans dist-site/
 npm run test:e2e    # parcours complets dans Chromium, sur un réseau fictif (voir ci-dessous)
 ```
 
-Sans accès au GTFS TEC, `npm run data:fixture` écrit dans `public/data` un petit réseau inventé autour de Charleroi (`tools/fixture_gtfs.py`), suffisant pour développer.
+Sans accès au GTFS TEC, `npm run data:fixture` écrit dans `public/data` un petit réseau inventé autour de Charleroi, et une ligne de la STIB (`tools/fixture_gtfs.py`), suffisant pour développer.
 
 ## Changer le nom de l’app
 
@@ -102,6 +102,7 @@ Ne pas renommer : les clés `letec.*` du stockage local et les caches `letec-*` 
 | `edge.spec.ts` | nuit sans bus, horaires arrivés à leur fin, adresses d’arrêt et de ligne gardées d’un ancien horaire, course supprimée, lien de trajet partagé, fiche horaire par jour, adresses inconnues |
 | `views.spec.ts` | une vue quittée avant l’arrivée de ses données ne remplace pas celle ouverte depuis |
 | `addresses.spec.ts` | adresses courtes des lignes : ouverture, retour, partage, ligne disparue, hors ligne |
+| `networks.spec.ts` | un autre réseau : absent par défaut, ajouté puis retiré dans les réglages, proposé par un lien, itinéraire |
 | `a11y.spec.ts` | axe-core sur toutes les vues, en clair et en sombre |
 
 `npm run data -- --archive tec=tec.zip` réutilise une archive déjà téléchargée.
@@ -189,15 +190,31 @@ Pour qu’un jour sans changement ne coûte rien, le contenu ne doit pas bouger 
 
 Mesuré sur les horaires réels de décembre 2026 : rien à télécharger du 27 au 28 ; après trois semaines d’absence et un changement de période, 580 Ko de lignes et 75 Ko d’arrêts. Sans publication précédente lisible, tout est reconstruit : c’est correct, mais chacun retélécharge tout une fois.
 
-### Ajouter un réseau (STIB, De Lijn…)
+### Les réseaux : TEC, STIB et De Lijn
 
-1. `tools/build_data.py` : une entrée `Network` dans `NETWORKS` (identifiant en minuscules, adresse du GTFS, préfixes des identifiants, forme du numéro d’édition). Ses fichiers sont publiés à côté des autres, et l’app réunit les réseaux en une seule liste d’arrêts et de lignes (`src/data.ts`). Les arrêts d’un autre réseau que le TEC portent son nom dans les favoris et les adresses (`stib:1234`).
-2. Temps réel : `src/realtime.ts` ne demande que `/v1/tec/…` au relais ; il faudra un flux par réseau.
-3. Textes et couleurs : l’app parle encore du « TEC » à plusieurs endroits, et un arrêt ou une ligne n’affiche pas son réseau.
+Chaque nuit, le workflow « Site web » télécharge les archives officielles des trois réseaux chez Belgian Mobility (sans clé) et publie ce qui a changé. `NETWORKS`, dans `tools/build_data.py`, en donne la liste et les particularités :
+
+| | TEC | STIB | De Lijn |
+| --- | --- | --- | --- |
+| Première fois, compressé (1er janvier 2027) | 1 Mo | 0,2 Mo | 1,1 Mo |
+| Services | nom stable | numérotés : nommés ici d’après leurs jours (`renumbered`) | de même |
+| Lignes | un numéro d’édition (`edition`) | | une « route » par sens, réunies (`way`) |
+| Courses | identifiant du TEC | identifiant de la STIB | code de la ligne et numéro de course (`short_trips`) : l’identifiant d’origine finit par une empreinte de 64 caractères |
+| Lieux | stations du GTFS | arrêts de même nom (`same_name`) | stations du GTFS |
+
+- **Un réseau en panne n’arrête pas les autres.** Archive injoignable (après trois essais), illisible ou sans service à venir : ses fichiers déjà en ligne sont repris tels quels, les autres réseaux sont mis à jour, puis la tâche `timetables` du workflow échoue pour que GitHub prévienne. Si le site lui-même est illisible à ce moment-là, rien n’est publié.
+- **Dans l’app, le TEC est seul par défaut.** Les autres s’ajoutent dans **Réglages → Réseaux** (`letec.networks`). Un réseau non choisi n’est jamais téléchargé, et ses nouveaux horaires n’affichent pas « Nouveaux horaires disponibles ».
+- Pas de temps réel pour la STIB et De Lijn : `src/realtime.ts` ne demande que `/v1/tec/…` au relais. Il faudrait un flux par réseau et, pour De Lijn, retrouver la course par sa ligne et son numéro.
+- L’app Android et le dépôt `letec-horaires` ne connaissent que le TEC.
+
+### Ajouter un réseau
+
+1. `tools/build_data.py` : une entrée `Network` dans `NETWORKS` (identifiant en minuscules, adresse du GTFS, préfixes des identifiants, particularités ci-dessus). Ses fichiers sont publiés à côté des autres, et l’app réunit les réseaux en une seule liste d’arrêts et de lignes (`src/data.ts`). Les arrêts d’un autre réseau que le TEC portent son nom dans les favoris et les adresses (`stib:1234`).
+2. Son nom pour la mention de la source (`src/sources.ts`) et, si ses numéros se répètent d’une région à l’autre, ses zones (`ZONES`, `src/lines.ts`).
 
 ## Limites connues
 
-- Itinéraires : bus TEC seulement, jusqu’à 4 correspondances (dans un rayon de 300 m), calculés sur les horaires théoriques ; les retards en direct s’affichent à côté.
+- Itinéraires : TEC et réseaux ajoutés (pas les trains), jusqu’à 4 correspondances (dans un rayon de 300 m), calculés sur les horaires théoriques ; les retards en direct s’affichent à côté.
 - Pas de tracé officiel des lignes (`shapes.txt`, trop lourd à envoyer au navigateur) : la carte relie les arrêts, une couleur par bus.
 - Le suivi d’itinéraire et l’alerte avant l’arrêt ne marchent que page ouverte (l’écran reste allumé) ; pas de rappel de départ : sur le web, il faudrait un serveur Web Push.
 - Le flux des infos trafic pèse environ 2 Mo : il n’est chargé qu’à l’ouverture de l’onglet.

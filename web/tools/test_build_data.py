@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
 
-from build_data import Network, Previous, TEC, build, decode_line, decode_stops, encode_line, encode_stops, Stop
+from build_data import DELIJN, Network, Previous, STIB, TEC, build, decode_line, decode_stops, encode_line, encode_stops, Stop
 
 TABLES = {
     "routes.txt": "route_id,route_short_name,route_long_name,route_color,route_text_color,route_type\n"
@@ -196,6 +196,93 @@ class BuildDataTest(unittest.TestCase):
         self.assertEqual(both["networks"][0], alone["networks"][0])
         self.assertNotEqual(both["v"], alone["v"])
         self.assertEqual(self.read(out)[2], self.read(out, "autre")[2])
+
+    def test_a_network_that_fails_keeps_what_is_published(self):
+        other = Network("autre", "Autre", "", trip="gt:tec:", stop="gs:tec:", route="gr:tec:")
+        archive, online, out = self.archive(), self.work / "online", self.work / "night"
+        build({TEC: (archive, MONDAY), other: (archive, MONDAY)}, online)
+        bad = self.work / "bad.zip"
+        bad.write_bytes(b"not an archive")
+        moved = self.archive(stop_times=[("08:00:00,08:00:00", "08:01:00,08:01:00")])
+        for source in (OSError("503"), (bad, MONDAY), (archive, date(2027, 6, 1))):  # down, damaged, out of date
+            failed = []
+            build({TEC: (moved, MONDAY), other: source}, out, Previous(str(online)), failed)
+            self.assertEqual(failed, ["autre"])
+            files = lambda base: {f.name: f.read_bytes() for f in (base / "autre").iterdir()}
+            self.assertEqual(files(out), files(online))
+            self.assertNotEqual(self.read(out)[1], self.read(online)[1])
+            entries = [json.loads((base / "version.json").read_text())["networks"] for base in (online, out)]
+            self.assertEqual(entries[0][1], entries[1][1])
+        # Never published yet: left out. Nothing to compare with: the site stays as it is.
+        failed = []
+        build({TEC: (archive, MONDAY), STIB: OSError("503")}, out, Previous(str(online)), failed)
+        self.assertEqual((failed, [n["id"] for n in json.loads((out / "version.json").read_text())["networks"]]), (["stib"], ["tec"]))
+        with self.assertRaises(OSError):
+            build({TEC: (archive, MONDAY), STIB: OSError("503")}, out, None, [])
+
+    def test_stops_of_the_same_name_are_one_place(self):
+        archive = self.archive(stops=[("gs:tec:B,BETA", "gs:tec:B,ALPHA"), ("gs:tec:A1,ALPHA Quai 1", "gs:tec:A1,ALPHA"),
+                                      ("gs:tec:A2,ALPHA Quai 2", "gs:tec:A2,ALPHA")])
+        out = self.work / "stib"
+        build({STIB: (archive, MONDAY)}, out)
+        stops = self.read(out, "stib")[2]
+        self.assertEqual({(s.place_name, s.place) for s in stops if s.name == "ALPHA"}, {("ALPHA", next(s.place for s in stops if s.id == "gs:tec:B"))})
+        self.assertEqual(len({s.place for s in stops}), 2)
+
+
+class DeLijnTest(unittest.TestCase):
+    """One route per direction, services numbered afresh and trip ids with a new end in each archive."""
+
+    def setUp(self):
+        self.work = Path(self.enterContext(TemporaryDirectory()))
+
+    def publish(self, name, published, calendar, trips, previous=None):
+        """calendar: {service: days of December}; trips: [(route, service, number, minute)]"""
+        path = self.work / f"{name}.zip"
+        rows = lambda head, lines: "\n".join([head, *lines]) + "\n"
+        ids = [f"gt:delijn:{r[:4]}_{n}_{name}{i}" for i, (r, _, n, _) in enumerate(trips)]
+        with ZipFile(path, "w") as z:
+            z.writestr("routes.txt", rows("route_id,route_short_name,route_long_name,route_type", [
+                "gr:delijn:30441,44,Linden - Leuven,3", "gr:delijn:30440,44,Leuven - Linden,3"]))
+            z.writestr("stops.txt", rows("stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station", [
+                "gs:delijn:1,Leuven Station,50.8,4.7,0,", "gs:delijn:2,Linden Dorp,50.9,4.8,0,"]))
+            z.writestr("trips.txt", rows("route_id,service_id,trip_id,trip_headsign,direction_id,trip_short_name", [
+                f"gr:delijn:{r},gc:delijn:{s},{i},X,{r[-1]},{n}" for i, (r, s, n, _) in zip(ids, trips)]))
+            z.writestr("stop_times.txt", rows("trip_id,arrival_time,departure_time,stop_id,stop_sequence", [
+                f"{i},08:{m + at * 9:02d}:00,08:{m + at * 9:02d}:00,gs:delijn:{stop},{at + 1}"
+                for i, (r, _, _, m) in zip(ids, trips) for at, stop in enumerate((1, 2) if r[-1] == "0" else (2, 1))]))
+            z.writestr("calendar_dates.txt", rows("service_id,date,exception_type", [
+                f"gc:delijn:{s},202612{d:02d},1" for s, days in calendar.items() for d in days]))
+        out = self.work / name
+        build({DELIJN: (path, date(2026, 12, published))}, out, previous and Previous(str(previous)))
+        text, parts = Previous(str(out)).network("delijn")
+        index = json.loads(text)
+        return out, index, {r[5]: decode_line(parts[r[6]]) for r in index["routes"]}
+
+    TRIPS = [("30440", "1", 5, 0), ("30441", "1", 6, 10), ("30440", "2", 5, 20), ("30440", "3", 7, 30)]
+
+    def test_both_directions_are_one_line_with_short_trip_ids(self):
+        _, index, lines = self.publish("a", 7, {"1": [7, 8], "2": [9], "3": [7, 8]}, self.TRIPS)
+        self.assertEqual([r[:2] + [r[5]] for r in index["routes"]], [["44", "Leuven - Linden", "3044"]])
+        # Services 1 and 3 run the same days: they are one.
+        self.assertEqual(sorted(index["services"].values()), ["001", "11"])
+        trips = sorted((key[2], start, trip.split("-")[0]) for key, list_ in lines["3044"].items() for _, start, trip, _ in list_)
+        self.assertEqual(trips, [(0, 480, "3044000005"), (0, 500, "3044000005"), (0, 510, "3044000007"), (1, 490, "3044100006")])
+
+    def test_new_numbers_for_the_same_services_change_nothing(self):
+        before, _, _ = self.publish("a", 7, {"1": [7, 8], "2": [9], "3": [8]}, self.TRIPS)
+        # The day after: the 7th is gone, which makes 1 and 3 alike, and every service has another number.
+        after, _, _ = self.publish("b", 8, {"31": [8], "12": [9], "23": [8]},
+                                   [(r, {"1": "31", "2": "12", "3": "23"}[s], n, m) for r, s, n, m in self.TRIPS], before)
+        names = lambda out: {f.name for f in (out / "delijn").iterdir()}
+        self.assertEqual(names(after), names(before))
+        # A trip moved: the line and the index, nothing else; and the names still tell the right days.
+        moved, index, lines = self.publish("c", 8, {"4": [8], "5": [9], "6": [8]},
+                                           [("30440", "4", 5, 1), ("30441", "4", 6, 10), ("30440", "5", 5, 20), ("30440", "6", 7, 30)], after)
+        self.assertEqual(len([n for n in names(moved) - names(after) if not n.startswith(("routes-", "index-"))]), 1)
+        day = lambda service, d: index["services"][service][(date(2026, 12, d) - date.fromisoformat(index["day0"])).days:][:1] == "1"
+        runs = {(start, d) for trips in lines["3044"].values() for service, start, _, _ in trips for d in (8, 9) if day(service, d)}
+        self.assertEqual(runs, {(481, 8), (490, 8), (500, 9), (510, 8)})
 
 
 if __name__ == "__main__":

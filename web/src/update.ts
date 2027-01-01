@@ -23,7 +23,7 @@ export function showUpdate(kind: "site" | "data") {
       else bar!.hidden = true;
     });
   }
-  bar.innerHTML = `<span>${kind === "data" ? tr("Nouveaux horaires TEC disponibles.") : tr("{0} : nouvelle version disponible.", APP_NAME)}</span>
+  bar.innerHTML = `<span>${kind === "data" ? tr("Nouveaux horaires disponibles.") : tr("{0} : nouvelle version disponible.", APP_NAME)}</span>
     <button data-act="reload" class="go-here">${tr("Recharger")}</button><button data-act="later" class="icon-btn" aria-label="${tr("Plus tard")}" title="${tr("Plus tard")}">✕</button>`;
   bar.hidden = false;
 }

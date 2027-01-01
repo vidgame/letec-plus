@@ -10,7 +10,7 @@ export interface Lines { routes: Line[]; networks: Network[] }
 export interface Zone { slug: string; name: string }
 
 /** How the ids of a network's lines start in each of its zones. A network whose numbers are unique needs none. The TEC
- *  has its own division, close to the provinces; Hainaut is split, its parts use the same numbers. */
+ *  has its own division, close to the provinces; Hainaut is split, its parts use the same numbers. De Lijn goes by province. */
 const ZONES: Record<string, [prefix: RegExp, zone: Zone][]> = {
   tec: [
     [/^B/, { slug: "brabant", name: "Brabant wallon" }],
@@ -21,6 +21,13 @@ const ZONES: Record<string, [prefix: RegExp, zone: Zone][]> = {
     [/^L/, { slug: "liege", name: "Liège, Verviers" }],
     [/^N/, { slug: "namur", name: "Namur" }],
     [/^X/, { slug: "luxembourg", name: "Luxembourg" }],
+  ],
+  delijn: [
+    [/^1/, { slug: "antwerpen", name: "Antwerpen" }],
+    [/^2/, { slug: "oost-vlaanderen", name: "Oost-Vlaanderen" }],
+    [/^3/, { slug: "vlaams-brabant", name: "Vlaams-Brabant" }],
+    [/^4/, { slug: "limburg", name: "Limburg" }],
+    [/^5/, { slug: "west-vlaanderen", name: "West-Vlaanderen" }],
   ],
 };
 

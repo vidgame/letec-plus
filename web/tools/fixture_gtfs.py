@@ -20,7 +20,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-from build_data import TEC, build
+from build_data import STIB, TEC, build
 
 STOPS = [
     # id, name, lat, lon, parent
@@ -92,6 +92,23 @@ def tables() -> dict[str, str]:
     }
 
 
+def brussels_tables() -> dict[str, str]:
+    """A line of the STIB: one tram every 10 minutes, every day."""
+    trips = [(f"{start}001", start) for start in range(5 * 60, 24 * 60, 10)]
+    return {
+        "routes.txt": "route_id,route_short_name,route_long_name,route_color,route_text_color,route_type\n"
+                      "55,81,MONTGOMERY - MARIUS RENARD,336195,FFFFFF,0\n",
+        "stops.txt": "stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station\n"
+                     "5001,MONTGOMERY,50.8380,4.4080,0,\n5002,MERODE,50.8390,4.3980,0,\n5003,MERODE,50.8391,4.3982,0,\n",
+        "trips.txt": "route_id,service_id,trip_id,trip_headsign,direction_id\n"
+                     + "".join(f"55,001,{trip},MARIUS RENARD,0\n" for trip, _ in trips),
+        "stop_times.txt": "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n"
+                          + "".join(f"{trip},{hhmmss(t)},{hhmmss(t)},5001,1\n{trip},{hhmmss(t + 4)},{hhmmss(t + 4)},5002,2\n" for trip, t in trips),
+        "calendar.txt": "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n"
+                        f"001,1,1,1,1,1,1,1,{FIRST:%Y%m%d},{LAST:%Y%m%d}\n",
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--output", type=Path, required=True)
@@ -101,7 +118,12 @@ def main():
         with ZipFile(archive, "w") as z:
             for name, text in tables().items():
                 z.writestr(name, text)
-        version = build({TEC: (archive, FIRST)}, args.output)
+        # Published too, but not shown until it is added in the settings.
+        brussels = Path(work) / "brussels.zip"
+        with ZipFile(brussels, "w") as z:
+            for name, text in brussels_tables().items():
+                z.writestr(name, text)
+        version = build({TEC: (archive, FIRST), STIB: (brussels, FIRST)}, args.output)
     print(f"Réseau de test écrit dans {args.output} (version {version})")
 
 

@@ -9,6 +9,7 @@ setWorkerUrl(workerUrl);
 import type { Stops } from "./data.ts";
 import { detailedMap } from "./favourites.ts";
 import { tr } from "./i18n.ts";
+import { sources } from "./sources.ts";
 import { METRO, NAVY, ROUTE_LINE, TRAM } from "./palette.ts";
 import { toast } from "./toast.ts";
 
@@ -127,7 +128,7 @@ const CONTROLS: Record<string, string> = {
 export function createMap(container: HTMLElement, handlers: MapHandlers, toggle: HTMLButtonElement) {
   // A view left far out (all of Europe) or away from the network is not worth restoring.
   const last = stored<{ c: [number, number]; z: number }>("letec.view");
-  const saved = last && last.z >= 7 && last.c[0] > 2 && last.c[0] < 7 && last.c[1] > 49 && last.c[1] < 51.5 ? last : null;
+  const saved = last && last.z >= 7 && last.c[0] > 2 && last.c[0] < 7 && last.c[1] > 49 && last.c[1] < 51.6 ? last : null;
   const map = new MapLibreMap({
     container,
     style: styleUrl(detailedMap()),
@@ -155,7 +156,7 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
   // As in the Android app: zoom above "my position" bottom right (on phones they ride above the sheet), the credits
   // bottom left.
   const corner = "bottom-right";
-  const attribution = new AttributionControl({ compact: true, customAttribution: tr("Horaires : LETEC – Open Data (CC BY 4.0)") });
+  const attribution = new AttributionControl({ compact: true, customAttribution: tr("Horaires : {0} – Open Data (CC BY 4.0)", sources()) });
   // No accuracy circle: a computer without GPS is only located to a few kilometres, and MapLibre would draw a
   // circle as large as a town and zoom out to show all of it. A rough position is shown at street level instead,
   // with a word on how rough it is.

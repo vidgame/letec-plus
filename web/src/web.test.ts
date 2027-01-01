@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decodeFeed } from "./gtfsrt.ts";
-import { departures, fullStopId, fullTripId, lineById, loadEveryRoute, meta, route, runs, searchPlaces, setDataBase, stops } from "./data.ts";
+import { calendarRange, departures, fullStopId, fullTripId, lineById, loadEveryRoute, meta, missingNetworks, route, runs, searchPlaces, setDataBase, stops, useNetworks, version } from "./data.ts";
 import { DayTrips } from "./estimates.ts";
 import { gpsLive } from "./gps.ts";
 import { plan, planArriving } from "./planner.ts";
@@ -126,10 +126,18 @@ test("a line's file: trips by service, times and stop numbers as differences", a
 
 test("two networks: one list of stops and lines, each with its own ids and calendar", async () => {
   const stop = (id: string, name: string, line: string) => [{ f: 0, id: [id, "END"], n: [name, "FIN"], g: [0, 0], q: [], y: [5000000, 1000], x: [400000, 1000], r: [0, 0], l: [[line]] }];
-  serve("two://", { "version.json": versionFile("two", "tec", "stib"),
+  const both: Files = { "version.json": versionFile("two", "tec", "stib"),
     ...network("tec", "2026-12-07", { S: "11" }, { "r1-24": pattern([0, 1], "FIN", [["t1", 480, 10]]) }, stop("X1", "HALLE Gare", "r1")),
     // The STIB calendar starts two days earlier, and its service has the same name as the TEC's.
-    ...network("stib", "2026-12-05", { S: "0001" }, { r1: pattern([0, 1], "FIN", [["t1", 600, 10]]) }, stop("X1", "MIDI", "r1")) });
+    ...network("stib", "2026-12-05", { S: "0001" }, { r1: pattern([0, 1], "FIN", [["t1", 600, 10]]) }, stop("X1", "MIDI", "r1")) };
+  // Published, but not added on this device: nothing of it is downloaded.
+  serve("one://", both);
+  assert.deepEqual([(await meta()).networks.length, (await stops()).id.length, (await version()).available.length], [1, 2, 2]);
+  assert.ok(!asked.some(name => name.startsWith("stib/")));
+  const alone = (await version()).v;
+  useNetworks(["stib"]);
+  serve("two://", both);
+  assert.notEqual((await version()).v, alone);
   const [m, s] = await Promise.all([meta(), stops()]);
   assert.equal(m.day0, "2026-12-05");
   assert.deepEqual(m.routes.map(r => [r.id, m.networks[r.network].name]), [["gr:tec:r1-24", "TEC"], ["gr:stib:r1", "STIB"]]);
@@ -144,6 +152,14 @@ test("two networks: one list of stops and lines, each with its own ids and calen
   assert.deepEqual(days(a.patterns[0].trips[0].service), [false, true, true, false]);
   assert.deepEqual(days(b.patterns[0].trips[0].service), [false, false, true, false]);
   assert.deepEqual((await departures([0, 2], "2026-12-08", 0, 1440)).map(d => d.route.id), ["gr:tec:r1-24", "gr:stib:r1"]);
+  assert.deepEqual([calendarRange(m).first, calendarRange(m, 0).first, calendarRange(m, 1).first], ["2026-12-07", "2026-12-07", "2026-12-08"]);
+  assert.deepEqual([...m.routes.map(r => r.operator), ...s.operators], ["", "STIB", "", "STIB"]);
+  // A file of the added network is gone: the TEC does without it.
+  const { "stib/stibs0.json": _, "stib/stops-b.txt": __, ...broken } = both;
+  serve("broken://", broken);
+  assert.deepEqual((await stops()).id, ["X1", "END"]);
+  assert.deepEqual(missingNetworks(), ["STIB"]);
+  useNetworks([]);
   serve("mem://", small);
 });
 

@@ -1,6 +1,6 @@
 // The timetable files published by tools/build_data.py: which ones are here already, which ones to download.
 //
-// Each network (TEC today) has an index, which names the content of every part (a line, or up to 128 stops) by its
+// Each network (TEC, STIB, De Lijn) has an index, which names the content of every part (a line, or up to 128 stops) by its
 // hash. Files never change, so a new timetable only costs the parts whose hash is new. "Bundles" hold every part of a
 // kind in one download, smaller than hundreds of parts one by one: used when most of them are missing.
 
@@ -19,15 +19,39 @@ export interface NetworkIndex {
   stops: string[]; bundles: Record<Kind, string>;
 }
 export interface PublishedNetwork { id: string; name: string; published: string; index: string }
-export interface Version { v: string; published: string; networks: PublishedNetwork[] }
+/** `v` and `networks`: those of this device only; `available`: everything the site publishes. */
+export interface Version { v: string; published: string; networks: PublishedNetwork[]; available: PublishedNetwork[] }
 export interface NetworkFiles extends PublishedNetwork { raw: NetworkIndex }
 
 /** Where the service worker keeps these files: same name in public/sw.js. */
 export const DATA_CACHE = "letec-data-v2";
 
+/** The network everyone has: the live data, and most of the app, are about it. */
+export const MAIN_NETWORK = "tec";
+const NETWORKS_KEY = "letec.networks";
+/** The networks added to it on this device, in the settings. (A worker thread has no localStorage: it is told.) */
+let added: string[] = [];
+try {
+  const list = JSON.parse(localStorage.getItem(NETWORKS_KEY) ?? "[]");
+  if (Array.isArray(list)) added = list.filter(id => typeof id === "string");
+} catch { /* none */ }
+export const addedNetworks = (): readonly string[] => added;
+/** For workers and tests: to be followed by setBase(). */
+export const useNetworks = (ids: readonly string[]) => { added = [...ids]; };
+/** Remembers a choice made in the settings; the page then has to be reloaded. */
+export function chooseNetwork(id: string, on: boolean) {
+  const list = added.filter(other => other !== id);
+  localStorage.setItem(NETWORKS_KEY, JSON.stringify(on ? [...list, id] : list));
+}
+
 let DATA = typeof document === "undefined" ? "data/" : new URL("data/", document.baseURI).href;
 let versionPromise: Promise<Version> | undefined;
 let networksPromise: Promise<NetworkFiles[]> | undefined;
+/** What version.json says, word for word: kept for the visits without network. */
+let publishedText = "";
+/** Names of the added networks that could not be loaded: this visit goes without them. */
+let missing: string[] = [];
+export const missingNetworks = (): readonly string[] => missing;
 /** Parts here in memory, as text: each one is only read when it is needed. */
 const texts = new Map<string, string>();
 /** The bundle in use for "<network>/<kind>", and the parts that came from one. */
@@ -39,6 +63,7 @@ const pending = new Map<string, Promise<unknown>>();
 export function setBase(base: string) {
   DATA = base;
   versionPromise = networksPromise = undefined;
+  missing = [];
   for (const map of [texts, held, bundled, pending]) map.clear();
 }
 
@@ -52,13 +77,26 @@ function once<T>(key: string, load: () => Promise<T>): Promise<T> {
   return running;
 }
 
+/** The part of version.json about the networks of this device. Its own `v` changes with theirs only: a new timetable of
+ *  a network nobody asked for here is no news. */
+function ours(text: string): Version {
+  const all = JSON.parse(text) as Omit<Version, "available">;
+  if (!Array.isArray(all.networks)) throw new Error("version.json : ancien format");
+  const networks = all.networks.filter(n => n.id === MAIN_NETWORK || added.includes(n.id));
+  return {
+    v: networks.map(n => n.index).join("-"), networks, available: all.networks,
+    published: networks.map(n => n.published).sort().at(-1) ?? all.published,
+  };
+}
+
 export function version(): Promise<Version> {
   if (!versionPromise) {
     versionPromise = fetch(DATA + "version.json", { cache: "no-cache" }).then(r => {
       if (!r.ok) throw new Error(`${r.status} version.json`);
-      return r.json() as Promise<Version>;
-    }).then(v => {
-      if (!Array.isArray(v.networks)) throw new Error("version.json : ancien format");
+      return r.text();
+    }).then(text => {
+      const v = ours(text);
+      publishedText = text;
       return v;
     });
     // A failed load is not kept: the next view tries again instead of failing until the page is reloaded.
@@ -90,7 +128,7 @@ export async function newerVersion(): Promise<boolean> {
   if (!loaded) return false;
   try {
     const response = await fetch(DATA + "version.json?check", { cache: "no-store" });
-    return response.ok && ((await response.json()) as Version).v !== loaded.v;
+    return response.ok && ours(await response.text()).v !== loaded.v;
   } catch {
     return false;
   }
@@ -113,11 +151,26 @@ async function read(name: string): Promise<string> {
   }
 }
 
-/** The networks published, with their index. */
+/** The networks of this device, with their index. An added one comes with its stops, or not at all: the TEC must not
+ *  wait for a file of another network that is missing (added just before going offline, say). */
 export function networks(): Promise<NetworkFiles[]> {
   if (!networksPromise) {
-    networksPromise = version().then(v => Promise.all(v.networks.map(async n =>
-      ({ ...n, raw: JSON.parse(await read(`${n.id}/index-${n.index}.json`)) as NetworkIndex }))));
+    networksPromise = version().then(async v => {
+      const unavailable: string[] = [];
+      const list = await Promise.all(v.networks.map(async n => {
+        try {
+          const files: NetworkFiles = { ...n, raw: JSON.parse(await read(`${n.id}/index-${n.index}.json`)) as NetworkIndex };
+          if (n.id !== MAIN_NETWORK) await ensure(files, "stops");
+          return files;
+        } catch (error) {
+          if (n.id === MAIN_NETWORK || isOutdated(error)) throw error;
+          console.warn(n.name, error);
+          unavailable.push(n.name);
+        }
+      }));
+      missing = unavailable;
+      return list.filter(n => n !== undefined);
+    });
     networksPromise.catch(() => { networksPromise = undefined; });
   }
   return networksPromise;
@@ -128,10 +181,10 @@ export function networks(): Promise<NetworkFiles[]> {
  * go on with the previous one, complete, instead of a new one of which only the name is known.
  */
 export async function keepVersion() {
-  if (typeof caches === "undefined") return;
+  if (typeof caches === "undefined" || missing.length) return;
   try {
-    const body = JSON.stringify(await version());
-    await (await caches.open(DATA_CACHE)).put(`${DATA}version.json`, new Response(body, { headers: { "Content-Type": "application/json" } }));
+    await version();
+    await (await caches.open(DATA_CACHE)).put(`${DATA}version.json`, new Response(publishedText, { headers: { "Content-Type": "application/json" } }));
   } catch { /* storage full or blocked: only this visit has it */ }
 }
 
@@ -199,6 +252,7 @@ export async function ensure(n: NetworkFiles, kind: Kind, hashes = hashesOf(n, k
 export async function tidy() {
   if (typeof caches === "undefined") return;
   const list = await networks();
+  if (missing.length) return; // the files it had before may still serve
   const keep = new Set([`${DATA}version.json`]);
   for (const n of list) {
     keep.add(`${DATA}${n.id}/index-${n.index}.json`);
