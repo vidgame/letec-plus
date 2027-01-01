@@ -130,7 +130,8 @@ async function packed(event) {
 /** Keeps a timetable file, gzipped when the browser can; false when it cannot be stored (storage full, cache being
  *  replaced). It is still answered: storing is a bonus, not a condition. */
 async function storePacked(cache, request, body, type) {
-  const store = canPack
+  // ".bin": gzipped already.
+  const store = canPack && !String(request.url ?? request).endsWith(".bin")
     ? new Response(new Blob([body]).stream().pipeThrough(new CompressionStream("gzip")), { headers: { "Content-Type": type, [PACKED]: "1" } })
     : new Response(body, { headers: { "Content-Type": type } });
   try { await cache.put(request, store); return true; } catch { return false; /* answered anyway */ }
@@ -142,7 +143,7 @@ async function keep(url) {
   const scope = self.registration.scope;
   const path = url.slice(scope.length);
   const assets = path.startsWith("assets/");
-  if (!assets && !/^data\/[a-z]+\/([a-z]+-)?[0-9a-f]{12}\.(json|txt)$/.test(path)) return true;
+  if (!assets && !/^data\/[a-z]+\/([a-z]+-)?[0-9a-f]{12}\.(json|txt|bin)$/.test(path)) return true;
   const cache = await caches.open(assets ? SHELL : DATA);
   if (await cache.match(url, { ignoreVary: true })) return true;
   try {

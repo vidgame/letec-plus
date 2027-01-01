@@ -11,6 +11,8 @@ Layout written under --output (usually web/public/data):
   <network>/<hash>.json        a part: the timetable of one line, or up to 128 stops
   <network>/routes-<hash>.txt  every line in one download ("<hash><tab><part>", one part a line)
   <network>/stops-<hash>.txt   every stop, the same way
+  <network>/<either>.bin       the same two, gzipped here: hosts compress less well on the fly (Cloudflare: up to 20 % more
+                               for a browser that takes brotli). The .txt is for browsers that cannot unpack it
 
 Files are named after their content: they never change, and a device only downloads the parts whose hash it does not
 have. For a quiet day to cost nothing, the content must not move by itself:
@@ -19,6 +21,9 @@ have. For a quiet day to cost nothing, the content must not move by itself:
     next numbers, and a stop no longer served keeps its number;
   - a part, or the index, of the previous publication is kept as long as it says the same thing from today on: past
     days leave the TEC archive every day, which is no reason to download anything.
+
+Each network is independent: when the archive of one cannot be read, what the site already publishes for it stays
+online, and the others are updated all the same.
 
 A part of a line: {"g": [[minutes between stops, …], …], "k": [service or [service, end of trip id, 1 if the id has
 no number]], "p": [{"h": headsign, "d": direction, "s": stop numbers, and for its trips "n": number at the start of the
@@ -46,6 +51,7 @@ import hashlib
 import io
 import json
 import math
+import os
 from pathlib import Path
 import re
 import shutil
@@ -77,6 +83,10 @@ class Network:
     edition: str = ""  # end of a route id that changes when its timetable does (regular expression)
     ways: str = ""  # end of a route id that only tells the way: both are put together as one line (regular expression)
     number: str = ""  # number of a trip in its GTFS id, enough with its line and day (regular expression, one group)
+    #: Its archives number their services afresh, and share the same trips out between them otherwise: a trip is told by
+    #: the days it runs, and the services are named here after these days.
+    renumbered: bool = False
+    timed: bool = False  # its live data names no trip: numbered here after the minute they leave, which weighs next to nothing
     bilingual: bool = False  # names in capitals, whose French and Dutch forms are in translations.txt
 
 
@@ -87,11 +97,12 @@ _GTFS = "https://opendata-discovery-gtfs-static.api.production.belgianmobility.i
 # The STIB writes bare ids ("71", "0470F"): the prefixes only keep them apart from those of the other networks. Its lines
 # go by their number, as in its live data: its GTFS route ids are other numbers (46 is line 60).
 STIB = Network("stib", "STIB", f"{_GTFS}/stibmivb/static",
-               trip="gt:stibmivb:", stop="gs:stibmivb:", route="gr:stibmivb:", service="gc:stibmivb:", bilingual=True)
+               trip="gt:stibmivb:", stop="gs:stibmivb:", route="gr:stibmivb:", service="gc:stibmivb:", bilingual=True, timed=True)
 # gt:delijn:1975_116_34_3ANFEST-01_1128-9502HBK1281_4638_<64 hexadecimal digits>: line 1975, trip 116. The rest, different
 # for every trip, would weigh more than the timetable.
 DE_LIJN = Network("delijn", "De Lijn", f"{_GTFS}/delijn/static",
-                  trip="gt:delijn:", stop="gs:delijn:", route="gr:delijn:", service="gc:delijn:", ways=r"\d$", number=r"^gt:delijn:\d+_(\d+)_")
+                  trip="gt:delijn:", stop="gs:delijn:", route="gr:delijn:", service="gc:delijn:", ways=r"\d$", number=r"^gt:delijn:\d+_(\d+)_",
+                  renumbered=True)
 NETWORKS = [TEC, STIB, DE_LIJN]
 #: Stops of the same name this close are one place, when the network does not say it (STIB, on the street).
 SAME_PLACE_METERS = 350
@@ -243,13 +254,26 @@ def decode_line(text: str) -> dict:
     return patterns
 
 
-def to_come(patterns: dict, services: set[str]) -> dict:
+def to_come(patterns: dict, services: dict[str, tuple[int, ...]], renumbered: bool) -> dict:
     """What is left of a line when only these services still run."""
+    if renumbered:
+        return days_of_trips(patterns, services)
     out = {}
     for key, trips in patterns.items():
         left = sorted(t for t in trips if t[0] in services)
         if left:
             out[key] = left
+    return out
+
+
+def days_of_trips(patterns: dict, services: dict[str, tuple[int, ...]]) -> dict:
+    """{pattern: {(start, trip id without its service, gaps): days}}: the same trip in several services is one."""
+    out: dict[tuple, dict[tuple, tuple[int, ...]]] = {}
+    for key, trips in patterns.items():
+        for service, start, trip, gaps in trips:
+            if days := services.get(service):
+                own, same = out.setdefault(key, {}), (start, trip.removesuffix("-" + service), gaps)
+                own[same] = tuple(sorted({*own[same], *days})) if same in own else days
     return out
 
 
@@ -333,11 +357,17 @@ class Previous:
             raise ValueError(f"{name} : trop volumineux")
         return data.decode("utf-8")
 
+    def entry(self, name: str) -> dict | None:
+        """What version.json says of a network, or None when it was not published in this format."""
+        version = json.loads(self.read("version.json"))
+        if version.get("format") != FORMAT:
+            return None
+        return next((n for n in version.get("networks", []) if n["id"] == name), None)
+
     def network(self, name: str):
         """(index text, {hash: part}) of a network, or None when it was not published in this format."""
-        version = json.loads(self.read("version.json"))
-        entry = next((n for n in version.get("networks", []) if n["id"] == name), None)
-        if version.get("format") != FORMAT or not entry:
+        entry = self.entry(name)
+        if not entry:
             return None
         text = self.read(f"{name}/index-{entry['index']}.json")
         if digest(text) != entry["index"]:
@@ -359,6 +389,44 @@ def running(day0: str, services: dict[str, str], today: date) -> dict[str, tuple
         left = tuple(first + i for i, c in enumerate(days) if c == "1" and first + i >= today.toordinal())
         if left:
             out[service] = left
+    return out
+
+
+def day_mask(day0: date, days: tuple[int, ...]) -> str:
+    """The contrary of running(): "0101..." from day0."""
+    on = {day - day0.toordinal() for day in days}
+    return "".join("1" if i in on else "0" for i in range(max(on) + 1))
+
+
+def rename_services(lines: dict, services: dict[str, tuple[int, ...]], old: dict[str, tuple[int, ...]]):
+    """(lines, {service: days}) for a network that renumbers its services: each trip under one service, named after the
+    days it still runs, or as the published service with these days."""
+    names: dict[tuple[int, ...], str] = {}
+    for name, days in sorted(old.items()):
+        names.setdefault(days, name)
+    out, used = {}, {}
+    for route, patterns in lines.items():
+        for key, trips in days_of_trips(patterns, services).items():
+            own = out.setdefault(route, {}).setdefault(key, [])
+            for (start, trip, gaps), days in trips.items():
+                if days not in names:
+                    names[days] = digest(dumps(days))[:8]
+                used[name := names[days]] = days
+                own.append((name, start, f"{trip}-{name}", gaps))
+    return out, used
+
+
+def number_by_time(patterns: dict) -> dict:
+    """Trips named "<minute they leave + 1>-<service>", 2000 more for each one before with the same name on this line."""
+    out, taken = {}, set()
+    for key in sorted(patterns):
+        own = out[key] = []
+        for service, start, _, gaps in sorted(patterns[key], key=lambda t: (t[0], t[1], t[3])):
+            number = start + 1
+            while (service, number) in taken:
+                number += 2000
+            taken.add((service, number))
+            own.append((service, start, f"{number}-{service}", gaps))
     return out
 
 
@@ -479,6 +547,8 @@ def read_network(network: Network, archive_path: Path):
         key = (tuple(stop for _, stop, _, _ in stops), headsign, int(direction) if direction else 0, tuple(access))
         lines.setdefault(route, {}).setdefault(key, []).append(
             (service, times[0], short_trip(network, trip, service), tuple(max(0, b - a) for a, b in zip(times, times[1:]))))
+    if network.timed:
+        lines = {route: number_by_time(patterns) for route, patterns in lines.items()}
     return first_day, masks, routes, lines, stop_rows, stations, dutch
 
 
@@ -488,6 +558,12 @@ def build_network(network: Network, archive_path: Path, published: date, previou
     before = previous.network(network.id) if previous else None
     old_index, old_parts = (json.loads(before[0]), before[1]) if before else (None, {})
     old_stops = decode_stops([old_parts[key] for key in old_index["stops"]]) if old_index else []
+    days_left = running(first_day.isoformat(), masks, published)
+    if not days_left:
+        raise ValueError(f"{network.name} : aucun service à partir du {published}")
+    old_days = running(old_index["day0"], old_index["services"], published) if old_index else {}
+    if network.renumbered:
+        lines, days_left = rename_services(lines, days_left, old_days)
     route_ids = sorted(lines, key=lambda r: natural_key(routes[r].get("route_short_name") or "") + (r,))
 
     # Permanent numbers. The first time, they follow the lines, both sides of the road together: along a line they are
@@ -527,16 +603,16 @@ def build_network(network: Network, archive_path: Path, published: date, previou
     stop_parts = encode_stops(stops)
 
     # A line that says the same as the published one, from today on, keeps its file.
-    calendar = {service: days for service, days in sorted(masks.items()) if days}
-    days_left = running(first_day.isoformat(), calendar, published)
     old_hash = {r[5]: r[6] for r in old_index["routes"]} if old_index and old_stops else {}
     route_rows, route_parts = [], []
     for route in route_ids:
         line = {(tuple(numbers[short[s]] for s in key[0]), *key[1:]): trips for key, trips in lines[route].items()}
         row, name = routes[route], strip(route, network.route)
         text, old = encode_line(line), old_parts.get(old_hash.get(name, ""))
-        if old and old != text and to_come(decode_line(old), set(days_left)) == to_come(line, set(days_left)):
-            text = old
+        if old and old != text:
+            left = old_days if network.renumbered else days_left
+            if to_come(decode_line(old), left, network.renumbered) == to_come(line, days_left, network.renumbered):
+                text = old
         route_parts.append(text)
         route_rows.append([row.get("route_short_name") or "", row.get("route_long_name") or "",
                            row.get("route_color") or "777777", row.get("route_text_color") or "FFFFFF",
@@ -549,28 +625,77 @@ def build_network(network: Network, archive_path: Path, published: date, previou
         bundles[kind] = digest(bundle)
         files[f"{kind}-{bundles[kind]}.txt"] = bundle
         files.update((f"{digest(part)}.json", part) for part in parts)
-    # Services only the kept files still name need no calendar: they no longer run.
+    if network.renumbered:
+        # The services these files name: the new ones, and those of the lines kept as they were.
+        every = {**old_days, **days_left}
+        named_here = {k if isinstance(k, str) else k[0] for part in route_parts for k in json.loads(part)["k"]}
+        days_left = {service: every[service] for service in sorted(named_here) if service in every}
+        calendar = {service: day_mask(first_day, days) for service, days in days_left.items()}
+    else:
+        # Services only the kept files still name need no calendar: they no longer run.
+        calendar = {service: days for service, days in sorted(masks.items()) if days}
     index = {"trip": network.trip, "stop": network.stop, "route": network.route, "edition": network.edition, "day0": first_day.isoformat(),
              "services": calendar, "routes": route_rows, "stops": [digest(p) for p in stop_parts], "bundles": bundles, **({"nl": dutch} if dutch else {})}
     text = dumps(index)
-    if old_index and running(old_index["day0"], old_index["services"], published) == days_left and all(
+    if old_index and old_days == days_left and all(
             old_index.get(key) == index[key] for key in index if key not in ("day0", "services")):
         text = before[0]
     return {f"index-{digest(text)}.json": text, **files}
 
 
-def build(archives: dict[Network, tuple[Path, date]], output: Path, previous: Previous | None = None) -> str:
-    """Writes the files of these networks (archive, publication day) and returns the version."""
-    entries, written = [], {}
-    for network, (archive, published) in archives.items():
-        files = build_network(network, archive, published, previous)
+def published_files(network: Network, previous: Previous) -> dict[str, str] | None:
+    """The files of a network as the site publishes them now, the index first; None when it does not have it."""
+    before = previous.network(network.id)
+    if not before:
+        return None
+    text, parts = before
+    index, files = json.loads(text), {f"index-{digest(before[0])}.json": before[0]}
+    for kind, keys in (("routes", [r[6] for r in index["routes"]]), ("stops", index["stops"])):
+        files[f"{kind}-{index['bundles'][kind]}.txt"] = "\n".join(f"{key}\t{parts[key]}" for key in dict.fromkeys(keys))
+        files.update((f"{key}.json", parts[key]) for key in keys)
+    return files
+
+
+def pack(text: str) -> bytes:
+    return gzip.compress(text.encode(), 9, mtime=0)
+
+
+def entry_of(network: Network, files: dict[str, str], published: date) -> dict:
+    """What version.json says of a network."""
+    index = next(iter(files))
+    weight = {kind: len(pack(next(text for name, text in files.items() if name.startswith(kind + "-"))))
+              for kind in ("stops", "routes")}
+    weight["stops"] += len(gzip.compress(files[index].encode(), 6))  # always read together
+    return {"id": network.id, "name": network.name, "published": published.isoformat(),
+            "index": index[len("index-"):-len(".json")], "lines": len(json.loads(files[index])["routes"]), "bytes": weight}
+
+
+def build(archives: dict[Network, tuple[Path, date] | Exception], output: Path, previous: Previous | None = None,
+          failed: list[str] | None = None) -> str:
+    """Writes the files of these networks (archive, publication day) and returns the version.
+
+    A network whose archive could not be downloaded (an exception in its place) or read keeps its published files, and
+    its id goes to `failed`. Nothing is written when no network is new, or without a previous publication to take the
+    files from: a network must not vanish from the site because of a bad night."""
+    entries, written, failed = [], {}, [] if failed is None else failed
+    for network, source in archives.items():
+        try:
+            if isinstance(source, Exception):
+                raise source
+            files = build_network(network, *source, previous)
+            entry = entry_of(network, files, source[1])
+        except Exception as error:
+            failed.append(network.id)
+            if previous is None or len(failed) == len(archives):
+                raise
+            files, entry = published_files(network, previous), previous.entry(network.id)
+            # Shown as a warning by GitHub Actions.
+            print(f"::warning::{network.name} : horaires non mis à jour ({error}), "
+                  f"{'les précédents restent en ligne' if files else 'réseau pas encore publié'}", file=sys.stderr)
+            if not files:
+                continue
         written[network.id] = files
-        index = next(iter(files))
-        weight = {kind: len(gzip.compress(next(text for name, text in files.items() if name.startswith(kind + "-")).encode(), 6))
-                  for kind in ("stops", "routes")}
-        weight["stops"] += len(gzip.compress(files[index].encode(), 6))  # always read together
-        entries.append({"id": network.id, "name": network.name, "published": published.isoformat(),
-                        "index": index[len("index-"):-len(".json")], "lines": len(json.loads(files[index])["routes"]), "bytes": weight})
+        entries.append(entry)
     version = digest(dumps([[e["id"], e["index"]] for e in entries]))
     output.mkdir(parents=True, exist_ok=True)
     for old in output.iterdir():
@@ -580,12 +705,25 @@ def build(archives: dict[Network, tuple[Path, date]], output: Path, previous: Pr
         (output / name).mkdir()
         for file, text in files.items():
             (output / name / file).write_bytes(text.encode("utf-8"))
+            if file.endswith(".txt"):
+                (output / name / file).with_suffix(".bin").write_bytes(pack(text))
     (output / "version.json").write_bytes(dumps({
         "format": FORMAT, "v": version, "published": max(e["published"] for e in entries), "networks": entries}).encode())
     return version
 
 
 def download(url: str, target: Path) -> date:
+    """Downloads an archive, trying again a little later when the connection fails; returns its publication day."""
+    for wait in (10, 60, None):
+        try:
+            return download_once(url, target)
+        except OSError:  # HTTPError included
+            if wait is None:
+                raise
+            time.sleep(wait)
+
+
+def download_once(url: str, target: Path) -> date:
     request = Request(url, headers={"Accept": "application/zip", "User-Agent": "letec-plus-web"})
     with urlopen(request, timeout=120) as response, target.open("wb") as out:
         size = 0
@@ -626,19 +764,30 @@ def main():
             break
     if args.previous and not previous:
         print("Aucune publication précédente dans ce format : tout sera à télécharger", file=sys.stderr)
+    failed: list[str] = []
     with TemporaryDirectory() as work:
-        archives = {}
+        archives: dict[Network, tuple[Path, date] | Exception] = {}
         for network in networks:
             if network.id in given:
                 archive = Path(given[network.id])
                 published = datetime.fromtimestamp(archive.stat().st_mtime, timezone.utc).date()
             else:
                 archive = Path(work) / f"{network.id}.zip"
-                published = download(network.url, archive)
+                try:
+                    published = download(network.url, archive)
+                except Exception as error:
+                    archives[network] = error
+                    continue
             archives[network] = (archive, args.published or published)
-        version = build(archives, args.output, previous)
-    total = sum(f.stat().st_size for f in args.output.rglob("*.txt"))
-    print(f"Données web {version} ({max(day for _, day in archives.values())}) : {total / 1024**2:.1f} Mo", file=sys.stderr)
+        version = build(archives, args.output, previous, failed)
+    for entry in json.loads((args.output / "version.json").read_text(encoding="utf-8"))["networks"]:
+        total = sum(f.stat().st_size for f in (args.output / entry["id"]).glob("*.txt"))
+        print(f"{entry['name']} ({entry['published']}) : {total / 1024**2:.1f} Mo", file=sys.stderr)
+    print(f"Données web {version}", file=sys.stderr)
+    # The workflow publishes what there is, then fails when a network was left behind, for GitHub to tell.
+    if outputs := os.environ.get("GITHUB_OUTPUT"):
+        with open(outputs, "a", encoding="utf-8") as out:
+            out.write(f"failed={' '.join(failed)}\n")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
-// The test site (halte-test.norlide.com): its static files, and the live data of the three networks under /v2/, as tables
+// The test site (halte-test.norlide.com): its static files, and the live data of the three networks under /v2/, for
+// halte.norlide.com too (wrangler.toml), as tables
 // of which only what changed is sent (tables.mjs). docs/temps-reel.md explains all of it.
 //
 // /v1/ gives the STIB and De Lijn whole each time, as before: for pages opened before /v2/ existed.
@@ -49,8 +50,8 @@ const TABLES = new Map([
   ["/v2/delijn/alert", ["/v1/delijn/alert", tables.notices]],
 ]);
 /** The most calls allowed, [calls, period]. Belgian Mobility allows 12,000 a day with a key, and the TEC's relay may use
- *  5,760 of the same one; 100 a day without. */
-const BUDGET = { key: [[8, MINUTE], [4000, DAY]], free: [[80, DAY]] };
+ *  5,760 of the same one; 100 a day without. 6,000: the two live feeds of the STIB every 30 s, day and night. */
+const BUDGET = { key: [[8, MINUTE], [6000, DAY]], free: [[80, DAY]] };
 /** De Lijn allows 6,000 calls a minute and 864,000 a day: one every 8 s, 10,800 a day, needs no count. An app that asks
  *  every 20 s always gets something new. It has no alerts there. */
 const DIRECT_TTL = 8;

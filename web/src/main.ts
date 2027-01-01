@@ -21,7 +21,7 @@ import type { AppMap, Feature, VehicleKind } from "./map.ts";
 import { lateMap } from "./latemap.ts";
 import { lineAddresses, zoneOf } from "./lines.ts";
 import { stibDelays, tripOfVehicle } from "./live.ts";
-import { chooseNetwork, chosenNetworks, credits, networkOfId, runsAround, TEC, liveUntil, setLive } from "./networks.ts";
+import { chooseNetwork, chosenNetworks, credits, networkOfId, runsAround, TEC, LIVE_ON_REQUEST, liveOn, liveUntil, setLive } from "./networks.ts";
 import { noMap, type MapProblem } from "./nomap.ts";
 import { keepLoadedFiles, watchForUpdates } from "./update.ts";
 import { toast } from "./toast.ts";
@@ -1493,7 +1493,7 @@ const fullNetworks = () => stored<Record<string, string>>(FULL_KEY) ?? {};
 async function syncOffline(manual = false, extra?: string) {
   if (offline.running) return;
   const shown = await version().then(v => v.networks, () => []);
-  let list = shown.filter(n => n.id === TEC || n.id === extra || !liveUntil() || fullNetworks()[n.id]);
+  let list = shown.filter(n => n.id === TEC || n.id === extra || !liveOn() || fullNetworks()[n.id]);
   if (!list.length && manual) list = shown;
   if (offline.running) return;
   if (!manual && (saveData() || (shown.length && !list.length))) {
@@ -2848,7 +2848,7 @@ async function start() {
   const everything = published().then(v => {
     publishedNetworks = v.networks;
     $("#networks-chip").hidden = v.networks.length < 2;
-    if (v.networks.length > 1) liveSwitch();
+    if (LIVE_ON_REQUEST) liveSwitch();
   }, () => {});
   // Its library is much the largest file: the views do not wait for it.
   const late = lateMap();

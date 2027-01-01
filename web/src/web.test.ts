@@ -1,4 +1,5 @@
 // Run with: npm test (Node's built-in runner, no extra dependency).
+import { gzipSync } from "node:zlib";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decodeFeed } from "./gtfsrt.ts";
@@ -76,7 +77,7 @@ const network = (id: string, day0: string, services: Record<string, string>, lin
   return {
     [`${id}/index-i.json`]: { trip: `gt:${id}:`, stop: `gs:${id}:`, route: `gr:${id}:`, edition: "-\\d+$", day0, services,
       routes: list.map(([key], i) => [String(i + 1), "", "FFCD00", "000000", 3, key, key]), stops: stopList.map(x => x[0]), bundles: { routes: "b", stops: "b" } },
-    [`${id}/routes-b.txt`]: bundle(list), [`${id}/stops-b.txt`]: bundle(stopList),
+    [`${id}/routes-b.bin`]: gzipSync(bundle(list)), [`${id}/stops-b.bin`]: gzipSync(bundle(stopList)),
     ...Object.fromEntries([...list, ...stopList].map(([hash, part]) => [`${id}/${hash}.json`, part])),
   };
 };
@@ -95,7 +96,7 @@ const serve = (base: string, files: Files) => {
   globalThis.fetch = (async (url: string) => {
     const name = String(url).replace(base, ""), body = files[name];
     asked.push(name);
-    return body ? new Response(typeof body === "string" ? body : JSON.stringify(body)) : new Response("", { status: 404 });
+    return body ? new Response(body instanceof Uint8Array ? new Uint8Array(body) : JSON.stringify(body)) : new Response("", { status: 404 });
   }) as typeof fetch;
   setDataBase(base);
 };
@@ -156,12 +157,12 @@ test("downloads: one file for the whole network, one part for one line", async (
   assert.deepEqual(asked, ["version.json", "tec/index-i.json", "tec/tecs0.json", "tec/l3.json"]);
   asked = [];
   await loadEveryRoute();
-  assert.deepEqual(asked, ["tec/routes-b.txt"]);
+  assert.deepEqual(asked, ["tec/routes-b.bin"]);
   asked = [];
   assert.equal((await route(9)).patterns[0].trips[0].times[0], 489);
   assert.deepEqual(asked, []);
   // The single file missing from the site: the parts one by one still do.
-  delete many["tec/routes-b.txt"];
+  delete many["tec/routes-b.bin"];
   serve("many2://", Object.fromEntries(Object.entries(many)));
   await loadEveryRoute();
   assert.equal((await route(9)).patterns[0].trips[0].times[0], 489);

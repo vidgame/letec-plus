@@ -53,7 +53,7 @@ test("a whole region on screen, in a browser: the same buses, from a single down
   await open(page);
   await expect(chip(page)).toHaveAttribute("title", /· 8 véhicules estimés/);
   // The few stops of this network are a single part; the metro, often without GPS, does not wait for the rest.
-  expect(files.sort()).toEqual(["index-….json", "routes-….txt", "….json", "….json"].sort());
+  expect(files.sort()).toEqual(["index-….json", "routes-….bin", "….json", "….json"].sort());
 });
 
 test("data saver on: no line is downloaded for its estimates", async ({ page }) => {

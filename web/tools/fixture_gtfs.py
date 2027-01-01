@@ -15,7 +15,7 @@ Two more networks, tiny, listed in version-networks.json only: the browser tests
 these (e2e/networks.spec.ts). Every day, every 15 min from 05:00:
 
   STIB 71           FLAGEY (0010F) → DELTA (20), ids "<HHMM>-S"
-  De Lijn 1 (2001)  Gent Sint-Pietersstation (101) → Korenmarkt (102), ids "<minutes since midnight>-385"
+  De Lijn 1 (2001)  Gent Sint-Pietersstation (101) → Korenmarkt (102), ids "<minutes since midnight>-<service>"
 
 Usage: python3 tools/fixture_gtfs.py --output dist/data   (or public/data for `npm run dev`)
 """

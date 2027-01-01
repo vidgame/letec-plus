@@ -51,7 +51,7 @@ export function setBase(base: string, only?: string[]) {
   DATA = base;
   wanted = only;
   publishedPromise = versionPromise = networksPromise = undefined;
-  for (const map of [texts, held, bundled, pending]) map.clear();
+  for (const map of [texts, held, bundleFile, bundled, pending]) map.clear();
 }
 
 /** One request at a time for the same thing; a failed one is not kept, the next caller tries again. */
@@ -134,7 +134,8 @@ async function read(name: string): Promise<string> {
     try {
       // Tried again past the browser's cache: it may have kept a "404" given while the site was being updated.
       const response = await download(DATA + name, attempt ? { cache: "reload" } : undefined);
-      if (response.ok) return await response.text();
+      if (response.ok) return name.endsWith(".bin")
+        ? await new Response(response.body!.pipeThrough(new DecompressionStream("gzip"))).text() : await response.text();
       failure = new Error(`${response.status} ${name}`);
     } catch (error) { failure = error; }
     // A silent connection already took its time: asked once more, on a new one, then the page says so.
@@ -170,16 +171,21 @@ export async function keepVersion() {
   } catch { /* storage full or blocked: only this visit has it */ }
 }
 
-const bundleName = (n: NetworkFiles, kind: Kind, hash: string) => `${n.id}/${kind}-${hash}.txt`;
+/** A bundle, gzipped when this site was built (".bin"): smaller than what hosts make of the ".txt" on the fly. */
+const canUnpack = typeof DecompressionStream === "function";
+const bundleName = (n: NetworkFiles, kind: Kind, hash: string) => `${n.id}/${kind}-${hash}`;
+const bundleFile = new Map<string, string>();
 const hashesOf = (n: NetworkFiles, kind: Kind) => kind === "stops" ? n.raw.stops : n.raw.routes.map(r => r[6]);
 
-const readBundle = (n: NetworkFiles, kind: Kind, hash: string) => once(bundleName(n, kind, hash), async () => {
-  for (const line of (await read(bundleName(n, kind, hash))).split("\n")) {
+const readBundle = (n: NetworkFiles, kind: Kind, hash: string, type = canUnpack ? "bin" : "txt") => once(bundleName(n, kind, hash), async () => {
+  const file = `${bundleName(n, kind, hash)}.${type}`;
+  for (const line of (await read(file)).split("\n")) {
     const tab = line.indexOf("\t"), key = line.slice(0, tab);
     texts.set(key, line.slice(tab + 1));
     bundled.add(key);
   }
   held.set(`${n.id}/${kind}`, hash);
+  bundleFile.set(`${n.id}/${kind}`, file);
 });
 
 /** The bundle a previous visit left on this device, even an old one: most of its parts are still good. */
@@ -193,9 +199,10 @@ async function keptBundle(n: NetworkFiles, kind: Kind) {
     if (held.has(key)) return;
     const prefix = `${DATA}${n.id}/${kind}-`;
     const found = (await (await caches.open(DATA_CACHE)).keys()).map(k => k.url)
-      .filter(url => url.startsWith(prefix)).map(url => url.slice(prefix.length, -".txt".length));
-    const best = found.includes(n.raw.bundles[kind]) ? n.raw.bundles[kind] : found.at(-1);
-    if (best) await readBundle(n, kind, best);
+      .filter(url => url.startsWith(prefix)).map(url => url.slice(prefix.length).split("."))
+      .filter(([, type]) => type === "txt" || (type === "bin" && canUnpack));
+    const best = found.find(([hash]) => hash === n.raw.bundles[kind]) ?? found.at(-1);
+    if (best) await readBundle(n, kind, best[0], best[1]);
   }).catch(() => { /* as if there were none */ });
 }
 
@@ -239,8 +246,8 @@ export async function tidy() {
     keep.add(`${DATA}${n.id}/index-${n.index}.json`);
     for (const kind of ["routes", "stops"] as const) {
       await keptBundle(n, kind);
-      const bundle = held.get(`${n.id}/${kind}`);
-      if (bundle) keep.add(DATA + bundleName(n, kind, bundle));
+      const bundle = bundleFile.get(`${n.id}/${kind}`);
+      if (bundle) keep.add(DATA + bundle);
       for (const hash of hashesOf(n, kind)) if (!bundled.has(hash)) keep.add(`${DATA}${n.id}/${hash}.json`);
     }
   }

@@ -33,11 +33,10 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) test(`a vehicl
   const states = [state(T, HOME), state(T + 20, EAST)];
   await page.route("**/v2/delijn/vehicle-position*", route => route.fulfill({ body: tablesOf(states.slice(0, ++asked), new URL(route.request().url()).searchParams.get("since")) }));
   await page.route("**/v2/delijn/alert", route => route.fulfill({ body: tablesOf([{ t: T, tables: { a: [] } }]) }));
-  await page.addInitScript(([home, until]) => {
-    localStorage.setItem("letec.live", String(until));
+  await page.addInitScript(home => {
     localStorage.setItem("letec.networks", '["delijn"]');
     localStorage.setItem("letec.view", JSON.stringify({ c: home, z: 15 }));
-  }, [HOME, NOW.getTime() + 60_000 * 20] as const);
+  }, HOME);
   await page.goto("./");
   await expect(page.locator("#live")).toHaveText("1 véhicule en direct");
   let first: Awaited<ReturnType<typeof dot>>;

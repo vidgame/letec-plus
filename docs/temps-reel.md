@@ -2,7 +2,7 @@
 
 D'où viennent les positions, les retards et les perturbations du TEC, de la STIB et de De Lijn, comment ils arrivent dans l'app, et **quoi faire quand une API change**. L'app Android n'est pas concernée : elle lit directement le relais du TEC ([api.md](../api.md)).
 
-État au 31 décembre 2026, pour le [site de test](https://halte-test.norlide.com). `halte.norlide.com` n'a pas le relais `server/networks` : l'app y lit le TEC à l'ancienne, voir « Secours ».
+État au 31 décembre 2026, pour le [site de test](https://halte-test.norlide.com). `halte.norlide.com` utilise le même relais, par une route Cloudflare (`halte.norlide.com/v2/*` vers le Worker `halte-test`, dans `server/networks/wrangler.toml`). Sans elle, l'app y lit le TEC à l'ancienne, voir « Secours ». Le direct y est toujours allumé ; le bouton de 30 minutes n'existe que sur le site de test (`LIVE_ON_REQUEST` dans `networks.ts`).
 
 ## En bref
 
@@ -47,7 +47,7 @@ L'app demande toujours un réseau entier. Le relais ne sait donc jamais quel arr
 | De Lijn, secours | Belgian Mobility, `gtfs/feed/delijn/rt/trip-update` | GTFS-RT, sans position | `BMC_API_KEY` | 30 s |
 | De Lijn, perturbations | Belgian Mobility, `gtfs/feed/delijn/rt/alert` | GTFS-RT | `BMC_API_KEY` | 15 min |
 
-**Limites.** Belgian Mobility : 12 000 appels par jour avec la clé, partagés avec le relais du TEC ; ce relais-ci s'arrête à 8 par minute et 4 000 par jour (`BUDGET`). De Lijn : 6 000 par minute et 864 000 par jour ; une lecture toutes les 8 s en fait 10 800. Cloudflare, offre gratuite : 100 000 requêtes par jour pour tout le compte.
+**Limites.** Belgian Mobility : 12 000 appels par jour avec la clé, partagés avec le relais du TEC ; ce relais-ci s'arrête à 8 par minute et 6 000 par jour (`BUDGET`), assez pour lire la STIB toutes les 30 s jour et nuit ; avec les 5 760 du relais du TEC, le total reste sous la limite. De Lijn : 6 000 par minute et 864 000 par jour ; une lecture toutes les 8 s en fait 10 800. Cloudflare, offre gratuite : 100 000 requêtes par jour pour tout le compte.
 
 Le relais du TEC sert aussi l'app Android et `halte.norlide.com`. `server/networks` le lit par une liaison interne (`TEC` dans `wrangler.toml`) et ne peut pas le modifier.
 
@@ -137,7 +137,7 @@ Les préfixes `gt:tec:`, `gs:tec:`, `gr:tec:`, `rv:tec:` sont retirés, puis rem
 
 Les positions sont redemandées au dessin suivant de la carte, toutes les 10 s : d’où 30 s et 40 s pour des réglages de 20 s et 30 s.
 
-Les retards ne sont demandés par la carte qu'à partir du zoom 13 (`NEAR_ZOOM` dans `crowd.ts`), où les minutes s'affichent, et jamais avec l'économiseur de données. **Direct éteint**, rien n'est demandé : les véhicules sont placés d'après l'horaire de chaque réseau choisi, téléchargé alors en entier (`syncOffline` dans `main.ts` ; 0,2 Mo pour la STIB, 0,8 Mo pour De Lijn, une fois).
+Les retards ne sont demandés par la carte qu'à partir du zoom 13 (`NEAR_ZOOM` dans `crowd.ts`), où les minutes s'affichent, et jamais avec l'économiseur de données. **Direct éteint**, rien n'est demandé : les véhicules sont placés d'après l'horaire de chaque réseau choisi, téléchargé alors en entier (`syncOffline` dans `main.ts` ; 0,1 Mo pour la STIB, 0,6 Mo pour De Lijn, une fois).
 
 Réglages : `FRESH`, `FRESH_STIB` et `FRESH_LIJN` dans `realtime.ts` ; `LIVE`, `NEWS`, `same(…)` et `DIRECT_TTL` dans `worker.mjs`. Une position de plus de 3 min n'est plus montrée, un retard de plus de 10 min non plus.
 
@@ -147,6 +147,7 @@ Réglages : `FRESH`, `FRESH_STIB` et `FRESH_LIJN` dans `realtime.ts` ; `LIVE`, `
 |---|---|
 | L'API de De Lijn | Belgian Mobility donne les trajets, sans position : véhicules placés d'après leur retard (anneau vert). Nouvel essai après 1 min, 15 min si la clé est refusée ou le contenu inutilisable |
 | La lecture du TEC par `server/networks`, ou un site sans ce relais | L'app lit elle-même le relais du TEC (`/v1/tec/…`) pendant 10 min, puis réessaie. **Même affichage, mais jusqu'à 90 Mo par heure** au lieu de 2 |
+| La route vers ce relais, pour la STIB et De Lijn | Leurs horaires restent, sans direct. Nouvel essai après 10 min |
 | Belgian Mobility | Dernière réponse pendant 10 min, puis « Relais indisponible » |
 | Un état inconnu, une réponse illisible | L'app redemande tout la fois suivante |
 

@@ -28,7 +28,7 @@ async function line52(request: APIRequestContext, base: string) {
   const file = async (name: string) => (await request.get(new URL(`data/${name}`, base).href)).json();
   const { networks: [{ index }] } = await file("version.json");
   const { routes, bundles } = await file(`tec/index-${index}.json`);
-  return new RegExp(`/data/tec/(${routes[2][6]}\\.json|routes-${bundles.routes}\\.txt)`);
+  return new RegExp(`/data/tec/(${routes[2][6]}\\.json|routes-${bundles.routes}\\.bin)`);
 }
 const DAY = NOW.toISOString().slice(0, 10);
 
