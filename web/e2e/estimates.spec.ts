@@ -68,6 +68,8 @@ test("data saver on: no line is downloaded for its estimates", async ({ page }) 
   expect(files.some(f => f.includes("routes-"))).toBe(false);
   // Still one tap away.
   await page.locator("#offline").getByRole("button", { name: "Télécharger maintenant" }).click();
+  // On a phone the settings cover the map: its vehicles are drawn once it shows again.
+  await page.goto("./#");
   await expect(chip(page)).toHaveAttribute("title", /· 8 véhicules estimés/);
 });
 

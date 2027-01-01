@@ -7,6 +7,7 @@ import {
   type Departure, type Meta, type Pattern, type PublishedNetwork, type Route, type RouteTimetable, type Stops, type Trip,
   compactRoute, routeHere,
 } from "./data.ts";
+import { mapCovered, still, watchScroll } from "./calm.ts";
 import { NEAR_ZOOM } from "./crowd.ts";
 import { DayTrips, withoutLive } from "./estimates.ts";
 import {
@@ -216,6 +217,8 @@ let today: DayTrips | undefined;
 let lastVehicles: Vehicle[] = [];
 async function refreshVehicles() {
   const run = ++vehiclesRun;
+  // Nobody sees them: drawn when the map shows again (setSheet).
+  if (mapCovered()) return;
   // A slow relay does not hold the others back: they come first, and the live positions replace theirs on arrival.
   const hidden = document.body.classList.contains("no-map") || $("#vehicles-chip").getAttribute("aria-pressed") !== "true";
   const live = vehicles(!hidden).then(list => { lastVehicles = list; });
@@ -223,6 +226,7 @@ async function refreshVehicles() {
   const patience = new Promise<void>(resolve => { timer = window.setTimeout(() => { late = true; resolve(); }, 1500); });
   const [m, s] = await Promise.all([meta(), stops(), Promise.race([live, patience])]);
   clearTimeout(timer);
+  await still();
   // A newer call (view changed, timetables arrived) draws instead.
   if (run !== vehiclesRun) return;
   // The lines whose vehicles are placed from the timetable: those of the journey or line looked at, else all of them
@@ -236,14 +240,15 @@ async function refreshVehicles() {
   // What is known now, then again with what was still to download or to read.
   let read = day.size;
   drawVehicles(m, s, lastVehicles, day, wanted);
-  const again = () => { if (run === vehiclesRun) { read = day.size; drawVehicles(m, s, lastVehicles, day, wanted); } };
+  const again = async () => { await still(); if (run === vehiclesRun && !mapCovered()) { read = day.size; drawVehicles(m, s, lastVehicles, day, wanted); } };
   if (late) live.then(again, () => {});
   // The minutes late are only read from close by: only then are the times of the trips asked for, to spare the connection.
   const known = knownTripUpdates();
   if (!hidden && nearEnough() && !saveData()) stibOnScreen(m).then(() => tripUpdates(true)).then(() => { if (knownTripUpdates() !== known) again(); }, () => {});
+  await still();
   await routesOf(wanted ?? m.routes.filter(r => r.type === 1 && r.net === TEC).map(r => r.index)).catch(() => {});
   await day.add(wanted ?? m.routes.keys());
-  if (day.size !== read) again();
+  if (day.size !== read) await again();
 }
 
 /** Brings the STIB lines on screen here, a few KB each the first time: the delays of a line are read against its timetable. */
@@ -517,12 +522,14 @@ async function placeView(place: number) {
   const render = async () => {
     if (!shown) { shown = true; draw(null); }
     lastUpdates = await tripUpdates();
+    await still();
     draw(lastUpdates);
   };
   const load = async () => {
     const now = brusselsNow();
     list = await departures(own, now.date, now.minutes - 2, now.minutes + 180, 80);
     later = list.length < 6 ? await laterDepartures(own, now.date, now.minutes + 181) : [];
+    if (shown) await still();
     drawLines();
     await render();
   };
@@ -640,6 +647,7 @@ async function tripView(routeIndex: number, patternIndex: number, tripId: string
   };
   const render = async () => {
     const [updates, buses] = await Promise.all([tripUpdates(), vehicles().catch(() => [] as Vehicle[])]);
+    await still();
     draw(updates, busesByTrip(buses));
     refreshVehicles().catch(() => {});
   };
@@ -1208,6 +1216,7 @@ async function journeyView(fromPlace?: number, toPlace?: number) {
   const refreshLive = async () => {
     if (!journeyState.results?.length) return;
     const [u, list] = await Promise.all([tripUpdates(), vehicles().catch(() => [] as Vehicle[])]);
+    await still();
     if (left.aborted) return;
     updates = u;
     buses = busesByTrip(list);
@@ -2164,6 +2173,7 @@ async function followView() {
       f.warn(danger.change, danger.risk.broken, danger.risk.broken ? tr("Correspondance compromise") : tr("Correspondance risquée"),
         `${lineName(l.route)}, ${s.name[l.pattern.stops[l.from]]}. ${missedText(danger.risk)} ${nextText(l, danger.risk)}`.trim());
     }
+    await still();
     if (hash() === "#s") drawFollow(f);
   };
   tick();
@@ -2267,7 +2277,7 @@ async function drawFollow(f: Follower) {
   const focused = document.activeElement?.id;
   if (keepPanel) view.querySelector(".follow")!.outerHTML = html; else view.innerHTML = html;
   // Redrawn every few seconds: the keyboard focus stays on the same button.
-  if (focused) document.getElementById(focused)?.focus();
+  if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
   $("#step-next").addEventListener("click", () => {
     if (f.step.kind === "arrive") { stopFollow(); go("#"); return; }
     f.next();
@@ -2285,7 +2295,10 @@ const sheetHeights = (): Record<Sheet, number> => ({
   full: window.innerHeight,
 });
 function setSheet(state: Sheet) {
+  const covered = mapCovered();
   document.body.dataset.sheet = state;
+  // The vehicles were not drawn meanwhile.
+  if (covered && !mapCovered()) refreshVehicles().catch(() => {});
   $("#panel").style.removeProperty("height");
   document.querySelectorAll("[data-size]").forEach(button => { button.outerHTML = sizeButton(); });
 }
@@ -2488,6 +2501,7 @@ function setupSearch() {
 function setupPanel() {
   enlargeMap(false);
   $("#map-size").addEventListener("click", () => enlargeMap(!document.body.classList.contains("map-full")));
+  watchScroll($("#panel"));
   const panel = $("#panel"), handle = $("#handle"), toggle = $("#panel-toggle");
   toggle.addEventListener("click", () => {
     const hidden = document.body.classList.toggle("panel-hidden");
@@ -2717,6 +2731,17 @@ async function route_() {
     slow.querySelector("button")!.addEventListener("click", askAgain);
     view.append(slow);
   }, SLOW_MS);
+  // A new view starts at its top, as soon as it is drawn and not once its live data is there too: whoever scrolls
+  // meanwhile would be sent back up. A trip goes to the stop it is at.
+  let atTop = kind === "t";
+  const firstDrawn = new MutationObserver(changes => {
+    if (generation !== routeGeneration) return firstDrawn.disconnect();
+    if (changes.every(c => [...c.addedNodes, ...c.removedNodes].every(n => n === slow))) return;
+    firstDrawn.disconnect();
+    atTop = true;
+    view.scrollTop = 0;
+  });
+  if (!atTop) firstDrawn.observe(view, { childList: true });
   try {
     if (kind === "p") {
       const place = await placeOf(args[0]);
@@ -2784,10 +2809,10 @@ async function route_() {
     $("#again").addEventListener("click", () => { loading(); route_(); });
   } finally {
     clearTimeout(slowTimer);
+    firstDrawn.disconnect();
     slow?.remove();
   }
-  // A trip has gone to the stop it is at.
-  if (kind !== "t") view.scrollTop = 0;
+  if (!atTop) view.scrollTop = 0;
 }
 
 /** The map, or a stand-in (nomap.ts) when it cannot be shown: the rest of the site never depends on it. */

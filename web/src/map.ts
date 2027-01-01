@@ -1,5 +1,6 @@
 // MapLibre map: OpenFreeMap tiles (free, no key), served stops, live vehicles and the selected trip or journey.
 import { AttributionControl, GeolocateControl, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl, type GeoJSONSource, type LngLatBoundsLike, type MapLayerMouseEvent, type StyleSpecification, type SymbolLayerSpecification, type ExpressionSpecification, type FilterSpecification } from "maplibre-gl";
+import { mapCovered, scrolling } from "./calm.ts";
 import { Glide, type Point } from "./glide.ts";
 import { ALL_ZOOM, drawnFrom, NEAR_ZOOM, tierOf, ZOOMS } from "./crowd.ts";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -449,6 +450,7 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
   const APART = 700;
   const glides = () => !weak && slideable && tooSlow < 3 && showVehicles && !document.hidden && !still.matches && map.getZoom() >= ALL_ZOOM;
   const slide = () => {
+    if (scrolling() || mapCovered()) return;
     const now = performance.now();
     // Every 2 s from farther out, where a step is a pixel or two.
     if (slid === Infinity || map.isMoving() || now - slid < (map.getZoom() < 14.5 ? 1900 : 900)) return;
