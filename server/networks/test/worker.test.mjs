@@ -342,10 +342,31 @@ test("the TEC's relay asks for a few seconds between two feeds: waited for here,
   assert.equal((await get(env, "/v2/tec/trip-update")).status, 200);
   assert.deepEqual([calls, waited.includes(5000)], [2, true]);
   // Longer than that, or still busy: said at once, with when to come back.
-  for (const [seconds, asked] of [["60", 1], ["5", 2]]) {
+  for (const [seconds, asked] of [["60", 1], ["5", 3]]) {
     calls = 0;
     tec = () => { calls++; return new Response("", { status: 429, headers: { "Retry-After": seconds } }); };
     const response = await get(environment(), "/v2/tec/trip-update");
     assert.deepEqual([response.status, response.headers.get("Retry-After"), calls], [503, seconds, asked]);
   }
+});
+
+test("the three feeds of the TEC asked for at once, with none at hand: all answer, the delays before the alerts", async t => {
+  // The relay's own rule, a hundred times faster: one call upstream every 5 s.
+  const answer = tec, wait = globalThis.setTimeout, done = [];
+  t.mock.method(globalThis, "setTimeout", (go, ms, ...rest) => wait(go, ms / 100, ...rest));
+  let last = -Infinity;
+  tec = (...args) => {
+    const left = last + 50 - performance.now();
+    if (left > 0) return new Response("", { status: 429, headers: { "Retry-After": String(Math.ceil(left / 10)) } });
+    last = performance.now();
+    return answer(...args);
+  };
+  const env = environment();
+  const statuses = await Promise.all(["vehicle-position", "alert", "trip-update"].map(async feed => {
+    const { status } = await get(env, `/v2/tec/${feed}`);
+    done.push(feed);
+    return status;
+  }));
+  assert.deepEqual(statuses, [200, 200, 200]);
+  assert.deepEqual(done, ["vehicle-position", "trip-update", "alert"]);
 });

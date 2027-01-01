@@ -56,9 +56,10 @@ const BUDGET = { key: [[8, MINUTE], [6000, DAY]], free: [[80, DAY]] };
 /** De Lijn allows 6,000 calls a minute and 864,000 a day: one every 8 s, 10,800 a day, needs no count. An app that asks
  *  every 20 s always gets something new. It has no alerts there. */
 const DIRECT_TTL = 8;
-/** The TEC's relay leaves a few seconds between two calls upstream (5 by default): with neither feed at hand, the second
- *  one asked for has to wait. Up to this many seconds, it is done here rather than answering that it failed. */
-const SHORT_WAIT = 8;
+/** The TEC's relay leaves a few seconds between two calls upstream (5 by default): with none of its three feeds at hand,
+ *  the second has to wait, and the third twice as long. Up to this many seconds in all, it is done here rather than
+ *  answering that it failed. */
+const SHORT_WAIT = 12;
 const DE_LIJN_API = "https://api.delijn.be/gtfs/v3/realtime?canceled=true&delay=true&position=true";
 const HOSTS = { key: "api-management-opendata-production", free: "api-management-discovery-production" };
 
@@ -230,15 +231,19 @@ export class NetworksRelay {
   /** From the TEC's relay, as the Android app gets it. No key here, and nothing counted: that relay sees to it. */
   async fromTec({ tec, limit }) {
     if (!this.env.TEC) throw new Error("unusable: no TEC binding");
-    const read = () => this.download(`https://letec-relay${tec}`, limit, {}, this.env.TEC);
-    try {
-      return await read();
-    } catch (error) {
-      // With a recent answer, nobody waits: load() gives that one.
-      const kept = this.cache.get(tec.slice("/v1/".length));
-      if (error.status !== 429 || !(error.retry <= SHORT_WAIT) || (kept && Date.now() - kept.at < 10 * MINUTE)) throw error;
-      await new Promise(resolve => setTimeout(resolve, error.retry * 1000));
-      return read();
+    const path = tec.slice("/v1/".length);
+    for (let waited = 0; ;) {
+      try {
+        return await this.download(`https://letec-relay${tec}`, limit, {}, this.env.TEC);
+      } catch (error) {
+        // With a recent answer, nobody waits: load() gives that one.
+        const kept = this.cache.get(path);
+        // The alerts let the delays go first: both would otherwise come back at the same moment.
+        const seconds = error.retry + (path === "tec/alert" ? 1 : 0);
+        if (error.status !== 429 || !(waited + seconds <= SHORT_WAIT) || (kept && Date.now() - kept.at < 10 * MINUTE)) throw error;
+        waited += seconds;
+        await new Promise(resolve => setTimeout(resolve, seconds * 1000));
+      }
     }
   }
 
