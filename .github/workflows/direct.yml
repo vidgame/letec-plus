@@ -23,11 +23,11 @@ jobs:
       - name: Jeton Cloudflare présent
         run: |
           if [ -z "$TOKEN" ]; then
-            echo "::error::Secret CLOUDFLARE_TEST_API_TOKEN absent (web/README.md, « Direct du site officiel »)"
+            echo "::error::Secret CLOUDFLARE_NETWORKS_API_TOKEN absent (web/README.md, « Direct du site officiel »)"
             exit 1
           fi
         env:
-          TOKEN: ${{ secrets.CLOUDFLARE_TEST_API_TOKEN }}
+          TOKEN: ${{ secrets.CLOUDFLARE_NETWORKS_API_TOKEN }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -39,4 +39,4 @@ jobs:
       - run: npx --yes wrangler@4.177.0 deploy --config server/networks/wrangler.live.toml
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_TEST_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_NETWORKS_API_TOKEN }}
