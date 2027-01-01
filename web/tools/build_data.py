@@ -11,6 +11,8 @@ Layout written under --output (usually web/public/data):
   <network>/<hash>.json        a part: the timetable of one line, or up to 128 stops
   <network>/routes-<hash>.txt  every line in one download ("<hash><tab><part>", one part a line)
   <network>/stops-<hash>.txt   every stop, the same way
+  <network>/<either>.bin       the same two, gzipped here: hosts compress less well on the fly (Cloudflare: up to 20 % more
+                               for a browser that takes brotli). The .txt is for browsers that cannot unpack it
 
 Files are named after their content: they never change, and a device only downloads the parts whose hash it does not
 have. For a quiet day to cost nothing, the content must not move by itself:
@@ -84,6 +86,7 @@ class Network:
     #: Its archives number their services afresh, and share the same trips out between them otherwise: a trip is told by
     #: the days it runs, and the services are named here after these days.
     renumbered: bool = False
+    timed: bool = False  # its live data names no trip: numbered here after the minute they leave, which weighs next to nothing
     bilingual: bool = False  # names in capitals, whose French and Dutch forms are in translations.txt
 
 
@@ -94,7 +97,7 @@ _GTFS = "https://opendata-discovery-gtfs-static.api.production.belgianmobility.i
 # The STIB writes bare ids ("71", "0470F"): the prefixes only keep them apart from those of the other networks. Its lines
 # go by their number, as in its live data: its GTFS route ids are other numbers (46 is line 60).
 STIB = Network("stib", "STIB", f"{_GTFS}/stibmivb/static",
-               trip="gt:stibmivb:", stop="gs:stibmivb:", route="gr:stibmivb:", service="gc:stibmivb:", bilingual=True)
+               trip="gt:stibmivb:", stop="gs:stibmivb:", route="gr:stibmivb:", service="gc:stibmivb:", bilingual=True, timed=True)
 # gt:delijn:1975_116_34_3ANFEST-01_1128-9502HBK1281_4638_<64 hexadecimal digits>: line 1975, trip 116. The rest, different
 # for every trip, would weigh more than the timetable.
 DE_LIJN = Network("delijn", "De Lijn", f"{_GTFS}/delijn/static",
@@ -413,6 +416,20 @@ def rename_services(lines: dict, services: dict[str, tuple[int, ...]], old: dict
     return out, used
 
 
+def number_by_time(patterns: dict) -> dict:
+    """Trips named "<minute they leave + 1>-<service>", 2000 more for each one before with the same name on this line."""
+    out, taken = {}, set()
+    for key in sorted(patterns):
+        own = out[key] = []
+        for service, start, _, gaps in sorted(patterns[key], key=lambda t: (t[0], t[1], t[3])):
+            number = start + 1
+            while (service, number) in taken:
+                number += 2000
+            taken.add((service, number))
+            own.append((service, start, f"{number}-{service}", gaps))
+    return out
+
+
 # ---------- a network ----------
 def short_trip(network: Network, trip: str, service: str) -> str:
     """The id of a trip in the files: "<number>-<service>" when the network's own is longer than it needs to be."""
@@ -530,6 +547,8 @@ def read_network(network: Network, archive_path: Path):
         key = (tuple(stop for _, stop, _, _ in stops), headsign, int(direction) if direction else 0, tuple(access))
         lines.setdefault(route, {}).setdefault(key, []).append(
             (service, times[0], short_trip(network, trip, service), tuple(max(0, b - a) for a, b in zip(times, times[1:]))))
+    if network.timed:
+        lines = {route: number_by_time(patterns) for route, patterns in lines.items()}
     return first_day, masks, routes, lines, stop_rows, stations, dutch
 
 
@@ -637,10 +656,14 @@ def published_files(network: Network, previous: Previous) -> dict[str, str] | No
     return files
 
 
+def pack(text: str) -> bytes:
+    return gzip.compress(text.encode(), 9, mtime=0)
+
+
 def entry_of(network: Network, files: dict[str, str], published: date) -> dict:
     """What version.json says of a network."""
     index = next(iter(files))
-    weight = {kind: len(gzip.compress(next(text for name, text in files.items() if name.startswith(kind + "-")).encode(), 6))
+    weight = {kind: len(pack(next(text for name, text in files.items() if name.startswith(kind + "-"))))
               for kind in ("stops", "routes")}
     weight["stops"] += len(gzip.compress(files[index].encode(), 6))  # always read together
     return {"id": network.id, "name": network.name, "published": published.isoformat(),
@@ -682,6 +705,8 @@ def build(archives: dict[Network, tuple[Path, date] | Exception], output: Path, 
         (output / name).mkdir()
         for file, text in files.items():
             (output / name / file).write_bytes(text.encode("utf-8"))
+            if file.endswith(".txt"):
+                (output / name / file).with_suffix(".bin").write_bytes(pack(text))
     (output / "version.json").write_bytes(dumps({
         "format": FORMAT, "v": version, "published": max(e["published"] for e in entries), "networks": entries}).encode())
     return version

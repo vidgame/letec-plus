@@ -149,7 +149,7 @@ test("one call upstream for everyone, kept for a while; paths are read once", as
   assert.equal(asked.length, 3);
 });
 
-test("the key goes in a header, to the subscription, and never comes back; 8 calls a minute and 4000 a day at most", async t => {
+test("the key goes in a header, to the subscription, and never comes back; 8 calls a minute and 6000 a day at most", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: NOW * 1000 });
   const env = environment({ BMC_API_KEY: "secret-key" });
   await get(env, "/v1/delijn/trip-update");
@@ -163,11 +163,11 @@ test("the key goes in a header, to the subscription, and never comes back; 8 cal
     for (const path of ["stib/vehicle-position", "stib/trip-update", "stib/alert", "delijn/trip-update", "delijn/alert"]) await get(env, `/v1/${path}`);
     t.mock.timers.tick(30_000);
     for (const path of ["stib/vehicle-position", "stib/trip-update", "delijn/trip-update"]) await get(env, `/v1/${path}`);
-    t.mock.timers.tick(29_000);
+    t.mock.timers.tick(30_000);
     most = Math.max(most, asked.length - before);
   }
   assert.ok(most <= 8, `${most} in a minute`);
-  assert.equal(asked.length, 4000);
+  assert.equal(asked.length, 6000);
 });
 
 test("with its own key, De Lijn's trips do not count against Belgian Mobility", async () => {

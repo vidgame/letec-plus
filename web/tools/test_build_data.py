@@ -1,3 +1,4 @@
+import gzip
 import json
 from datetime import date
 from pathlib import Path
@@ -5,7 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
 
-from build_data import DE_LIJN, STIB, Network, Previous, TEC, build, decode_line, decode_stops, encode_line, encode_stops, Stop
+from build_data import DE_LIJN, STIB, Network, Previous, TEC, build, decode_line, decode_stops, encode_line, encode_stops, number_by_time, Stop
 
 TABLES = {
     "routes.txt": "route_id,route_short_name,route_long_name,route_color,route_text_color,route_type\n"
@@ -153,7 +154,7 @@ class BuildDataTest(unittest.TestCase):
         second = self.build(date(2026, 12, 8), first, stop_times=[("t3,09:20:00,09:20:00", "t3,09:25:00,09:25:00")])
         new = self.new_files(first, second)
         index, lines, _ = self.read(second)
-        self.assertEqual(new, sorted([f"{index['routes'][0][6]}.json", f"routes-{index['bundles']['routes']}.txt",
+        self.assertEqual(new, sorted([f"{index['routes'][0][6]}.json", f"routes-{index['bundles']['routes']}.txt", f"routes-{index['bundles']['routes']}.bin",
                                       *(f.name for f in (second / "tec").glob("index-*"))]))
         self.assertEqual([t[3] for p in lines["R2"].values() for t in p], [(25,)])
 
@@ -221,7 +222,23 @@ class BuildDataTest(unittest.TestCase):
         self.assertEqual((index["nl"], index["routes"][0][0], list(lines)), ({"Midi": "Zuid"}, "71", ["71"]))
         self.assertEqual([(s.id, s.name, s.place) for s in stops], [("0010F", "Midi", 0), ("20", "Midi", 0), ("30", "Midi", 2)])
         [(key, trips)] = lines["71"].items()
-        self.assertEqual((key[1], [t[2] for t in trips]), ("Midi", ["123-S"]))
+        self.assertEqual((key[1], [t[2] for t in trips]), ("Midi", ["481-S"]))  # 08:00: no live data names its trips
+
+    def test_trips_named_by_time_have_each_their_own_id(self):
+        key, other = ((1, 2), "A", 0, ()), ((2, 1), "B", 1, ())
+        trips = [("S", 0, "9S", (5,)), ("S", 0, "4S", (6,)), ("T", 0, "9T", (5,))]
+        named = number_by_time({other: [("S", 0, "7S", (5,))], key: trips})
+        self.assertEqual([t[2] for t in named[key]], ["1-S", "2001-S", "1-T"])
+        self.assertEqual([t[2] for t in named[other]], ["4001-S"])
+        self.assertEqual(named, number_by_time({key: trips[::-1], other: [("S", 0, "8S", (5,))]}))  # whatever the archive calls them
+
+    def test_bundles_are_also_written_gzipped(self):
+        _, out = self.work, self.work / "packed"
+        build({TEC: (self.archive(), MONDAY)}, out)
+        bundles = sorted((out / "tec").glob("*.txt"))
+        self.assertEqual(len(bundles), 2)
+        for bundle in bundles:
+            self.assertEqual(gzip.decompress(bundle.with_suffix(".bin").read_bytes()), bundle.read_bytes())
 
     def test_de_lijn_has_one_line_for_both_ways_and_short_trip_ids(self):
         index, lines, _ = self.small(

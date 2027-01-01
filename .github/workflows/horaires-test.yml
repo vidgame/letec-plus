@@ -1,6 +1,7 @@
 name: Horaires du site de test
 # Every night, puts halte-test.norlide.com online again with fresh timetables of the TEC, the STIB and De Lijn, from the
-# head of the branch test/stib-delijn (web/README.md, « Site de test »). halte.norlide.com is never touched from here.
+# head of the branch test/stib-delijn, or of main once that branch is gone (web/README.md, « Site de test »). The pages of
+# halte.norlide.com are never touched from here; the Worker deployed also answers its live data, under /v2/.
 on:
   # GitHub only runs schedules, and the button, from the default branch: both start once this file is on main.
   schedule:
@@ -35,9 +36,16 @@ jobs:
           fi
         env:
           TOKEN: ${{ secrets.CLOUDFLARE_TEST_API_TOKEN }}
+      - id: source
+        working-directory: .
+        run: |
+          branches=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/test/stib-delijn" --jq '.[].ref')
+          if grep -qx refs/heads/test/stib-delijn <<< "$branches"; then echo "ref=test/stib-delijn"; else echo "ref=main"; fi >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: test/stib-delijn
+          ref: ${{ steps.source.outputs.ref }}
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:

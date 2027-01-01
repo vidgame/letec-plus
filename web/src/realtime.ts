@@ -2,11 +2,11 @@
 // Lijn's through the one of the site itself (server/networks), only for the networks chosen. The relays share one cache
 // and one Belgian Mobility quota between every user.
 import { download } from "./download.ts";
-import { meta, published, routesRead, stops, version } from "./data.ts";
+import { meta, routesRead, stops, version } from "./data.ts";
 import { decodeFeed, type Alert, type Feed, type TripUpdate, type Vehicle } from "./gtfsrt.ts";
 import { tr } from "./i18n.ts";
 import { lijnPositions, lijnUpdates, lijnVehicles, notices, stibUpdates, stibVehicles, type LijnPlaces, type LijnTrips, type Notices, type StibVehicles, type StibWaiting } from "./live.ts";
-import { liveUntil, TEC } from "./networks.ts";
+import { liveOn, TEC } from "./networks.ts";
 import type { LiveAnswers } from "./ontime.ts";
 import { RELAY } from "./relay.ts";
 import * as read from "./tables.ts";
@@ -46,14 +46,12 @@ interface Entry<T> { at: number; data?: T; tables?: read.Tables; pending?: Promi
 const cache = new Map<Name, Entry<Answers[Name]>>();
 
 export const OFF = tr("Direct éteint");
-/** Live data runs on request where several networks are published: nothing is asked until then. */
-const isOff = async () => !liveUntil() && await published().then(v => v.networks.length > 1, () => false);
 
 /** Latest data, asked again when older than its freshness window. Undefined while the relay is unreachable. */
 async function ask<N extends Name>(name: N): Promise<Answers[N] | undefined> {
   const entry = (cache.get(name) ?? { at: 0, retryAt: 0 }) as Entry<Answers[N]>;
   cache.set(name, entry as Entry<Answers[Name]>);
-  if (await isOff()) {
+  if (!liveOn()) {
     Object.assign(entry, { data: undefined, tables: undefined, at: 0, error: OFF });
     indexed = undefined;
     return undefined;
@@ -71,8 +69,10 @@ async function ask<N extends Name>(name: N): Promise<Answers[N] | undefined> {
         return response;
       };
       let response = await get();
-      // No relay on this site, or it cannot read the TEC: not something that is over in a moment.
-      const lasting = response.ok ? !answer : (response.status < 500 && response.status !== 429) || Number(response.headers.get("Retry-After")) >= 60;
+      // No relay on this site, out of order (the relay itself always says when to come back), or it cannot read the TEC:
+      // not something that is over in a moment.
+      const back = Number(response.headers.get("Retry-After"));
+      const lasting = response.ok ? !answer : !back || (response.status < 500 && response.status !== 429) || back >= 60;
       if (tec && !direct && lasting) {
         direct = true;
         tecDirectUntil = Date.now() + TEC_DIRECT;
@@ -88,7 +88,8 @@ async function ask<N extends Name>(name: N): Promise<Answers[N] | undefined> {
         response = await get();
       }
       if (!response.ok) {
-        const retry = Number(response.headers.get("Retry-After")) || 30;
+        // 404: a site without the relay (the old address, GitHub Pages).
+        const retry = Number(response.headers.get("Retry-After")) || (response.status === 404 ? 600 : 30);
         entry.retryAt = Date.now() + retry * 1000;
         entry.error = response.status === 429 ? tr("Temps réel très demandé : nouvel essai dans un instant") : tr("Relais indisponible ({0})", response.status);
         return entry.data;

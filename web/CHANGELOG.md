@@ -25,8 +25,9 @@
 - Sur la carte, chaque véhicule dit d’où vient sa position : point vert quand elle est en direct, anneau vert quand elle est calculée d’après son retard, horloge quand elle suit l’horaire seul. La légende s’ouvre sous « Véhicules », et la page d’un trajet le dit aussi. Dès que l’on voit une ville, les minutes de retard s’affichent sous le numéro.
 - Quand une ligne de métro est affichée, ses stations restent des « M » lisibles, et aucune ne disparaît derrière les numéros des véhicules.
 - Un zoom à deux doigts rapide n’est plus coupé quand le téléphone est occupé.
-- Sur le site de test seulement : la STIB et De Lijn, avec leurs horaires, leurs retards, leurs véhicules et leurs perturbations. Chaque réseau a sa forme sur la carte, et ses bus leur couleur ; les métros de Bruxelles ont la couleur officielle de leur ligne. On choisit ceux à afficher ; un réseau désactivé ne télécharge rien, et la recherche propose de l’activer. Le direct s’y allume à la demande, pour 30 minutes.
-- Site de test : les horaires du TEC, de la STIB et de De Lijn se mettent à jour seuls chaque nuit. Si un réseau ne répond pas, ses horaires précédents restent en ligne.
+- La STIB et De Lijn, à activer dans « Réseaux », avec leurs horaires, leurs retards, leurs véhicules et leurs perturbations. Chaque réseau a sa forme sur la carte, et ses bus leur couleur ; les métros de Bruxelles ont la couleur officielle de leur ligne. On choisit ceux à afficher ; un réseau désactivé ne télécharge rien, et la recherche propose de l’activer. Le direct s’y allume à la demande, pour 30 minutes.
+- Moins de données à télécharger : environ 40 % de moins pour les lignes de la STIB et de De Lijn, 10 % pour celles du TEC.
+- Les horaires du TEC, de la STIB et de De Lijn se mettent à jour seuls chaque nuit. Si un réseau ne répond pas, ses horaires précédents restent en ligne.
 
 ## Version 1.2.1 bêta 2
 
