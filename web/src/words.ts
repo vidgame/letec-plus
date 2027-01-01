@@ -445,6 +445,8 @@ export const WORDS = {
   "{0} n’a pas pu démarrer. Vérifiez la connexion puis rechargez la page.": ["{0} could not start. Check the connection, then reload the page.", "{0} kon niet starten. Controleer de verbinding en laad de pagina opnieuw."],
   // ---------- networks (src/networks.ts) ----------
   "Réseaux": ["Networks", "Netten"],
+  "L’économiseur de données est actif : aucun réseau n’est activé. Activez ceux que vous utilisez.": ["Data saver is on: no network is turned on. Turn on those you use.", "Databesparing staat aan: er is geen net ingeschakeld. Zet de netten aan die je gebruikt."],
+  "Aucun réseau activé": ["No network turned on", "Geen net ingeschakeld"],
   "Tous les réseaux": ["All networks", "Alle netten"],
   "Choisissez les réseaux à afficher. Un réseau désactivé ne télécharge rien. Un réseau activé télécharge ses arrêts, puis ses horaires : en entier, ou ligne par ligne quand vous les ouvrez si le direct est allumé (STIB, De Lijn) ou si l’économiseur de données est actif.": ["Choose the networks to show. A network that is off downloads nothing. One that is on downloads its stops, then its timetable: whole, or line by line as you open them if live data is on (STIB, De Lijn) or if the data saver is active.", "Kies welke netten je wilt zien. Een net dat uit staat, downloadt niets. Een net dat aan staat, downloadt zijn haltes en daarna zijn dienstregeling: volledig, of lijn per lijn wanneer je ze opent als live aan staat (MIVB, De Lijn) of als databesparing actief is."],
   "Bus et métro de Charleroi, tram de Liège : la Wallonie": ["Buses, Charleroi metro, Liège tram: Wallonia", "Bussen, metro van Charleroi, tram van Luik: Wallonië"],

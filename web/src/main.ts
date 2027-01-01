@@ -22,7 +22,7 @@ import type { AppMap, Feature, VehicleKind } from "./map.ts";
 import { lateMap } from "./latemap.ts";
 import { lineAddresses, zoneOf } from "./lines.ts";
 import { stibDelays, tripOfVehicle } from "./live.ts";
-import { chooseNetwork, chosenNetworks, credits, networkOfId, runsAround, TEC } from "./networks.ts";
+import { chooseNetwork, chosenNetworks, credits, networkOfId, runsAround, saveData, TEC } from "./networks.ts";
 import { noMap, type MapProblem } from "./nomap.ts";
 import { keepLoadedFiles, watchForUpdates } from "./update.ts";
 import { toast } from "./toast.ts";
@@ -206,8 +206,6 @@ function liveCaption(features: Feature[], selection: boolean, problem: string | 
   if (tracked) return trn(tracked, "{0} véhicule suivi d’après son retard", "{0} véhicules suivis d’après leur retard");
   return estimated ? tr("Aucun GPS visible · positions estimées") : tr("Aucun véhicule visible");
 }
-
-const saveData = () => !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
 
 const nearEnough = () => appMap.map.getZoom() >= NEAR_ZOOM;
 let vehiclesRun = 0, vehiclesDrawn = false, vehiclesOver = new AbortController();
@@ -1801,7 +1799,7 @@ async function networksView() {
   if (left.aborted) return;
   const on = chosenNetworks();
   view.innerHTML = `${head(tr("Réseaux"))}
-    <div class="pad"><p class="muted">${tr("Choisissez les réseaux à afficher. Un réseau désactivé ne télécharge rien. Un réseau activé télécharge ses arrêts, puis ses horaires : en entier, ou ligne par ligne quand vous les ouvrez si le direct est allumé (STIB, De Lijn) ou si l’économiseur de données est actif.")}</p>
+    <div class="pad">${on.length ? "" : `<p id="no-network"><b>${tr("L’économiseur de données est actif : aucun réseau n’est activé. Activez ceux que vous utilisez.")}</b></p>`}<p class="muted">${tr("Choisissez les réseaux à afficher. Un réseau désactivé ne télécharge rien. Un réseau activé télécharge ses arrêts, puis ses horaires : en entier, ou ligne par ligne quand vous les ouvrez si le direct est allumé (STIB, De Lijn) ou si l’économiseur de données est actif.")}</p>
       ${all.map(n => `<div class="card net-card">
         <label class="switch"><span class="grow"><span class="net net-${n.id}">${esc(n.name)}</span><small>${esc(NETWORK_NOTES[n.id]?.where ?? "")}</small></span>
           <input type="checkbox" data-net="${n.id}" aria-label="${tr("Afficher le réseau {0}", esc(n.name))}"${on.includes(n.id) ? " checked" : ""}></label>
@@ -1850,7 +1848,7 @@ async function optionsView() {
       <div id="languages" class="chips" role="group" aria-label="${tr("Langue")}">${LANGUAGES.map(([lang, name]) => `<button class="chip${lang === LANG ? " on" : ""}" lang="${lang}" data-lang="${lang}" aria-pressed="${lang === LANG}">${name}</button>`).join("")}</div>
       <p class="note">${tr("Les noms des arrêts et des lignes et les infos trafic restent ceux de chaque réseau.")}</p>
       ${publishedNetworks.length > 1 ? `<h3>${tr("Réseaux")}</h3>
-      <div class="card"><a class="row" href="#r"><span class="grow">${m.networks.map(n => esc(n.name)).join(", ")}<small>${tr("Afficher ou masquer des réseaux")}</small></span>${icon("chevron")}</a></div>` : ""}
+      <div class="card"><a class="row" href="#r"><span class="grow">${m.networks.map(n => esc(n.name)).join(", ") || tr("Aucun réseau activé")}<small>${tr("Afficher ou masquer des réseaux")}</small></span>${icon("chevron")}</a></div>` : ""}
       <h3>${tr("Installer ce site")}</h3>
       <p class="small">${tr("Téléchargez le site sur votre appareil : une icône sur l’écran d’accueil, et il s’ouvre comme une app.")}</p>
       ${installed()
@@ -3000,6 +2998,8 @@ async function start() {
     follower?.start();
   }
   watchForUpdates();
+  // Nothing to show yet: the first thing is to choose.
+  if (!hash().slice(1) && publishedNetworks.length > 1 && !chosenNetworks().length) history.replaceState(null, "", "#r");
   await resumeSearch(kept).catch(() => {});
   await route_();
   const [m, s] = await Promise.all([meta(), stops(), mapComing]);

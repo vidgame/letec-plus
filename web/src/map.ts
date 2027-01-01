@@ -12,7 +12,7 @@ setWorkerUrl(workerUrl);
 import type { Stops } from "./data.ts";
 import { detailedMap } from "./favourites.ts";
 import { tr } from "./i18n.ts";
-import { chosenNetworks, credits } from "./networks.ts";
+import { credits, mapNetworks, saveData } from "./networks.ts";
 import { LIJN_INK, lineLook, M_GLYPH, METRO_SIGN, NAVY, ROUTE_LINE, routeColour, STIB_METRO, TRAM_GLYPH, TRAM_LINE, vehicleColour, type VehicleKind } from "./palette.ts";
 import { toast } from "./toast.ts";
 
@@ -65,7 +65,7 @@ const signsBut = (places: number[], one = false): FilterSpecification =>
  * prefix matters: the base map style has images of its own called "bus" and "tram". */
 function vehicleIcons(): [string, ImageData][] {
   const out: [string, ImageData][] = [];
-  for (const net of chosenNetworks()) for (const kind of Object.keys(GLYPHS) as VehicleKind[]) for (const line of net === "stib" && kind === "metro" ? ["", ...Object.keys(STIB_METRO)] : [""]) {
+  for (const net of mapNetworks()) for (const kind of Object.keys(GLYPHS) as VehicleKind[]) for (const line of net === "stib" && kind === "metro" ? ["", ...Object.keys(STIB_METRO)] : [""]) {
     const own = vehicleColour(net, kind, line), metro = line ? STIB_METRO[line] : undefined;
     // Yellow does not show on white: De Lijn's buses are black on yellow, pale when it is only the timetable's.
     const yellow = net === "delijn" && kind !== "tram", colour = yellow ? LIJN_INK : metro?.line ?? own, ink = yellow ? LIJN_INK : metro?.ink ?? "#ffffff";
@@ -123,7 +123,9 @@ const WALLONIA: LngLatBoundsLike = [[2.85, 49.5], [6.4, 50.8]];
 /** What the first visit shows of the other networks. */
 const BRUSSELS: LngLatBoundsLike = [[4.24, 50.76], [4.48, 50.92]], BELGIUM: LngLatBoundsLike = [[2.55, 49.5], [6.4, 51.5]], FLANDERS: LngLatBoundsLike = [[2.55, 50.7], [5.9, 51.5]];
 function firstBounds(): LngLatBoundsLike {
-  const on = chosenNetworks(), tec = on.includes("tec"), lijn = on.includes("delijn");
+  const on = mapNetworks(), tec = on.includes("tec"), lijn = on.includes("delijn");
+  // The whole country on a phone is too far to see any vehicle: where the three of them run.
+  if (!isWide() && on.length > 2) return BRUSSELS;
   return lijn ? (tec ? BELGIUM : FLANDERS) : tec ? WALLONIA : BRUSSELS;
 }
 
@@ -203,7 +205,7 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
   // As in the Android app: zoom above "my position" bottom right (on phones they ride above the sheet), the credits
   // bottom left.
   const corner = "bottom-right";
-  const attribution = new AttributionControl({ compact: true, customAttribution: tr("Horaires : {0}", credits(chosenNetworks())) });
+  const attribution = new AttributionControl({ compact: true, customAttribution: tr("Horaires : {0}", credits(mapNetworks())) });
   // No accuracy circle: a computer without GPS is only located to a few kilometres, and MapLibre would draw a
   // circle as large as a town and zoom out to show all of it. A rough position is shown at street level instead,
   // with a word on how rough it is.
@@ -223,7 +225,10 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
   const roomOf = keptChoice(chooseInBackground());
   /** Counts the drawings of the vehicles: one that waited gives way to a newer one. */
   let drawing = 0;
-  let showVehicles = stored<boolean>("letec.vehicles") !== false;
+  // Shown until asked otherwise, but where data is to be saved.
+  let showVehicles = stored<boolean>("letec.vehicles") ?? !saveData();
+  // At once: main.ts reads it before the map is ready.
+  toggle.setAttribute("aria-pressed", String(showVehicles));
   const applyVehicles = () => {
     toggle.setAttribute("aria-pressed", String(showVehicles));
     for (const id of VEHICLE_LAYERS) {
@@ -446,8 +451,8 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
 
   /** Vehicles slide from close by only, where a jump shows. Each step draws the map again for a moment, which a phone with
    *  little memory or few cores, or one that saves its data, does without: there they jump. */
-  const { deviceMemory = 8, connection } = navigator as { deviceMemory?: number; connection?: { saveData?: boolean } };
-  const weak = deviceMemory <= 2 || (navigator.hardwareConcurrency || 8) < 4 || !!connection?.saveData;
+  const { deviceMemory = 8 } = navigator as { deviceMemory?: number };
+  const weak = deviceMemory <= 2 || (navigator.hardwareConcurrency || 8) < 4 || saveData();
   const glide = new Glide(), still = matchMedia("(prefers-reduced-motion: reduce)");
   /** When they were last moved; Infinity when they already stand where they are. */
   let slid = Infinity, slideable = true, tooSlow = 0;

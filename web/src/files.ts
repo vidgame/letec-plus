@@ -84,6 +84,8 @@ export function published(): Promise<Version> {
 
 /** The same for the networks chosen: a new timetable of another one changes nothing here. */
 function chosen(all: Version): Version {
+  // None yet (data saver). With a single one published, there is nothing to choose.
+  if (wanted && !wanted.length && all.networks.length > 1) return { ...all, v: "none", networks: [] };
   const list = all.networks.filter(n => !wanted || wanted.includes(n.id));
   if (!list.length || list.length === all.networks.length) return all;
   return { ...all, v: list.map(n => n.index.slice(0, 6)).join("-"), published: list.map(n => n.published).sort().at(-1)!, networks: list };

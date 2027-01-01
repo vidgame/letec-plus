@@ -56,8 +56,9 @@ test("a whole region on screen, in a browser: the same buses, from a single down
   expect(files.sort()).toEqual(["index-….json", "routes-….bin", "….json", "….json"].sort());
 });
 
-test("data saver on: no line is downloaded for its estimates", async ({ page }) => {
+test("data saver on, the vehicles asked for: no line is downloaded for its estimates", async ({ page }) => {
   await viewAt(page, 12);
+  await page.addInitScript(() => localStorage.setItem("letec.vehicles", "true"));
   await page.addInitScript(() => Object.defineProperty(navigator, "connection", { value: { saveData: true } }));
   const files: string[] = [];
   page.on("request", r => { if (/\/data\/tec\//.test(r.url())) files.push(r.url()); });
