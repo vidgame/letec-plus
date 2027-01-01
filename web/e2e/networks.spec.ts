@@ -48,6 +48,9 @@ const openTestSite = async (page: Page, hash = "") => {
   await page.goto(`https://halte-test.norlide.com/${hash}`);
 };
 
+// A file still on its way when a test ends (the offline download goes on by itself) is no failure of that test.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
+
 test("the TEC: from the site's relay, or from its own where the site has none", async ({ page }) => {
   const asked: string[] = [];
   page.on("request", r => { if (/\/v[12]\/tec\//.test(r.url())) asked.push(new URL(r.url()).pathname); });
