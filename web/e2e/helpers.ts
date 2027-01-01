@@ -73,3 +73,29 @@ export async function open(page: Page, hash = "", live: Live = {}) {
   await answerOutside(page, live);
   await page.goto(hash ? `./${hash.startsWith("#") ? hash : `#${hash}`}` : "./");
 }
+
+/** The green dot of the only live vehicle: its middle, in pixels from the left, and its width; undefined when none is drawn. */
+export async function dot(page: Page): Promise<{ x: number; width: number } | undefined> {
+  // On a busy machine, the test browser makes the whole window 1 pixel wide for a moment: the map, drawn again at that
+  // size, is then empty. Looked at again when that happened since the last look, and only then.
+  for (;;) {
+    const found = await look(page);
+    if (found || !await page.evaluate(() => { const w = window as unknown as { resized?: boolean }, was = w.resized; w.resized = false; return was; })) return found;
+    await page.waitForTimeout(200);
+  }
+}
+async function look(page: Page): Promise<{ x: number; width: number } | undefined> {
+  const png = (await page.locator("#map canvas").first().screenshot()).toString("base64");
+  return page.evaluate(async data => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height }), context = canvas.getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    const { data: p } = context.getImageData(0, 0, image.width, image.height), at: number[] = [];
+    for (let i = 0; i < p.length; i += 4) if (p[i + 1] > 120 && p[i + 1] - p[i] > 70 && p[i + 1] - p[i + 2] > 50) at.push(i / 4 % image.width);
+    if (!at.length) return undefined;
+    const scale = innerWidth / image.width, [from, to] = at.reduce(([a, b], x) => [Math.min(a, x), Math.max(b, x)], [Infinity, 0]);
+    return { x: (from + to) / 2 * scale, width: (to - from + 1) * scale };
+  }, png);
+}

@@ -2,7 +2,8 @@
 import { AttributionControl, GeolocateControl, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl, type GeoJSONSource, type LngLatBoundsLike, type MapLayerMouseEvent, type StyleSpecification, type SymbolLayerSpecification, type ExpressionSpecification, type FilterSpecification } from "maplibre-gl";
 import { mapCovered, mapMoved, moving } from "./calm.ts";
 import { Glide, type Point } from "./glide.ts";
-import { ALL_ZOOM, drawnFrom, NEAR_ZOOM, tierOf, ZOOMS } from "./crowd.ts";
+import { ALL_ZOOM, drawnFrom, keptChoice, NEAR_ZOOM, tierOf, ZOOMS, type Choose } from "./crowd.ts";
+import type { CrowdAnswer, CrowdRequest } from "./crowd.worker.ts";
 import "maplibre-gl/dist/maplibre-gl.css";
 // MapLibre looks for its worker next to its own file; once bundled it has to be told where Vite put it.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
@@ -219,7 +220,9 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
   map.addControl(new NavigationControl({ showCompass: false }), corner);
 
   // "Véhicules" chip: live vehicles can be hidden to read the map. Remembered per browser.
-  let drawn = new Map<string, number>();
+  const roomOf = keptChoice(chooseInBackground());
+  /** Counts the drawings of the vehicles: one that waited gives way to a newer one. */
+  let drawing = 0;
   let showVehicles = stored<boolean>("letec.vehicles") !== false;
   const applyVehicles = () => {
     toggle.setAttribute("aria-pressed", String(showVehicles));
@@ -508,18 +511,22 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     },
     /** Vehicles to draw; lineOnly when they are those of one selected line, shown then at every zoom. */
     async vehicles(features: Feature[], lineOnly = false) {
+      const run = ++drawing;
+      let from: ReadonlyMap<string, number> | undefined;
       if (!lineOnly) {
-        drawn = drawnFrom(features.map(f => {
+        from = await roomOf(features.map(f => {
           const [lon, lat] = (f.geometry as GeoJSON.Point).coordinates;
           return { id: String(f.properties.trip || f.properties.id), lat, lon, line: String(f.properties.line), trips: Number(f.properties.trips),
             tier: tierOf(f.properties.kind as VehicleKind, !!f.properties.estimated) };
-        }), drawn);
+        }));
+        if (run !== drawing) return;
       }
-      for (const f of features) f.properties.from = lineOnly ? 0 : drawn.get(String(f.properties.trip || f.properties.id)) ?? 0;
+      for (const f of features) f.properties.from = from?.get(String(f.properties.trip || f.properties.id)) ?? 0;
       // Drawn too soon after a step of the slide, vehicles would vanish for a moment: MapLibre shows nothing new within
       // 0.3 s of the last change, twice over while it fades.
       const wait = slid + APART - performance.now();
       if (slid !== Infinity && wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
+      if (run !== drawing) return;
       const now = performance.now();
       // A live position comes every 20 to 30 s, one worked out is new at each drawing.
       glide.to(features.map(f => [String(f.properties.id), (f.geometry as GeoJSON.Point).coordinates as Point, f.properties.estimated || f.properties.tracked ? 10_000 : 20_000]), now);
@@ -536,6 +543,29 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
       const bounds: LngLatBoundsLike = [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]];
       map.fitBounds(bounds, { maxZoom, duration: 600, padding: visiblePadding() });
     },
+  };
+}
+
+/** The choice of crowd.ts made by a worker, for the map to stay fluid meanwhile; on the page where none can start. */
+function chooseInBackground(): Choose {
+  const waiting = new Map<number, { request: CrowdRequest; resolve: (from: Map<string, number>) => void }>();
+  let worker: Worker | null | undefined, asked = 0;
+  const start = () => {
+    try {
+      worker = new Worker(new URL("./crowd.worker.ts", import.meta.url), { type: "module" });
+      worker.onmessage = (e: MessageEvent<CrowdAnswer>) => { waiting.get(e.data.id)?.resolve(e.data.from); waiting.delete(e.data.id); };
+      worker.onerror = () => {
+        worker = null;
+        for (const { request, resolve } of waiting.values()) resolve(drawnFrom(request.list, request.before));
+        waiting.clear();
+      };
+    } catch { worker = null; }
+  };
+  return (list, before) => {
+    if (worker === undefined) start();
+    if (!worker) return drawnFrom(list, before);
+    const request: CrowdRequest = { id: ++asked, list, before };
+    return new Promise(resolve => { waiting.set(request.id, { request, resolve }); worker!.postMessage(request); });
   };
 }
 
