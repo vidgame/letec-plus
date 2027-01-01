@@ -100,3 +100,19 @@ export function drawnFrom(list: Crowded[], before: ReadonlyMap<string, number> =
   }
   return from;
 }
+
+/** How long a choice holds for the same vehicles: a little less than the time between two drawings (10 s, main.ts). */
+export const CHOICE_MS = 9000;
+export type Choose = (list: Crowded[], before: ReadonlyMap<string, number>) => Map<string, number> | Promise<Map<string, number>>;
+/** Keeps the last choice. Moving the map draws the vehicles again, for their minutes late, but changes nothing to who has
+ *  room: it is only made again for a vehicle not seen yet, one that became live or estimated, or once they have moved. */
+export function keptChoice(choose: Choose, now = () => performance.now()): (list: Crowded[]) => Promise<ReadonlyMap<string, number>> {
+  let from = new Map<string, number>(), tiers = new Map<string, number>(), at = -Infinity;
+  return async list => {
+    const asked = now();
+    if (asked - at < CHOICE_MS && list.every(v => tiers.get(v.id) === v.tier)) return from;
+    const made = await choose(list, from);
+    from = made; tiers = new Map(list.map(v => [v.id, v.tier])); at = asked;
+    return made;
+  };
+}

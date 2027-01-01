@@ -210,7 +210,7 @@ function liveCaption(features: Feature[], selection: boolean, problem: string | 
 const saveData = () => !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
 
 const nearEnough = () => appMap.map.getZoom() >= NEAR_ZOOM;
-let vehiclesRun = 0, vehiclesOver = new AbortController();
+let vehiclesRun = 0, vehiclesDrawn = false, vehiclesOver = new AbortController();
 /** Today's trips of the lines whose timetable is here, to place the vehicles without GPS. */
 let today: DayTrips | undefined;
 let lastVehicles: Vehicle[] = [];
@@ -239,14 +239,22 @@ async function refreshVehicles() {
   const { date } = brusselsNow();
   if (today?.date !== date) today = new DayTrips(m, date);
   const day = today;
+  // The minutes late are only read from close by: only then are the times of the trips asked for, to spare the connection.
+  const times = !hidden && nearEnough() && !saveData() ? stibOnScreen(m).then(() => tripUpdates(true)) : undefined;
+  // Most often they are here already: one drawing with them, rather than one without and one with.
+  if (times && vehiclesDrawn) {
+    await Promise.race([times.catch(() => {}), new Promise(resolve => setTimeout(resolve, 300))]);
+    await allStill(over);
+    if (run !== vehiclesRun) return;
+  }
   // What is known now, then again with what was still to download or to read.
+  const known = knownTripUpdates();
   let read = day.size;
   drawVehicles(m, s, lastVehicles, day, wanted);
+  vehiclesDrawn = true;
   const again = async () => { await allStill(over); if (run === vehiclesRun && !mapCovered()) { read = day.size; drawVehicles(m, s, lastVehicles, day, wanted); } };
   if (late) live.then(again, () => {});
-  // The minutes late are only read from close by: only then are the times of the trips asked for, to spare the connection.
-  const known = knownTripUpdates();
-  if (!hidden && nearEnough() && !saveData()) stibOnScreen(m).then(() => tripUpdates(true)).then(() => { if (knownTripUpdates() !== known) again(); }, () => {});
+  times?.then(() => { if (knownTripUpdates() !== known) again(); }, () => {});
   await allStill(over);
   if (run !== vehiclesRun) return;
   await routesOf(wanted ?? m.routes.filter(r => r.type === 1 && r.net === TEC).map(r => r.index)).catch(() => {});
