@@ -80,6 +80,36 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0 0; }
 .badge { position: relative; display: inline-block; min-width: 38px; text-align: center; font-weight: 600; font-size: 15px; border-radius: 9px; padding: 5px 8px; background: var(--primary-soft); color: var(--primary); flex: none; font-variant-numeric: tabular-nums; }
 .badge.blue { background: var(--primary); color: var(--on-primary); }
 .badge.mini { min-width: 32px; font-size: 13px; padding: 3px 6px; border-radius: 7px; }
+/* Each network has its own colour and shape: the TEC pale blue and round, the STIB orange and square, De Lijn yellow and cut
+   at the corners. Never the colour alone: where several are shown, its name is written too (.net). */
+.badge.net-stib, .net-stib { background: #b8470b; color: #ffffff; }
+.badge.net-stib { border-radius: 4px; }
+.badge.net-delijn, .net-delijn { background: #ffdd00; color: #1d1d1b; }
+.badge.net-delijn { border-radius: 11px 3px; }
+.badge.blue.net-stib, .badge.blue.net-delijn { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--primary); }
+/* A metro or a tram, whatever the network: a plate in front of the number (palette.ts has the same colours for the map). */
+.plate { flex: none; width: 22px; height: 22px; padding: 3px; border-radius: 5px; background: #123a8c; fill: #ffffff; }
+.plate.tram { background: #00796b; }
+.badge.rail { display: inline-flex; align-items: stretch; padding: 0; overflow: hidden; min-width: 56px; }
+.badge.rail .plate { width: 26px; height: auto; padding: 0 4px; border-radius: 0; border-right: 1.5px solid var(--bg); box-sizing: border-box; }
+.badge.rail .n { flex: 1; padding: 5px 7px; }
+.badge.rail .n[data-n]::before { content: attr(data-n); }
+.badge.rail.mini { min-width: 46px; } .badge.rail.mini .plate { width: 22px; padding: 0 3px; } .badge.rail.mini .n { padding: 3px 6px; }
+.badge.rail.rail.blue { padding: 0; } .badge.rail.blue .plate { width: 32px; padding: 0 5px; } .badge.rail.blue .n { padding: 7px 10px; }
+.badge.tec-metro { background: #6040a8; color: #ffffff; }
+.badge.stib-metro-1 { background: #b5378c; color: #ffffff; }
+.badge.stib-metro-2 { background: #ed6c23; color: #1d1d1b; }
+.badge.stib-metro-5 { background: #f6a90b; color: #1d1d1b; }
+.badge.stib-metro-6 { background: #0066a3; color: #ffffff; }
+.chip .plate { vertical-align: middle; margin: -4px 7px -2px -2px; }
+.net { display: inline-block; padding: 1px 6px; border-radius: 5px; font-size: 11.5px; line-height: 1.45; font-weight: 700; white-space: nowrap; }
+.net-tec { background: var(--primary-soft); color: var(--primary); }
+.net-stib.net { border-radius: 2px; }
+.net-delijn.net { border-radius: 7px 2px; }
+.net-card { padding: 4px 14px 12px; margin-bottom: 12px; }
+.net-card .switch { border-bottom: 0; }
+.net-card .net { font-size: 16px; padding: 4px 10px; }
+.offer .net { flex: none; }
 .time { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--primary); font-weight: 700; font-size: 18px; }
 .time small { display: block; font-size: 13px; font-weight: 600; }
 .time .old { color: var(--muted); font-size: 13px; font-weight: 400; }
@@ -152,6 +182,11 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0 0; }
 #suggest .pin .i { width: 18px; height: 18px; }
 .journey { border-bottom: 1px solid var(--line); }
 .journey:last-child { border-bottom: 0; }
+/* The buttons of the first journey, under it while it is closed. */
+.journey:has(+ .quick):not([open]) { border-bottom: 0; }
+.journey[open] + .quick { display: none; }
+.jactions.quick { border-bottom: 1px solid var(--line); }
+.jactions.quick:last-child { border-bottom: 0; }
 .journey summary { display: flex; align-items: center; gap: 12px; padding: 14px 16px; cursor: pointer; list-style: none; }
 .journey summary::-webkit-details-marker { display: none; }
 .journey summary b { font-size: 18px; }
@@ -212,6 +247,7 @@ progress { width: 100%; accent-color: var(--primary); }
 .towards .square { border-radius: 13px; border-color: transparent; color: var(--primary); }
 .badge.blue { font-size: 17px; min-width: 46px; padding: 7px 10px; border-radius: 12px; }
 h2 .badge { vertical-align: 2px; margin-right: 6px; }
+h2 .badge.rail { vertical-align: middle; }
 .sheet-head h2, .trip-head h2 { font-size: 17px; }
 .trip-head .grow { min-width: 0; }
 #stops > li { scroll-margin-top: 108px; }
@@ -313,8 +349,23 @@ button.chip { border: 0; font: inherit; font-weight: 700; }
 .chip-btn .i { width: 20px; height: 20px; }
 .chip-btn[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); }
 .chip-btn.active { background: var(--primary-soft); color: var(--primary); }
-#live { margin: 0; padding: 7px 12px; border-radius: 12px; background: var(--bg); color: var(--muted); font-size: 13px; font-weight: 500; box-shadow: var(--float); font-variant-numeric: tabular-nums; }
-#live:empty, .chip-btn[aria-pressed="false"] + #live { display: none; }
+#live { display: inline-flex; align-items: center; gap: 6px; margin: 0; border: 0; cursor: pointer; text-align: left; padding: 7px 12px; border-radius: 12px; background: var(--bg); color: var(--muted); font-size: 13px; font-weight: 500; box-shadow: var(--float); font-variant-numeric: tabular-nums; }
+#networks-chip[hidden] { display: none; }
+#live:has(#live-text:empty), #map-menu:has(#vehicles-chip[aria-pressed="false"]) ~ :is(#live, #legend) { display: none; }
+/* On a computer, the options are side by side; the detailed map is in the settings. */
+#map-options, #detailed-chip { display: none; }
+#map-menu { display: contents; }
+#map-menu > * { pointer-events: auto; }
+#live { order: 1; } #networks-chip { order: 2; }
+#live .i { flex: none; width: 16px; height: 16px; }
+#legend { width: 270px; padding: 12px 14px; border-radius: 14px; background: var(--bg); box-shadow: var(--float); font-size: 13px; line-height: 1.35; }
+#legend[hidden] { display: none; }
+#legend p { display: flex; gap: 10px; margin: 0 0 9px; } #legend p:last-child { margin: 0; }
+#legend b { display: block; font-weight: 600; }
+.mark { flex: none; width: 13px; height: 13px; margin-top: 2px; }
+.mark.gps { fill: #12804a; } .mark.delay { fill: none; stroke: #12804a; stroke-width: 2.6; }
+.mark.est { fill: var(--muted); } .mark.est path { fill: none; stroke: var(--bg); stroke-width: 1.4; stroke-linecap: round; }
+#estimated .mark { width: 10px; height: 10px; margin: 0; }
 #map-size { position: fixed; right: 12px; border-color: transparent; box-shadow: var(--float); }
 
 #panel { position: fixed; z-index: 3; background: var(--bg); display: flex; flex-direction: column; }
@@ -349,7 +400,9 @@ body.home #panel, body.home #panel-toggle { display: none; }
   #nav a.active { background: var(--primary-soft); }
   #nav .i, .chip-btn .i { width: 18px; height: 18px; }
   #results { top: 74px; left: 12px; width: calc(var(--panel-width) - 24px); max-height: min(70vh, 580px); }
-  #map-tools { top: 70px; left: calc(var(--panel-width) + 10px); flex-direction: row; align-items: center; }
+  #map-tools { top: 70px; left: calc(var(--panel-width) + 10px); right: 70px; flex-flow: row wrap; align-items: center; }
+  #live { flex: none; white-space: nowrap; }
+  #legend { position: absolute; top: calc(100% + 8px); left: 0; }
   body.panel-right #nav { right: calc(var(--panel-width) + 8px); }
   body:not(.home):not(.panel-hidden):not(.panel-right) #map .maplibregl-ctrl-bottom-left { left: var(--panel-width); }
   body.panel-right #map .maplibregl-ctrl-bottom-right { right: var(--panel-width); }
@@ -412,15 +465,34 @@ body.home #panel, body.home #panel-toggle { display: none; }
   #results { top: var(--top); left: 12px; right: 12px; max-height: calc(100dvh - var(--top) - 12px); }
   #map-tools { top: calc(var(--top) + 12px); left: 12px; }
   #map-size { top: calc(var(--top) + 12px); }
+  /* One button for the options of the map; they open under it, over what the vehicles are. */
+  #map-options { display: inline-flex; }
+  #map-options[aria-expanded="true"] { background: var(--primary-soft); color: var(--primary); }
+  #map-menu { display: none; position: absolute; z-index: 1; top: 54px; left: 0; width: 250px; padding: 4px 0; border-radius: 16px; background: var(--bg); box-shadow: var(--float); }
+  #map-tools:has(#follow-chip) #map-menu { top: 108px; }
+  #map-tools.menu #map-menu { display: block; }
+  #map-menu .chip-btn { display: flex; width: 100%; height: 50px; padding: 0 16px; gap: 12px; border-radius: 0; background: none; color: var(--ink); box-shadow: none; text-align: left; }
+  #map-menu .chip-btn[hidden] { display: none; }
+  #map-menu #vehicles-label { overflow: hidden; text-overflow: ellipsis; }
+  /* On or off, as the switches of the settings. */
+  #map-menu [aria-pressed]::after { content: ""; flex: none; width: 42px; height: 26px; margin-left: auto; border-radius: 13px; background: radial-gradient(circle at 13px 13px, #ffffff 9.5px, transparent 10.5px) var(--line); }
+  #map-menu [aria-pressed="true"]::after { background: radial-gradient(circle at 29px 13px, #ffffff 9.5px, transparent 10.5px) var(--primary); }
+  #map-menu #networks-chip::after { content: ""; flex: none; width: 8px; height: 8px; margin: 0 5px 0 auto; border: solid var(--muted); border-width: 2px 2px 0 0; transform: rotate(45deg); }
   body:not(.home) #map-size { display: none; }
   body.map-full #top { display: none; }
   body.map-full #map { top: 0; bottom: 0; }
   body.map-full #map-tools, body.map-full #map-size { top: calc(12px + var(--safe-top)); }
   #panel-toggle { display: none; }
-  #panel { left: 0; right: 0; bottom: 0; transition: height .25s; padding-bottom: var(--safe-bottom); height: 54vh; height: 54dvh; }
+  #panel { left: 0; right: 0; bottom: 0; padding-bottom: var(--safe-bottom); height: 54vh; height: 54dvh; }
+  /* Only when it goes from one height to another (setSheet): the browser's address bar, which hides and comes back during
+     a scroll, changes the height of the window too, and a panel that took its time let the header show above it. */
+  #panel.sliding { transition: height .25s; }
   body.trip #panel { height: 44vh; height: 44dvh; }
   body[data-sheet="peek"] #panel { height: 30vh; height: 30dvh; }
   body[data-sheet="full"] #panel { z-index: 8; height: 100vh; height: 100dvh; padding-top: var(--safe-top); }
+  body.page[data-sheet="full"] #panel { top: 0; height: auto; }
+  /* The browser moves its bar before it tells the page: nothing shows through above meanwhile. */
+  body[data-sheet="full"] #panel:not(.sliding, .dragging) { box-shadow: 0 -120px 0 var(--bg); }
   #handle { display: flex; flex: none; height: 24px; padding: 0; border: 0; border-radius: 0; background: none; justify-content: center; align-items: center; touch-action: none; cursor: grab; }
   #handle span { width: 36px; height: 4px; border-radius: 2px; background: #bfc4ce; }
   body:not(.page) .sheet-size { display: grid; }
@@ -453,16 +525,30 @@ body.home #panel, body.home #panel-toggle { display: none; }
 #deps .day-label { padding-top: 6px; border-top: 1px solid var(--line); margin: 0; padding: 10px 16px 4px; }
 
 /* Journey results: sort chips, one card per journey with its legs as coloured badges, tags for live news. */
-.sorts { padding-top: 2px; scrollbar-width: none; }
+/* No snapping: the row would go on by itself after the finger. */
+.sorts { padding-top: 2px; scrollbar-width: none; scroll-snap-type: none; }
+/* drawCards() and openJourney() in main.ts keep the card being read in its place, in every browser. */
+#journeys { overflow-anchor: none; }
 .sorts::-webkit-scrollbar { display: none; }
 @media (min-width: 800px) { .sorts { flex-wrap: wrap; row-gap: 6px; } }
 .sorts .chip, .types .chip { min-width: 0; padding: 9px 13px; font-size: 14px; border-radius: 13px; }
+.journey summary .other-day { color: var(--ink); font-weight: 700; }
 .journey summary .grow b { font-variant-numeric: tabular-nums; }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .tags:empty { display: none; }
 .tag { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 8px; background: var(--soft); color: var(--muted); }
 .tag.best { background: var(--primary-soft); color: var(--primary); }
 .tag.bad { background: #fde8ea; color: var(--very-late); }
+.tag.risk { display: inline-flex; align-items: center; gap: 4px; background: var(--warn); color: var(--late); }
+.tag.risk svg { width: 14px; height: 14px; flex: none; }
+.jactions .safer { flex-basis: 100%; }
+.risk-card { display: flex; gap: 12px; align-items: flex-start; margin: 0 0 12px; padding: 14px 16px; border-radius: 16px; background: var(--warn); }
+.risk-card > svg { color: var(--late); flex: none; }
+.risk-card.broken { background: #fde8ea; }
+.risk-card.broken > svg { color: var(--very-late); }
+.risk-card p { margin: 0 0 6px; }
+.risk-card button { min-height: 44px; margin-top: 4px; }
+@media (prefers-color-scheme: dark) { .risk-card.broken { background: #3d1c22; } }
 @media (prefers-color-scheme: dark) { .tag.bad { background: #3d1c22; } }
 .legs { align-items: center; max-width: 46%; }
 .legchip { display: inline-flex; border-bottom: 3px solid var(--leg, var(--primary)); padding-bottom: 2px; border-radius: 2px; }

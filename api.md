@@ -75,4 +75,4 @@ Sans URL configurée, Android utilise directement le flux anonyme. Une rotation 
 python -m unittest server.test_server
 ```
 
-Les routes publiques sont `GET /v1/tec/vehicle-position`, `GET /v1/tec/trip-update` et `GET /v1/tec/alert`. Elles répondent en Protobuf et acceptent `If-None-Match`. Les limites renvoient un en-tête `Retry-After`.
+Les routes publiques sont `GET /v1/tec/vehicle-position`, `GET /v1/tec/trip-update` et `GET /v1/tec/alert`. Elles répondent en Protobuf et acceptent `If-None-Match`. Les limites renvoient un en-tête `Retry-After`. Le site de test passe par un second relais, qui n’envoie que ce qui a changé : voir [docs/temps-reel.md](docs/temps-reel.md).

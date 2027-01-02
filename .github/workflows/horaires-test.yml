@@ -1,0 +1,77 @@
+name: Horaires du site de test
+# Every night, puts halte-test.norlide.com online again with fresh timetables of the TEC, the STIB and De Lijn, from the
+# head of the branch test/stib-delijn, or of main once that branch is gone (web/README.md, « Site de test »). The pages of
+# halte.norlide.com and its live data (direct.yml) are never touched from here.
+on:
+  # GitHub only runs schedules, and the button, from the default branch: both start once this file is on main.
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+  # Until then: when this file changes on the test branch.
+  push:
+    branches: [test/stib-delijn]
+    paths: ['.github/workflows/horaires-test.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: horaires-test
+
+jobs:
+  publish:
+    if: github.repository == 'vidgame/letec-plus'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Jeton Cloudflare présent
+        working-directory: .
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::Secret CLOUDFLARE_NETWORKS_API_TOKEN absent (web/README.md, « Site de test »)"
+            exit 1
+          fi
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_NETWORKS_API_TOKEN }}
+      - id: source
+        working-directory: .
+        run: |
+          branches=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/test/stib-delijn" --jq '.[].ref')
+          if grep -qx refs/heads/test/stib-delijn <<< "$branches"; then echo "ref=test/stib-delijn"; else echo "ref=main"; fi >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.source.outputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm test
+      # The Worker put online with the site.
+      - run: node --test ../server/networks/test/*.test.mjs
+      # Only what changed since the last publication gets a new name. A network that cannot be read keeps its timetables.
+      - id: data
+        run: npm run data:test
+      - run: npm run build
+      # Only this step sees the token.
+      - run: npx --yes wrangler@4.177.0 deploy --config ../server/networks/wrangler.toml
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_NETWORKS_API_TOKEN }}
+      # The site is online, with older timetables for a network: fails for GitHub to say so.
+      - if: steps.data.outputs.failed != ''
+        run: |
+          echo "::error::Horaires non mis à jour : $FAILED"
+          exit 1
+        env:
+          FAILED: ${{ steps.data.outputs.failed }}

@@ -60,9 +60,21 @@ const f32 = (r: Reader) => { const v = r.view.getFloat32(r.pos, true); r.pos += 
 export interface TripDescriptor { tripId: string; startDate: string; routeId: string; canceled: boolean }
 export interface StopEvent { delay?: number; time?: number }
 export interface StopTimeUpdate { sequence?: number; stopId: string; skipped: boolean; noData: boolean; arrival?: StopEvent; departure?: StopEvent }
-export interface TripUpdate { trip: TripDescriptor; delay?: number; timestamp?: number; stops: StopTimeUpdate[] }
-export interface Vehicle { id: string; label: string; trip: TripDescriptor; lat: number; lon: number; bearing?: number; timestamp?: number; stopSequence?: number }
-export interface Alert { id: string; header: string; description: string; url: string; periods: [number, number][]; routes: string[]; stops: string[] }
+export interface TripUpdate {
+  trip: TripDescriptor; delay?: number; timestamp?: number; stops: StopTimeUpdate[];
+  /** Only names the stops it has data for (STIB, De Lijn): the others are as good as marked "no data". */
+  sparse?: boolean;
+}
+export interface Vehicle { id: string; label: string; trip: TripDescriptor; lat: number; lon: number; bearing?: number; timestamp?: number; stopSequence?: number;
+  /** Placed from the times of its trip: its position is not known (De Lijn). */
+  estimated?: boolean;
+  /** Seconds late at its next stop, where the network says it (De Lijn). */
+  delay?: number;
+}
+export interface Alert { id: string; header: string; description: string; url: string; periods: [number, number][]; routes: string[]; stops: string[];
+  /** Its network when it is not the TEC, and the names of the stops concerned, which its text does not give. */
+  network?: string; stopNames?: string[];
+}
 export interface Feed { timestamp: number; tripUpdates: TripUpdate[]; vehicles: Vehicle[]; alerts: Alert[] }
 
 function trip(buf: Uint8Array): TripDescriptor {

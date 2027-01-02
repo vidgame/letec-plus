@@ -47,6 +47,17 @@ test("a favourite journey, and step-by-step tracking that survives a reload", as
   await expect(page.locator("#view")).toContainText(/GOSSELIES Place.*GILLY Sart-Culpart|GILLY/);
 });
 
+test("tracking starts from the list, without opening the journey", async ({ page }) => {
+  await open(page);
+  await page.locator("#q").fill("gosselies vers gilly");
+  await page.locator("#q").press("Enter");
+  const follow = page.locator("#view").getByRole("button", { name: "Lancer le suivi" });
+  await expect(follow).toHaveCount(1);
+  await follow.click();
+  await expect(page).toHaveURL(/#s$/);
+  await expect(page.locator("#view")).toContainText("GOSSELIES Place");
+});
+
 test("a favourite stop or line gone from the timetable is said, kept, and can be removed", async ({ page }) => {
   await page.addInitScript(() => {
     if (sessionStorage.getItem("seeded")) return;
@@ -58,7 +69,7 @@ test("a favourite stop or line gone from the timetable is said, kept, and can be
   const gone = page.locator(".gone-favs");
   await expect(gone).toHaveCount(2);
   await expect(gone.first()).toContainText("VIEUX Arrêt");
-  await expect(gone.first()).toContainText("Absent des horaires actuels du TEC");
+  await expect(gone.first()).toContainText("Absent des horaires actuels");
   await expect(gone.last()).toContainText("Ligne 999");
   // The stops still in the timetable are listed as before; no "add one" hint over a gone line.
   await expect(page.locator("#view")).toContainText("CHARLEROI Gare du Sud");

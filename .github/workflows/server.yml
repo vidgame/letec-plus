@@ -21,4 +21,4 @@ jobs:
           node-version: '22'
       # Every server/test_*.py file, so a new test file cannot be forgotten here.
       - run: python -m unittest discover -s server -t . -p 'test_*.py' -v
-      - run: node --test server/cloudflare/test/*.test.mjs server/social/test/*.test.mjs
+      - run: node --test server/cloudflare/test/*.test.mjs server/social/test/*.test.mjs server/networks/test/*.test.mjs

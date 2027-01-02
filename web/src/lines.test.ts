@@ -19,6 +19,12 @@ test("a line's address: network, zone, number", () => {
   assert.deepEqual(["tec/liege/9", "tec", "tec/liege", "lijn/8"].flatMap(find), []);
 });
 
+test("De Lijn's lines go by province", () => {
+  const m = { networks: [{ id: "delijn", route: "gr:delijn:", edition: /$^/ }], routes: [["1", "1001"], ["1", "2001"], ["R40", "2940"]].map(([short, id]) => ({ network: 0, short, id: `gr:delijn:${id}` })) };
+  assert.deepEqual(lineAddresses(m).of, ["delijn/antwerpen/1", "delijn/oost-vlaanderen/1", "delijn/oost-vlaanderen/r40"]);
+  assert.deepEqual(lineAddresses(m).find("delijn/1"), [0, 1]);
+});
+
 test("the address stays when the timetable has a new edition", () => {
   assert.deepEqual(lineAddresses(lines([0, "8", "L0008-24999"])).of, ["tec/liege/8"]);
   // Both editions published at once: the address opens the first, the other keeps its long one.

@@ -36,6 +36,20 @@ test("a quick pinch zooms by what the fingers did, and neither turns the map nor
   expect(Math.hypot(c[0] - 4.44, c[1] - 50.41)).toBeLessThan(0.02);
 });
 
+test("a pinch made while the page is busy still counts whole", async ({ page }) => {
+  const cdp = await page.context().newCDPSession(page);
+  const at = (gap: number): Point[] => [{ x: 200 - gap, y: 420 }, { x: 200 + gap, y: 420 }];
+  await touch(cdp, "touchStart", at(40));
+  await touch(cdp, "touchMove", at(50));
+  await page.waitForTimeout(100);
+  // The rest of the gesture is read in one go, the fingers already up, before the map draws again.
+  const busy = page.evaluate(() => { const end = performance.now() + 300; while (performance.now() < end); });
+  await Promise.all([busy, touch(cdp, "touchMove", at(80)), touch(cdp, "touchMove", at(120)), touch(cdp, "touchEnd", [])]);
+  const { z } = await settled(page);
+  expect(z).toBeGreaterThan(13.2);
+  expect(z).toBeLessThan(13.8);
+});
+
 test("a flick of one finger glides a little, not across the province", async ({ page }) => {
   const cdp = await page.context().newCDPSession(page);
   await touch(cdp, "touchStart", [{ x: 340, y: 420 }]);

@@ -9,7 +9,7 @@ test.beforeEach(({ page }) => page.route("**/app/**", route => route.fulfill({ c
 
 test("presents the app to people and to search engines", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("bus TEC");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/TEC, STIB et De.Lijn sur une seule carte/);
   await expect(page).toHaveTitle(new RegExp(APP_NAME));
   await expect(page.getByRole("link", { name: APP_NAME, exact: true }).locator("svg")).toHaveAttribute("data-name", APP_NAME.toLowerCase());
   await expect(page.locator("link[rel=canonical]")).toHaveAttribute("href", SITE_URL);
@@ -17,7 +17,7 @@ test("presents the app to people and to search engines", async ({ page }) => {
   const text = async (name: string) => (await page.request.get(name)).text();
   expect(await text("/robots.txt")).toContain(`Sitemap: ${SITE_URL}sitemap.xml`);
   expect([...(await text("/sitemap.xml")).matchAll(/<loc>(.*?)<\/loc>/g)].map(([, address]) => address)).toEqual([SITE_URL, `${SITE_URL}en/`, `${SITE_URL}nl/`, APP_URL, PRIVACY_URL, `${SITE_URL}en/privacy/`, `${SITE_URL}nl/privacy/`]);
-  await page.getByRole("link", { name: "Voir les bus en direct" }).click();
+  await page.getByRole("link", { name: "Voir la carte en direct" }).click();
   await expect(page).toHaveURL(/\/app\/\?lang=fr$/);
 });
 
@@ -49,9 +49,9 @@ for (const path of ["/en/", "/nl/", "/confidentialite/", "/en/privacy/", "/nl/pr
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
 
-for (const { lang, stop, network, privacy, live } of [
-  { lang: "en", stop: "Stop the buses", network: "Network", privacy: "App privacy", live: "See the buses live" },
-  { lang: "nl", stop: "Bussen stoppen", network: "Netwerk", privacy: "Privacy van de app", live: "Bekijk de bussen live" },
+for (const { lang, network, privacy, live } of [
+  { lang: "en", network: "Network", privacy: "App privacy", live: "See the live map" },
+  { lang: "nl", network: "Netwerk", privacy: "Privacy van de app", live: "Bekijk de kaart live" },
 ]) test(`the home page in "${lang}" says the same as the French one, plus the languages of the app`, async ({ page }) => {
   const parts = (selector: string) => page.locator("body").evaluate((body, s) => [...body.querySelectorAll(s)].map(e => e.tagName).join(), selector);
   // Stops, lines and destinations keep their official names.
@@ -68,7 +68,6 @@ for (const { lang, stop, network, privacy, live } of [
   await expect(page.locator("link[rel=canonical]")).toHaveAttribute("href", `${SITE_URL}${lang}/`);
   const picture = await page.locator("meta[property='og:image']").getAttribute("content");
   expect((await page.request.get(new URL(picture!).pathname)).headers()["content-type"]).toBe("image/png");
-  await page.getByRole("button", { name: stop }).click();
   await page.getByRole("switch", { name: network }).click();
   await expect(page.locator("#status")).toContainText("Offline");
   await expect(page.getByRole("link", { name: privacy })).toHaveAttribute("href", `/${lang}/privacy/`);
@@ -103,7 +102,7 @@ for (const locale of ["en-US", "de-DE"]) test.describe(`a browser in ${locale}`,
     await expect(page).toHaveURL(/\/en\/$/);
     expect(await context.cookies()).toEqual([]);
     await page.getByRole("link", { name: "Français" }).click();
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("Où est votre bus");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("sur une seule carte");
     // For the session only, unless the visitor asks for more.
     expect((await context.cookies()).map(c => [c.name, c.value, c.expires])).toEqual([["norlide_lang", "fr", -1]]);
     await page.goto("/confidentialite/");
@@ -147,31 +146,28 @@ for (const colorScheme of ["light", "dark"] as const) test(`accessibility, ${col
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
 
-const paused = () => (document.getElementById("carte") as unknown as SVGSVGElement).animationsPaused();
-test("the buses of the opening map stop on demand", async ({ page }) => {
-  await page.goto("/");
-  expect(await page.evaluate(paused)).toBe(false);
-  await page.getByRole("button", { name: "Arrêter les bus" }).click();
-  expect(await page.evaluate(paused)).toBe(true);
-  await page.getByRole("button", { name: "Faire rouler les bus" }).click();
-  expect(await page.evaluate(paused)).toBe(false);
-  // Out of sight, they rest.
-  await page.locator("footer").scrollIntoViewIfNeeded();
-  await expect.poll(() => page.evaluate(paused)).toBe(true);
-});
-
-test("the buses stand still when the system asks for less motion", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
-  await expect(page.getByRole("button", { name: "Faire rouler les bus" })).toBeVisible();
-  expect(await page.evaluate(paused)).toBe(true);
+for (const { path, names } of [
+  { path: "/", names: ["TEC Wallonie", "STIB Bruxelles", "De Lijn Flandre"] },
+  { path: "/en/", names: ["TEC Wallonia", "STIB Brussels", "De Lijn Flanders"] },
+  { path: "/nl/", names: ["TEC Wallonië", "MIVB Brussel", "De Lijn Vlaanderen"] },
+]) test(`the three networks are named on ${path}, with pictures of the app in its language`, async ({ page }) => {
+  await page.goto(path);
+  const networks = page.locator(".networks li");
+  await expect(networks).toHaveCount(3);
+  for (const [i, name] of names.entries()) await expect(networks.nth(i)).toContainText(name);
+  const lang = await page.locator("html").getAttribute("lang");
+  const pictures = await page.locator("main img, .country img, .country source").evaluateAll(all => all.map(e => e.getAttribute("src") ?? e.getAttribute("srcset")!));
+  // The line of a journey alone on the map has no words.
+  for (const picture of pictures.filter(p => p !== "/img/trace.webp")) expect(picture).toMatch(new RegExp(`-${lang}\\.webp$`));
+  await expect.poll(() => page.locator(".country img").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
 });
 
 test("the bus of the line keeps its place on the screen, without lagging behind the scroll", async ({ page }) => {
   await page.goto("/");
   const after = (y: number) => page.evaluate(to => { scrollTo(0, to); return document.querySelector(".rider")!.getBoundingClientRect().top; }, y);
   const place = page.viewportSize()!.height * 0.42;
-  for (const y of [1200, 1500, 1350]) expect(await after(y)).toBeCloseTo(place, 0);
+  const start = await page.locator(".line").evaluate(line => Math.round(line.getBoundingClientRect().top));
+  for (const y of [start, start + 300, start + 150]) expect(await after(y)).toBeCloseTo(place, 0);
 });
 
 test("the board without the network: the timetable stays", async ({ page }) => {
@@ -191,7 +187,6 @@ test("every picture of the page loads", async ({ page }) => {
     await picture.evaluate((img: HTMLImageElement) => { img.loading = "eager"; });
     await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
   }
-  expect((await page.request.get((await page.locator("#carte image").getAttribute("href"))!)).headers()["content-type"]).toBe("image/webp");
 });
 
 test.describe("the worker left by the app", () => {
@@ -209,4 +204,17 @@ test.describe("the worker left by the app", () => {
     expect(await paths("letec-shell-v1")).toEqual(["/app/"]);
     expect(await paths("letec-data-v2")).toEqual(["/app/data/aaaaaaaaaaaa/r/1.json"]);
   });
+});
+
+test("search engines read the three networks and the country, in each language", async ({ page }) => {
+  for (const [path, country, brussels] of [["", "Belgique", "STIB"], ["en/", "Belgium", "STIB"], ["nl/", "België", "MIVB"]]) {
+    await page.goto(`./${path}`);
+    const title = await page.title(), description = (await page.locator("meta[name=description]").getAttribute("content"))!;
+    for (const text of [title, description]) for (const word of ["TEC", brussels, "De Lijn", country]) expect(text).toContain(word);
+    // Longer ones are cut in the results.
+    expect(title.length).toBeLessThanOrEqual(62);
+    expect(description.length).toBeLessThanOrEqual(160);
+    const data = JSON.parse((await page.locator("script[type='application/ld+json']").textContent())!);
+    expect(data["@graph"].map((thing: { "@type": string }) => thing["@type"])).toEqual(["WebSite", "WebApplication"]);
+  }
 });

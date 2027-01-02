@@ -1,6 +1,9 @@
 // MapLibre map: OpenFreeMap tiles (free, no key), served stops, live vehicles and the selected trip or journey.
-import { AttributionControl, GeolocateControl, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl, type GeoJSONSource, type LngLatBoundsLike, type MapLayerMouseEvent, type StyleSpecification, type SymbolLayerSpecification, type ExpressionSpecification } from "maplibre-gl";
-import { ALL_ZOOM, drawnFrom, tierOf, ZOOMS } from "./crowd.ts";
+import { AttributionControl, GeolocateControl, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl, type GeoJSONSource, type LngLatBoundsLike, type MapLayerMouseEvent, type StyleSpecification, type SymbolLayerSpecification, type ExpressionSpecification, type FilterSpecification } from "maplibre-gl";
+import { mapCovered, mapMoved, moving } from "./calm.ts";
+import { Glide, type Point } from "./glide.ts";
+import { ALL_ZOOM, drawnFrom, keptChoice, NEAR_ZOOM, tierOf, ZOOMS, type Choose } from "./crowd.ts";
+import type { CrowdAnswer, CrowdRequest } from "./crowd.worker.ts";
 import "maplibre-gl/dist/maplibre-gl.css";
 // MapLibre looks for its worker next to its own file; once bundled it has to be told where Vite put it.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
@@ -9,7 +12,8 @@ setWorkerUrl(workerUrl);
 import type { Stops } from "./data.ts";
 import { detailedMap } from "./favourites.ts";
 import { tr } from "./i18n.ts";
-import { METRO, NAVY, ROUTE_LINE, TRAM } from "./palette.ts";
+import { credits, mapNetworks, saveData } from "./networks.ts";
+import { LIJN_INK, lineLook, M_GLYPH, METRO_SIGN, NAVY, ROUTE_LINE, routeColour, STIB_METRO, TRAM_GLYPH, TRAM_LINE, vehicleColour, type VehicleKind } from "./palette.ts";
 import { toast } from "./toast.ts";
 
 // Android app colours (res/values/colors.xml): transit_primary and explorer_forest.
@@ -32,30 +36,50 @@ const empty = (): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", fea
 const VEHICLE_LAYERS = ["vehicles-dot", "vehicles-icon", "vehicles-rail", ...ZOOMS.map(zoom => `vehicles-from-${zoom}`), "vehicles-selected"];
 /** The whole network's vehicles show from this zoom, as in the Android app; those of a selected line at any zoom. */
 const VEHICLES_MIN_ZOOM = 8;
-// Material Design pictograms, as in the Android app's ic_tec_bus / ic_tec_metro (24-unit paths).
-const GLYPHS = {
+// The bus and the tram: Material Design pictograms, as in the Android app (24-unit paths). The metro: the M of its stations.
+const GLYPHS: Record<VehicleKind, string> = {
   bus: "M4,16c0,0.88 0.39,1.67 1,2.22V20c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1h8v1c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1.78c0.61,-0.55 1,-1.34 1,-2.22V6c0,-3.5 -3.58,-4 -8,-4s-8,0.5 -8,4v10zM7.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5S6.67,14 7.5,14s1.5,0.67 1.5,1.5S8.33,17 7.5,17zM16.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5zM18,11H6V6h12v5z",
-  metro: "M12,2c-4.42,0 -8,0.5 -8,4v9.5C4,17.43 5.57,19 7.5,19L6,20.5v0.5h12v-0.5L16.5,19c1.93,0 3.5,-1.57 3.5,-3.5V6c0,-3.5 -3.58,-4 -8,-4zM7.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5S6.67,14 7.5,14s1.5,0.67 1.5,1.5S8.33,17 7.5,17zM11,10H6V6h5v4zM18,10h-5V6h5v4zM16.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5z",
-  tram: "M19,16.94V8.5c0,-2.79 -2.61,-3.4 -6.01,-3.49l0.76,-1.51H17V2H7v1.5h4.75l-0.76,1.52C7.86,5.11 5,5.73 5,8.5v8.44c0,1.45 1.19,2.66 2.59,2.97L6,21.5v0.5h2.23l2,-2H14l2,2h2v-0.5L16.5,20h-0.08c1.69,0 2.58,-1.37 2.58,-3.06zM12,18.5c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5zM17,14H7V9h10v5z",
+  metro: M_GLYPH,
+  tram: TRAM_GLYPH,
 };
-export type VehicleKind = keyof typeof GLYPHS;
+export type { VehicleKind };
+const LIVE = "#12804a";
 
-/** Map images "letec-<kind>", "-est" (timetable estimate, with a clock, as the app's ic_tec_bus_estimated), "-sel"
- * (selected) and "-sel-est", drawn at 2x for sharp screens. The
+/** The outline of each network's icon, on 32 units: a disc for the TEC, a rounded square for the STIB, a hexagon for De Lijn. */
+function outline(g: CanvasRenderingContext2D, net: string, radius: number, y = 16) {
+  g.beginPath();
+  if (net === "stib") g.roundRect(16 - radius * 0.93, y - radius * 0.93, radius * 1.86, radius * 1.86, 6);
+  else if (net === "delijn") {
+    for (let i = 0; i < 6; i++) g.lineTo(16 + radius * 1.06 * Math.cos(i * Math.PI / 3), y + radius * 1.06 * Math.sin(i * Math.PI / 3));
+    g.closePath();
+  } else g.arc(16, y, radius, 0, Math.PI * 2);
+}
+
+/** The metro stations but those of these places; `one`: a single platform for each. */
+const signsBut = (places: number[], one = false): FilterSpecification =>
+  ["all", ["get", "metro"], ["!", ["in", ["get", "place"], ["literal", places]]], ...(one ? [["to-boolean", ["get", "sign"]] as ExpressionSpecification] : [])];
+
+/** Map images "letec-<network>-<kind>" ("letec-stib-metro-<line>" for the metro of Brussels), then where its position comes from: "-gps" (sent by the
+ * vehicle: a green dot), "-delay" (worked out from its live delay: a green ring) or "-est" (the timetable alone: a clock, as the
+ * app's ic_tec_bus_estimated); "-sel" before that when it is selected. Drawn at 2x for sharp screens. The
  * prefix matters: the base map style has images of its own called "bus" and "tram". */
 function vehicleIcons(): [string, ImageData][] {
   const out: [string, ImageData][] = [];
-  for (const kind of Object.keys(GLYPHS) as VehicleKind[]) {
-    const colour = { metro: METRO, tram: TRAM, bus: NAVY }[kind];
-    for (const [suffix, fill, ring, glyph] of [["", colour, "#ffffff", "#ffffff"], ["-est", "#ffffff", colour, colour], ["-sel", PRIMARY, "#ffffff", "#ffffff"], ["-sel-est", PRIMARY, "#ffffff", "#ffffff"]]) {
+  for (const net of mapNetworks()) for (const kind of Object.keys(GLYPHS) as VehicleKind[]) for (const line of net === "stib" && kind === "metro" ? ["", ...Object.keys(STIB_METRO)] : [""]) {
+    const own = vehicleColour(net, kind, line), metro = line ? STIB_METRO[line] : undefined;
+    // Yellow does not show on white: De Lijn's buses are black on yellow, pale when it is only the timetable's.
+    const yellow = net === "delijn" && kind !== "tram", colour = yellow ? LIJN_INK : metro?.line ?? own, ink = yellow ? LIJN_INK : metro?.ink ?? "#ffffff";
+    for (const [suffix, fill, ring, glyph] of [["-gps", own, yellow ? LIJN_INK : "#ffffff", ink], ["-est", yellow ? "#fdf6cf" : "#ffffff", colour, colour],
+      ["-delay", own, yellow ? LIJN_INK : "#ffffff", ink], ["-sel-gps", PRIMARY, "#ffffff", "#ffffff"], ["-sel-est", PRIMARY, "#ffffff", "#ffffff"], ["-sel-delay", PRIMARY, "#ffffff", "#ffffff"]]) {
       const outlined = suffix === "-est", clock = suffix.endsWith("-est");
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = 64;
       const g = canvas.getContext("2d")!;
       g.scale(2, 2);
-      g.beginPath(); g.arc(16, 16.4, 13.6, 0, Math.PI * 2); g.fillStyle = "rgb(0 0 0 / .16)"; g.fill();
-      g.beginPath(); g.arc(16, 16, outlined ? 12.9 : 13, 0, Math.PI * 2); g.fillStyle = fill; g.fill();
-      g.lineWidth = outlined ? 2.2 : 2; g.strokeStyle = ring; g.stroke();
+      g.lineJoin = "round";
+      outline(g, net, 13.6, 16.4); g.fillStyle = "rgb(0 0 0 / .16)"; g.fill();
+      outline(g, net, outlined ? 12.9 : 13); g.fillStyle = fill; g.fill();
+      g.lineWidth = yellow && !suffix.startsWith("-sel") ? 1.6 : outlined ? 2.2 : 2; g.strokeStyle = ring; g.stroke();
       // Smaller and slightly up and left next to the clock, as in the app.
       const size = clock ? 0.6 : 0.68, middle = clock ? 15.4 : 16;
       g.save(); g.translate(middle - 12 * size, middle - 12 * size); g.scale(size, size);
@@ -65,9 +89,25 @@ function vehicleIcons(): [string, ImageData][] {
         g.lineWidth = 1.6; g.strokeStyle = "#ffffff"; g.stroke();
         g.lineWidth = 1.3; g.lineCap = g.lineJoin = "round"; g.stroke(new Path2D("M25.5,22.8 V25.5 L27.3,26.6"));
       }
-      out.push([`letec-${kind}${suffix}`, g.getImageData(0, 0, 64, 64)]);
+      if (suffix.endsWith("-gps")) {
+        g.beginPath(); g.arc(25.5, 25.5, 4.6, 0, Math.PI * 2); g.fillStyle = LIVE; g.fill();
+        g.lineWidth = 1.8; g.strokeStyle = "#ffffff"; g.stroke();
+      }
+      if (suffix.endsWith("-delay")) {
+        g.beginPath(); g.arc(25.5, 25.5, 5.5, 0, Math.PI * 2); g.fillStyle = "#ffffff"; g.fill();
+        g.beginPath(); g.arc(25.5, 25.5, 3.5, 0, Math.PI * 2); g.lineWidth = 2.4; g.strokeStyle = LIVE; g.stroke();
+      }
+      out.push([`letec-${lineLook(net, kind, line)}${suffix}`, g.getImageData(0, 0, 64, 64)]);
     }
   }
+  // The sign of a metro station.
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 40;
+  const g = canvas.getContext("2d")!;
+  g.scale(2, 2);
+  g.beginPath(); g.roundRect(1, 1, 18, 18, 4.5); g.fillStyle = METRO_SIGN; g.fill(); g.lineWidth = 1.6; g.strokeStyle = "#ffffff"; g.stroke();
+  g.translate(3.4, 3.4); g.scale(0.55, 0.55); g.fillStyle = "#ffffff"; g.fill(new Path2D(M_GLYPH));
+  out.push(["letec-station", g.getImageData(0, 0, 40, 40)]);
   return out;
 }
 
@@ -80,6 +120,14 @@ export interface MapHandlers {
 
 /** The TEC network: Wallonia and the lines that reach Brussels, Lille and Luxembourg. */
 const WALLONIA: LngLatBoundsLike = [[2.85, 49.5], [6.4, 50.8]];
+/** What the first visit shows of the other networks. */
+const BRUSSELS: LngLatBoundsLike = [[4.24, 50.76], [4.48, 50.92]], BELGIUM: LngLatBoundsLike = [[2.55, 49.5], [6.4, 51.5]], FLANDERS: LngLatBoundsLike = [[2.55, 50.7], [5.9, 51.5]];
+function firstBounds(): LngLatBoundsLike {
+  const on = mapNetworks(), tec = on.includes("tec"), lijn = on.includes("delijn");
+  // The whole country on a phone is too far to see any vehicle: where the three of them run.
+  if (!isWide() && on.length > 2) return BRUSSELS;
+  return lijn ? (tec ? BELGIUM : FLANDERS) : tec ? WALLONIA : BRUSSELS;
+}
 
 /** As far as the map can be moved: the network with its surroundings, for a lost gesture never to end in the ocean. */
 const LIMITS: LngLatBoundsLike = [[-1, 46], [10.5, 54]];
@@ -95,7 +143,8 @@ function visiblePadding() {
   const home = document.body.classList.contains("home");
   if (isWide()) {
     const panel = document.getElementById("panel")!.getBoundingClientRect();
-    const covered = home || document.body.classList.contains("panel-right") ? document.getElementById("top")!.getBoundingClientRect().right : panel.right;
+    // The header is a pill at the top of the bare map: it takes room above, not beside.
+    const covered = home ? 0 : document.body.classList.contains("panel-right") ? document.getElementById("top")!.getBoundingClientRect().right : panel.right;
     return { top: margin + 50, bottom: margin, right: margin + 50, left: Math.max(0, covered) + margin };
   }
   // The sheet slides: its height once in place, not the one it has while moving. A page over the whole map (search)
@@ -127,12 +176,12 @@ const CONTROLS: Record<string, string> = {
 export function createMap(container: HTMLElement, handlers: MapHandlers, toggle: HTMLButtonElement) {
   // A view left far out (all of Europe) or away from the network is not worth restoring.
   const last = stored<{ c: [number, number]; z: number }>("letec.view");
-  const saved = last && last.z >= 7 && last.c[0] > 2 && last.c[0] < 7 && last.c[1] > 49 && last.c[1] < 51.5 ? last : null;
+  const saved = last && last.z >= 7 && last.c[0] > 2 && last.c[0] < 7 && last.c[1] > 49 && last.c[1] < 51.6 ? last : null;
   const map = new MapLibreMap({
     container,
     style: styleUrl(detailedMap()),
     // First visit: the whole network in the part of the window the panel leaves free; later, where the user left it.
-    ...(saved ? { center: saved.c, zoom: saved.z } : { bounds: WALLONIA, fitBoundsOptions: { padding: visiblePadding() } }),
+    ...(saved ? { center: saved.c, zoom: saved.z } : { bounds: firstBounds(), fitBoundsOptions: { padding: visiblePadding() } }),
     attributionControl: false,
     maxBounds: LIMITS,
     // Under a finger the map stops soon after it: at most some 170 px further, against 1300 by default.
@@ -142,12 +191,16 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     locale: CONTROLS,
   });
   map.touchZoomRotate.disableRotation();
+  // Too far out to draw any vehicle, the first map of a computer looked empty: closer, even if it cuts the edges.
+  if (!saved && isWide() && map.getZoom() < VEHICLES_MIN_ZOOM) map.setZoom(VEHICLES_MIN_ZOOM);
   // After a pinch MapLibre goes on zooming at the speed of the fingers, a speed measured over a few milliseconds that
   // could send the map anywhere. The map now stays where the fingers leave it, and the finger lifted last does not pull
   // it either. Before MapLibre's own listener (capture), and not for a two-finger tap, which zooms out.
   let pinched = false;
   container.addEventListener("touchstart", e => { if (e.touches.length > 1) pinched = true; }, { capture: true, passive: true });
   for (const type of ["touchend", "touchcancel"] as const) container.addEventListener(type, e => {
+    // What the fingers did since the last frame is not on the map yet, and stop() would drop it: on a busy phone, most of the pinch.
+    if (pinched) map.redraw();
     // stop() alone does not announce the end of the movement ("moveend"), which stops nearby, caption and saved view wait for.
     if (pinched && map.isMoving()) map.stop().jumpTo({ center: map.getCenter() });
     if (!e.touches.length) pinched = false;
@@ -155,7 +208,7 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
   // As in the Android app: zoom above "my position" bottom right (on phones they ride above the sheet), the credits
   // bottom left.
   const corner = "bottom-right";
-  const attribution = new AttributionControl({ compact: true, customAttribution: tr("Horaires : LETEC – Open Data (CC BY 4.0)") });
+  const attribution = new AttributionControl({ compact: true, customAttribution: tr("Horaires : {0}", credits(mapNetworks())) });
   // No accuracy circle: a computer without GPS is only located to a few kilometres, and MapLibre would draw a
   // circle as large as a town and zoom out to show all of it. A rough position is shown at street level instead,
   // with a word on how rough it is.
@@ -172,8 +225,13 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
   map.addControl(new NavigationControl({ showCompass: false }), corner);
 
   // "Véhicules" chip: live vehicles can be hidden to read the map. Remembered per browser.
-  let drawn = new Map<string, number>();
-  let showVehicles = stored<boolean>("letec.vehicles") !== false;
+  const roomOf = keptChoice(chooseInBackground());
+  /** Counts the drawings of the vehicles: one that waited gives way to a newer one. */
+  let drawing = 0;
+  // Shown until asked otherwise, but where data is to be saved.
+  let showVehicles = stored<boolean>("letec.vehicles") ?? !saveData();
+  // At once: main.ts reads it before the map is ready.
+  toggle.setAttribute("aria-pressed", String(showVehicles));
   const applyVehicles = () => {
     toggle.setAttribute("aria-pressed", String(showVehicles));
     for (const id of VEHICLE_LAYERS) {
@@ -189,6 +247,7 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     try { localStorage.setItem("letec.vehicles", JSON.stringify(showVehicles)); } catch { /* private mode */ }
     applyVehicles();
   });
+  map.on("move", mapMoved);
   map.on("moveend", () => {
     const c = map.getCenter();
     try { localStorage.setItem("letec.view", JSON.stringify({ c: [c.lng, c.lat], z: map.getZoom() })); } catch { /* private mode */ }
@@ -200,8 +259,9 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
   const ready = new Promise<void>(resolve => map.on("load", () => {
     map.addSource("stops", { type: "geojson", data: empty() });
     map.addSource("route", { type: "geojson", data: empty() });
-    map.addSource("vehicles", { type: "geojson", data: empty() });
+    map.addSource("vehicles", { type: "geojson", data: empty(), promoteId: "id" });
     map.addSource("me", { type: "geojson", data: empty() });
+    const byNetwork = (tec: string): ExpressionSpecification => ["match", ["get", "net"], "stib", routeColour("stib", "bus")!, "delijn", routeColour("delijn", "bus")!, tec];
     // The selected route is drawn navy (metro: purple, tram: green) over a white casing, as on the phone; a journey has one colour per
     // leg ("color") and dotted walks ("walk").
     const isLine: ExpressionSpecification = ["==", ["geometry-type"], "LineString"];
@@ -224,18 +284,20 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
       id: "stops", type: "circle", source: "stops", minzoom: 14.5, filter: ["!", ["get", "metro"]],
       paint: {
         "circle-radius": ["interpolate", ["linear"], ["zoom"], 14.5, 3, 17, 7],
-        "circle-color": "#ffffff", "circle-stroke-color": "#3154c9", "circle-stroke-width": 1.8,
+        "circle-color": "#ffffff", "circle-stroke-color": ["case", ["get", "tram"], TRAM_LINE, byNetwork("#3154c9")], "circle-stroke-width": 1.8,
       },
     });
-    // Metro stations, purple as in the Android app, show up a little earlier (there are few of them) but stay discreet:
-    // the vehicles come first.
+    // Metro stations show up a little earlier (there are few of them): one M each from afar, one for every platform from close
+    // by. Nothing hides them but the vehicles, drawn above. Those of the line looked at have theirs in "route-signs".
+    addIcons();
+    const sign = { "icon-image": "letec-station", "icon-allow-overlap": true, "icon-ignore-placement": true } as const;
     map.addLayer({
-      id: "metro-stops", type: "circle", source: "stops", minzoom: 13, filter: ["get", "metro"],
-      paint: {
-        "circle-radius": ["interpolate", ["linear"], ["zoom"], 13, 2, 17, 6],
-        "circle-color": "#ffffff", "circle-stroke-color": METRO, "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 13, 1.2, 17, 2],
-        "circle-opacity": 0.8, "circle-stroke-opacity": 0.6,
-      },
+      id: "metro-signs", type: "symbol", source: "stops", minzoom: 12, maxzoom: 15, filter: signsBut([], true),
+      layout: { ...sign, "icon-size": ["interpolate", ["linear"], ["zoom"], 12, 0.6, 15, 0.9] },
+    });
+    map.addLayer({
+      id: "metro-platforms", type: "symbol", source: "stops", minzoom: 15, filter: signsBut([]),
+      layout: { ...sign, "icon-size": ["interpolate", ["linear"], ["zoom"], 15, 0.9, 17, 1.1] },
     });
     map.addLayer({
       id: "stops-label", type: "symbol", source: "stops", minzoom: 15,
@@ -244,12 +306,17 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
       paint: { "text-color": NAVY, "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
     });
     map.addLayer({
-      id: "route-stops", type: "circle", source: "route", filter: ["==", ["geometry-type"], "Point"],
+      // A metro station is its M ("route-signs"); the one looked at stands on a disc of the line's colour.
+      id: "route-stops", type: "circle", source: "route", filter: ["all", ["==", ["geometry-type"], "Point"], ["any", ["!", ["to-boolean", ["get", "metro"]]], ["to-boolean", ["get", "main"]]]],
       paint: {
-        "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, ["case", ["to-boolean", ["get", "main"]], 7, 2.5], 16, ["case", ["to-boolean", ["get", "main"]], 7, 4.5]],
-        "circle-color": ["case", ["==", ["get", "end"], "to"], ["coalesce", ["get", "color"], PRIMARY], "#ffffff"],
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, ["case", ["to-boolean", ["get", "metro"]], 11, ["to-boolean", ["get", "main"]], 7, 2.5], 16, ["case", ["to-boolean", ["get", "metro"]], 13, ["to-boolean", ["get", "main"]], 7, 4.5]],
+        "circle-color": ["case", ["any", ["==", ["get", "end"], "to"], ["to-boolean", ["get", "metro"]]], ["coalesce", ["get", "color"], PRIMARY], "#ffffff"],
         "circle-stroke-color": ["coalesce", ["get", "color"], PRIMARY], "circle-stroke-width": ["case", ["to-boolean", ["get", "main"]], 4, 2],
       },
+    });
+    map.addLayer({
+      id: "route-signs", type: "symbol", source: "route", filter: ["all", ["==", ["geometry-type"], "Point"], ["to-boolean", ["get", "metro"]]],
+      layout: { ...sign, "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.45, 12, 0.7, 16, 1] },
     });
     // The position during a journey follow-up: a blue dot ringed in white.
     map.addLayer({
@@ -261,7 +328,6 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     // where there is room. From afar, those without room for
     // that are a dot (stops do not show yet there). The selected vehicle is drawn blue,
     // large and on top.
-    addIcons();
     // The icon covers the dot when it comes out.
     map.addLayer({
       id: "vehicles-dot", type: "circle", source: "vehicles", minzoom: VEHICLES_MIN_ZOOM,
@@ -274,6 +340,8 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
         "circle-stroke-color": ["case", ["get", "estimated"], ["get", "color"], "#ffffff"], "circle-stroke-width": 1,
       },
     });
+    // The delay under the line, smaller: "31" then "+1 min".
+    const withDelay: ExpressionSpecification = ["case", ["==", ["get", "late"], ""], ["get", "line"], ["format", ["get", "line"], {}, "\n", {}, ["get", "late"], { "font-scale": 0.82 }]];
     const isRail: ExpressionSpecification = ["!=", ["get", "kind"], "bus"];
     const look = {
       layout: {
@@ -282,7 +350,8 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
         // Live positions above estimated ones.
         "symbol-sort-key": ["case", ["get", "faded"], 0, ["get", "estimated"], 1, 2],
         // The number as soon as the vehicle shows; where they crowd, the map leaves out those that would overlap.
-        "text-field": ["get", "line"], "text-font": ["Noto Sans Bold"], "text-size": ["interpolate", ["linear"], ["zoom"], 9, 11, 13.5, 12.5],
+        // From close by only, the delay too.
+        "text-field": ["step", ["zoom"], ["get", "line"], NEAR_ZOOM, withDelay], "text-font": ["Noto Sans Bold"], "text-size": ["interpolate", ["linear"], ["zoom"], 9, 11, 13.5, 12.5],
         "text-anchor": "top", "text-offset": ["interpolate", ["linear"], ["zoom"], 8, ["literal", [0, 0.95]], 11, ["literal", [0, 1.2]], 14, ["literal", [0, 1.4]], 17, ["literal", [0, 1.55]]], "text-optional": true, "text-padding": 1,
       },
       paint: {
@@ -306,12 +375,12 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
       id: "vehicles-selected", type: "symbol", source: "vehicles", filter: ["get", "selected"],
       layout: {
         "icon-image": ["concat", "letec-", ["get", "icon"]], "icon-size": 1.4, "icon-allow-overlap": true, "icon-ignore-placement": true,
-        "text-field": ["get", "line"], "text-font": ["Noto Sans Bold"], "text-size": 14, "text-anchor": "top", "text-offset": [0, 1.5],
+        "text-field": withDelay, "text-font": ["Noto Sans Bold"], "text-size": 14, "text-anchor": "top", "text-offset": [0, 1.5],
         "text-allow-overlap": true, "text-ignore-placement": true,
       },
       paint: { "text-color": PRIMARY, "text-halo-color": DARK ? "#121620" : "#ffffff", "text-halo-width": 2 },
     });
-    for (const layer of ["stops", "metro-stops", "route-stops"]) {
+    for (const layer of ["stops", "metro-signs", "metro-platforms", "route-stops", "route-signs"]) {
       map.on("click", layer, (e: MapLayerMouseEvent) => { const f = e.features?.[0]; if (f) handlers.stop(Number(f.properties.stop)); });
       map.on("mouseenter", layer, () => { map.getCanvas().style.cursor = "pointer"; });
       map.on("mouseleave", layer, () => { map.getCanvas().style.cursor = ""; });
@@ -364,19 +433,67 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     (map.getSource(source) as GeoJSONSource).setData({ type: "FeatureCollection", features });
   };
 
+  /** The metro platforms, each with its place; what is drawn of a line or a journey. */
+  let stations = new Map<number, number>(), onRoute: Feature[] = [], signedOnRoute = new Set<number>();
+  /** A station on the route is drawn there as its M: the one of the whole map gives way, for the two not to pile up. */
+  const drawRoute = async () => {
+    const places = new Set<number>();
+    const features = onRoute.map(f => {
+      const place = stations.get(Number(f.properties.stop ?? -1));
+      if (place === undefined) return f;
+      places.add(place);
+      return { ...f, properties: { ...f.properties, metro: true } };
+    });
+    await set("route", features);
+    // Most often there is none before nor after: nothing to sort again.
+    if (places.size === signedOnRoute.size && [...places].every(p => signedOnRoute.has(p))) return;
+    signedOnRoute = places;
+    map.setFilter("metro-signs", signsBut([...places], true));
+    map.setFilter("metro-platforms", signsBut([...places]));
+  };
+
+  /** Vehicles slide from close by only, where a jump shows. Each step draws the map again for a moment, which a phone with
+   *  little memory or few cores, or one that saves its data, does without: there they jump. */
+  const { deviceMemory = 8 } = navigator as { deviceMemory?: number };
+  const weak = deviceMemory <= 2 || (navigator.hardwareConcurrency || 8) < 4 || saveData();
+  const glide = new Glide(), still = matchMedia("(prefers-reduced-motion: reduce)");
+  /** When they were last moved; Infinity when they already stand where they are. */
+  let slid = Infinity, slideable = true, tooSlow = 0;
+  const APART = 700;
+  const glides = () => !weak && slideable && tooSlow < 3 && showVehicles && !document.hidden && !still.matches && map.getZoom() >= ALL_ZOOM;
+  const slide = () => {
+    if (moving() || mapCovered()) return;
+    const now = performance.now();
+    // Every 2 s from farther out, where a step is a pixel or two.
+    if (slid === Infinity || map.isMoving() || now - slid < (map.getZoom() < 14.5 ? 1900 : 900)) return;
+    const source = map.getSource("vehicles") as GeoJSONSource | undefined;
+    if (!source || !map.isSourceLoaded("vehicles")) { tooSlow++; return; } // a device that does not keep up goes back to jumps
+    tooSlow = 0;
+    // From farther out, or hidden: all where they are, at once.
+    const on = glides(), box = map.getBounds(), moved = on ? glide.moving(slid, now).filter(([, at]) => box.contains(at)) : glide.moving(slid, Infinity);
+    if (moved.length) source.updateData({ update: moved.map(([id, coordinates]) => ({ id, newGeometry: { type: "Point", coordinates } })) });
+    slid = on ? now : Infinity;
+  };
+  setInterval(slide, 1000);
+
   return {
     map,
     ready,
     geolocate,
-    async showStops(s: Stops, metroRoutes: Set<number> = new Set()) {
-      const features: Feature[] = [];
+    async showStops(s: Stops, rail: Map<number, VehicleKind> = new Map(), nets: string[] = []) {
+      const features: Feature[] = [], signed = new Set<number>();
+      const serves = (stop: number, kind: VehicleKind) => rail.size > 0 && s.routes[stop].some(r => rail.get(r) === kind);
+      stations = new Map();
       for (let i = 0; i < s.id.length; i++) {
+        const metro = serves(i, "metro"), place = s.place[i];
+        if (metro) stations.set(i, place);
         features.push({ type: "Feature", geometry: { type: "Point", coordinates: [s.lon[i], s.lat[i]] },
-          properties: { stop: i, name: s.name[i], metro: metroRoutes.size > 0 && s.routes[i].some(r => metroRoutes.has(r)) } });
+          properties: { stop: i, name: s.name[i], net: nets[s.network[i]] ?? "tec", metro, tram: serves(i, "tram"), ...(metro ? { place, sign: !signed.has(place) } : {}) } });
+        if (metro) signed.add(place);
       }
-      await set("stops", features);
+      await Promise.all([set("stops", features), onRoute.length ? drawRoute() : undefined]);
     },
-    route: (features: Feature[]) => set("route", features),
+    route: (features: Feature[]) => { onRoute = features; return drawRoute(); },
     toast,
     /** The marker of a long press or of a place found by address; null removes it. */
     pin(at: [number, number] | null) {
@@ -402,15 +519,30 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     },
     /** Vehicles to draw; lineOnly when they are those of one selected line, shown then at every zoom. */
     async vehicles(features: Feature[], lineOnly = false) {
+      const run = ++drawing;
+      let from: ReadonlyMap<string, number> | undefined;
       if (!lineOnly) {
-        drawn = drawnFrom(features.map(f => {
+        from = await roomOf(features.map(f => {
           const [lon, lat] = (f.geometry as GeoJSON.Point).coordinates;
           return { id: String(f.properties.trip || f.properties.id), lat, lon, line: String(f.properties.line), trips: Number(f.properties.trips),
             tier: tierOf(f.properties.kind as VehicleKind, !!f.properties.estimated) };
-        }), drawn);
+        }));
+        if (run !== drawing) return;
       }
-      for (const f of features) f.properties.from = lineOnly ? 0 : drawn.get(String(f.properties.trip || f.properties.id)) ?? 0;
-      await set("vehicles", features);
+      for (const f of features) f.properties.from = from?.get(String(f.properties.trip || f.properties.id)) ?? 0;
+      // Drawn too soon after a step of the slide, vehicles would vanish for a moment: MapLibre shows nothing new within
+      // 0.3 s of the last change, twice over while it fades.
+      const wait = slid + APART - performance.now();
+      if (slid !== Infinity && wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
+      if (run !== drawing) return;
+      const now = performance.now();
+      // A live position comes every 20 to 30 s, one worked out is new at each drawing.
+      glide.to(features.map(f => [String(f.properties.id), (f.geometry as GeoJSON.Point).coordinates as Point, f.properties.estimated || f.properties.tracked ? 10_000 : 20_000]), now);
+      const slides = glides(), ids = new Set(features.map(f => f.properties.id));
+      // Moved one by one, they need names of their own.
+      slideable = ids.size === features.length;
+      await set("vehicles", !slides ? features : features.map(f => ({ ...f, geometry: { type: "Point", coordinates: glide.at(String(f.properties.id), now)! } })));
+      slid = slides ? now : Infinity;
       for (const layer of ["vehicles-icon", "vehicles-rail"]) map.setLayerZoomRange(layer, lineOnly ? 0 : ALL_ZOOM, 24);
     },
     fit(points: [number, number][], maxZoom = 15) {
@@ -419,6 +551,29 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
       const bounds: LngLatBoundsLike = [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]];
       map.fitBounds(bounds, { maxZoom, duration: 600, padding: visiblePadding() });
     },
+  };
+}
+
+/** The choice of crowd.ts made by a worker, for the map to stay fluid meanwhile; on the page where none can start. */
+function chooseInBackground(): Choose {
+  const waiting = new Map<number, { request: CrowdRequest; resolve: (from: Map<string, number>) => void }>();
+  let worker: Worker | null | undefined, asked = 0;
+  const start = () => {
+    try {
+      worker = new Worker(new URL("./crowd.worker.ts", import.meta.url), { type: "module" });
+      worker.onmessage = (e: MessageEvent<CrowdAnswer>) => { waiting.get(e.data.id)?.resolve(e.data.from); waiting.delete(e.data.id); };
+      worker.onerror = () => {
+        worker = null;
+        for (const { request, resolve } of waiting.values()) resolve(drawnFrom(request.list, request.before));
+        waiting.clear();
+      };
+    } catch { worker = null; }
+  };
+  return (list, before) => {
+    if (worker === undefined) start();
+    if (!worker) return drawnFrom(list, before);
+    const request: CrowdRequest = { id: ++asked, list, before };
+    return new Promise(resolve => { waiting.set(request.id, { request, resolve }); worker!.postMessage(request); });
   };
 }
 

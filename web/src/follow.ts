@@ -35,6 +35,8 @@ export interface FollowState {
   saved: SavedJourney; date: string; from: string; to: Destination; step: number;
   /** steps whose "get ready to get off" alert was given */
   alerted: number[];
+  /** changes whose risk was told: "2" for the one after the third leg, "2!" once live data says it is missed */
+  warned?: string[];
 }
 const KEY = "letec.follow";
 
@@ -148,6 +150,15 @@ export class Follower {
     this.changed();
   }
 
+  /** Tells once that a change ahead is at risk, and once more if it is lost. */
+  warn(change: number, broken: boolean, title: string, body: string) {
+    const warned = this.state.warned ??= [], key = `${change}${broken ? "!" : ""}`;
+    if (warned.includes(key) || warned.includes(`${change}!`)) return;
+    warned.push(key);
+    writeFollow(this.state);
+    if (this.alerts) notify(title, body, "letec-change");
+  }
+
   /** Moves on by itself when the position says so; also called every few seconds for the time-based alert. */
   progress(liveArrival?: number) {
     const step = this.step, s = this.s;
@@ -192,11 +203,13 @@ export class Follower {
   }
 }
 
-/** "Votre arrêt approche": a vibration, and a notification when allowed. */
-function alertStop(name: string) {
+const alertStop = (name: string) => notify(tr("Votre arrêt approche"), tr("Préparez-vous à descendre à {0}", name), "letec-follow");
+
+/** A vibration, and a notification when allowed. */
+function notify(title: string, body: string, tag: string) {
   try { navigator.vibrate?.([250, 120, 250, 120, 400]); } catch { /* no vibration */ }
   if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
-  const title = tr("Votre arrêt approche"), options = { body: tr("Préparez-vous à descendre à {0}", name), tag: "letec-follow", icon: "icon-192.png", renotify: true } as NotificationOptions;
+  const options = { body, tag, icon: "icon-192.png", renotify: true } as NotificationOptions;
   // Android browsers only show notifications through the service worker.
   navigator.serviceWorker?.getRegistration(APP).then(reg => { if (reg) return reg.showNotification(title, options); new Notification(title, options); })
     .catch(() => { try { new Notification(title, options); } catch { /* not allowed here */ } });

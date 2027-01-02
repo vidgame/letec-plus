@@ -175,7 +175,7 @@ test("dominated journeys are dropped, different trade-offs are kept", () => {
 
 test("journeys sort by each criterion without changing the input", () => {
   const a = journey(600, 650);
-  const b = journey(605, 640, { waits: [1] });
+  const b = journey(605, 640, { waits: [5] });
   const c = journey(590, 660, { walkStart: 15 });
   const list = [a, b, c];
   assert.deepEqual(sortJourneys(list, "arrival"), [b, a, c]);
@@ -185,7 +185,7 @@ test("journeys sort by each criterion without changing the input", () => {
   assert.deepEqual(sortJourneys(list, "best"), [b, a, c], "10 minutes earlier is worth a change (5 minutes)");
   const close = journey(605, 647, { waits: [1] });
   assert.deepEqual(sortJourneys([a, close], "best"), [a, close], "3 minutes earlier is not");
-  assert.deepEqual(sortJourneys(list, "arrival", true), [b, a, c], "arrive-by: latest departure first");
+  assert.deepEqual(sortJourneys(list, "arrival", 700), [b, a, c], "arrive-by: latest departure first");
   assert.deepEqual(list, [a, b, c]);
 });
 
@@ -416,4 +416,22 @@ test("vehicles from afar: enough room between them, and a choice that holds whil
   // Nor does any bus, in a crowd, hold a metro back.
   const rail = list.map((v, i) => ({ ...v, tier: i % 20 === 0 ? 0 : v.tier })), all = drawnFrom(rail, from), only = drawnFrom(rail.filter(v => v.tier === 0), from);
   assert.ok([...only].every(([id, zoom]) => all.get(id) === zoom), "buses never hold a metro back");
+});
+
+test("vehicles from afar: the choice is kept while only the map moves", async () => {
+  const { CHOICE_MS, keptChoice } = await import("./crowd.ts");
+  let now = 0, made = 0;
+  const choose = keptChoice((list, before) => { made++; return new Map(list.map(v => [v.id, (before.get(v.id) ?? 7) + 1])); }, () => now);
+  const bus = (id: string, tier = 2) => ({ id, lat: 50.4, lon: 4.4, tier, trips: 10, line: "1" });
+  assert.equal((await choose([bus("a"), bus("b")])).get("a"), 8);
+  now = CHOICE_MS - 1;
+  assert.equal((await choose([bus("a"), bus("b")])).get("a"), 8);
+  await choose([bus("b")]);
+  assert.equal(made, 1, "the same vehicles, or fewer: nothing to choose again");
+  assert.equal((await choose([bus("a"), bus("b"), bus("c")])).get("c"), 8, "a new one gets its place at once");
+  await choose([bus("a", 3), bus("b"), bus("c")]);
+  assert.equal(made, 3, "one that is no longer live may have to give way");
+  now += CHOICE_MS;
+  assert.equal((await choose([bus("a", 3), bus("b"), bus("c")])).get("a"), 11, "they have moved: again, from the last choice");
+  assert.equal(made, 4);
 });

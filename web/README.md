@@ -1,8 +1,8 @@
 # Halte, site web (version candidate 1.2)
 
-*Horaires de bus en Wallonie, application non officielle.* Anciennement LETEC+, puis Interligne ; « Halte », compris en français comme en néerlandais, est un nom provisoire.
+*TEC, STIB et De Lijn, application non officielle.* Anciennement LETEC+, puis Interligne ; « Halte », compris en français comme en néerlandais, est un nom provisoire.
 
-Version web et PWA de l’application : carte, recherche d’arrêts, de lignes et d’adresses, prochains départs avec retards en direct (et les jours suivants quand rien ne passe bientôt), détail d’une course, véhicules en direct, itinéraires jusqu’à 4 correspondances avec tris et retards en direct, suivi pas à pas, repère par appui long sur la carte, fiches horaires par date et tous sens, infos trafic, favoris (arrêts, lignes, trajets), et horaires disponibles hors ligne.
+Version web et PWA de l’application : carte, recherche d’arrêts, de lignes et d’adresses, prochains départs avec retards en direct (et les jours suivants quand rien ne passe bientôt), détail d’une course, véhicules en direct, itinéraires jusqu’à 6 correspondances avec tris et retards en direct, suivi pas à pas, repère par appui long sur la carte, fiches horaires par date et tous sens, infos trafic, favoris (arrêts, lignes, trajets), et horaires disponibles hors ligne.
 
 C’est la **version 1.2.1 bêta 2** (`1.2.1-beta.2`) : tout ce qui est décrit ici est vérifié par des tests de bout en bout dans Chromium (téléphone et ordinateur) à chaque modification. La version, dans les réglages, ouvre une page qui le dit. Nouveautés et corrections : [notes de version](CHANGELOG.md).
 
@@ -12,12 +12,14 @@ C’est la **version 1.2.1 bêta 2** (`1.2.1-beta.2`) : tout ce qui est décrit 
 | --- | --- | --- |
 | Horaires | `tools/build_data.py` convertit le GTFS TEC en fichiers JSON statiques (**≈ 1 Mo compressé** pour tout le réseau, puis seulement ce qui change) | GitHub Actions |
 | Site | Fichiers statiques (Vite + TypeScript, sans framework) | GitHub Pages ou Cloudflare Pages, gratuits |
-| Temps réel | Le relais existant (`server/cloudflare`), qui partage déjà un cache entre tous les utilisateurs | Offre gratuite Cloudflare |
+| Temps réel | Le relais existant (`server/cloudflare`), qui partage déjà un cache entre tous les utilisateurs ; sur le site de test, `server/networks` en allège les réponses ([docs/temps-reel.md](../docs/temps-reel.md)) | Offre gratuite Cloudflare |
 | Itinéraires, recherche | Calculés dans le navigateur | 0 |
 | Carte | OpenFreeMap (tuiles vectorielles gratuites, sans clé), fond simple ou détaillé | 0 |
 | Adresses | Photon (komoot, données OpenStreetMap) : seul le texte tapé est envoyé, jamais la position | 0 |
 
 À la première visite, l’app télécharge d’abord les arrêts et les lignes consultées (quelques Ko chacune), puis, une fois la carte affichée, toutes les lignes en un fichier. Le service worker garde le tout : l’app marche sans réseau, et les véhicules sans GPS sont placés partout d’après les horaires. Avec l’économiseur de données, seul ce qui est consulté est téléchargé.
+
+La carte est gardée à part (`public/sw.js`) : chaque morceau affiché est compressé, la nouvelle version (une par semaine chez OpenFreeMap) remplace l’ancienne quand celle-ci a plus de 30 jours, et les plus anciens partent au-delà de 100 Mo. Mesuré sur 10 vues de Wallonie et de Bruxelles : 4,0 Mo au lieu de 6,6, et toujours 4,0 au lieu de 11,6 après un changement de version, pour des images identiques.
 
 ## Présentation et app
 
@@ -38,7 +40,7 @@ Les trois pages de confidentialité décrivent ce que l’app garde sur l’appa
 Le site et l’app existent en français, en anglais et en néerlandais. Les noms des arrêts, des lignes et des destinations, et les infos trafic, restent ceux du TEC.
 
 - **App** : le texte français est écrit dans le code, `tr("Retour")`, et sert de clé à ses deux traductions dans `src/words.ts`. Un texte sans traduction ne compile pas ; un test signale celles qui ne servent plus. `{0}`, `{1}`… reçoivent les valeurs, et `trn` choisit le singulier ou le pluriel. `index.html` reste en français et `translatePage` (`src/i18n.ts`) le traduit au démarrage. La langue est celle choisie dans les réglages (`letec.lang`), sinon celle du navigateur, sinon l’anglais. `?lang=nl` la choisit aussi : les pages de présentation ouvrent l’app ainsi.
-- **Accueil et confidentialité** : une page par langue ; toute modification se fait dans les trois.
+- **Accueil et confidentialité** : une page par langue ; toute modification se fait dans les trois. Les captures de l’accueil (`site/public/img/<nom>-<langue>.webp`) aussi, prises sur le site de test avec les trois réseaux activés : `carte` et `pays` (le pays, ordinateur et téléphone), `pc`, `liste`, `reseaux`, `tec`, `stib`, `delijn`, `suivi`, `ville`. Leur date et l’heure de la carte sont écrites dans la page.
 - Les petites pages des adresses courtes (`/tec/liege/8`), dont les messageries affichent le titre, sont en français ; l’app qu’elles ouvrent est dans la langue du visiteur.
 
 `site/public/langue.js` ouvre la page dans la langue du navigateur (l’anglais s’il n’en a aucune des trois) et retient un choix fait par un clic (`data-lang`), dans le cookie `norlide_lang` commun à norlide.com. C’est le même fichier que sur norlide.com, Track et le portfolio : ne pas le modifier ici seulement.
@@ -93,10 +95,13 @@ Ne pas renommer : les clés `letec.*` du stockage local et les caches `letec-*` 
 | `android.spec.ts` | présentation reprise de l’app Android : raccourcis, pages et panneau sur téléphone, carte agrandie, fiche horaire (sens, fermeture, courses supprimées), étoiles des listes |
 | `gestures.spec.ts` | la carte au doigt sur téléphone : elle s’arrête où on la laisse après un pincement ou un glissement rapide |
 | `offline.spec.ts` | un arrêt ouvert une seule fois marche hors ligne (service worker) |
+| `maptiles.spec.ts` | la carte gardée sur l’appareil : compressée, une seule version de chaque morceau, renouvelée après un mois, limite de place, usage sans réseau |
+| `badsignal.spec.ts` | vieux téléphone et mauvais signal : navigateur d’Android 5, recherche tapée avant l’arrivée du script, connexion muette (« Réessayer », copie gardée) |
+| `rail.spec.ts` | métros et trams distingués des bus : plaque « M » ou tram, noms lus, contrastes, clair et sombre |
 | `nomap*.spec.ts` | le site marche sans WebGL2 et sans la bibliothèque de carte |
 | `identity.spec.ts` | nom, sous-titre et logo de l’app dans la page et le manifest, carte de l’app Android, adresse pour les moteurs de recherche |
 | `languages.spec.ts` | l’app en anglais et en néerlandais : aucun texte français oublié, noms des arrêts et des lignes intacts, choix dans les réglages, manifest |
-| `site.spec.ts` | page de présentation : textes, langue du visiteur, accessibilité, bus animés (arrêt, animations réduites), tableau sans réseau, confidentialité (trois langues, liens), anciens liens menés à l’app, relève de l’ancien service worker |
+| `site.spec.ts` | page de présentation : textes, langue du visiteur, accessibilité, les trois réseaux et leurs captures, tableau sans réseau, confidentialité (trois langues, liens), anciens liens menés à l’app, relève de l’ancien service worker |
 | `deploy.spec.ts` | l’app ouverte pendant une mise en ligne, un fichier manquant quelques secondes : elle se répare seule |
 | `update.spec.ts` | nouveaux horaires ou nouvelle version publiés pendant que la page reste ouverte ; seule la ligne modifiée est téléchargée ; connexion perdue pendant une mise à jour |
 | `edge.spec.ts` | nuit sans bus, horaires arrivés à leur fin, adresses d’arrêt et de ligne gardées d’un ancien horaire, course supprimée, lien de trajet partagé, fiche horaire par jour, adresses inconnues |
@@ -175,6 +180,7 @@ data/<réseau>/index-<h>.json      préfixes des identifiants, calendrier, ligne
 data/<réseau>/<h>.json            une partie : l’horaire d’une ligne, ou jusqu’à 128 arrêts
 data/<réseau>/routes-<h>.txt      toutes les lignes en un téléchargement (≈ 550 Ko)
 data/<réseau>/stops-<h>.txt       tous les arrêts, de même (≈ 400 Ko)
+data/<réseau>/….bin               ces deux fichiers, déjà compressés : ce que télécharge un navigateur récent
 ```
 
 Les arrêts où l’on ne peut que monter ou que descendre (`pickup_type`, `drop_off_type`) sont notés avec chaque trajet : ils n’apparaissent ni dans les départs ni dans les itinéraires là où c’est interdit.
@@ -189,15 +195,64 @@ Pour qu’un jour sans changement ne coûte rien, le contenu ne doit pas bouger 
 
 Mesuré sur les horaires réels de décembre 2026 : rien à télécharger du 27 au 28 ; après trois semaines d’absence et un changement de période, 580 Ko de lignes et 75 Ko d’arrêts. Sans publication précédente lisible, tout est reconstruit : c’est correct, mais chacun retélécharge tout une fois.
 
-### Ajouter un réseau (STIB, De Lijn…)
+Cloudflare compresse moins bien à la volée que `gzip -9` à la construction : d’où les `.bin`, décompressés par l’app (`DecompressionStream`) ; les `.txt` restent pour les vieux navigateurs. Les courses de la STIB, que son direct ne nomme pas, sont numérotées d’après leur heure (`timed`). Mesuré le 1er janvier 2027, toutes les lignes : TEC 633 → 571 Ko, STIB 220 → 129 Ko, De Lijn 939 → 593 Ko.
 
-1. `tools/build_data.py` : une entrée `Network` dans `NETWORKS` (identifiant en minuscules, adresse du GTFS, préfixes des identifiants, forme du numéro d’édition). Ses fichiers sont publiés à côté des autres, et l’app réunit les réseaux en une seule liste d’arrêts et de lignes (`src/data.ts`). Les arrêts d’un autre réseau que le TEC portent son nom dans les favoris et les adresses (`stib:1234`).
-2. Temps réel : `src/realtime.ts` ne demande que `/v1/tec/…` au relais ; il faudra un flux par réseau.
-3. Textes et couleurs : l’app parle encore du « TEC » à plusieurs endroits, et un arrêt ou une ligne n’affiche pas son réseau.
+### Plusieurs réseaux
+
+Pour mettre les trois réseaux sur `halte.norlide.com` : publier d’abord le Worker `halte-live` (« Direct du site officiel »), vérifier que `https://halte.norlide.com/v2/stib/alert` répond, puis fusionner dans `main`. Dans l’ordre inverse, rien ne casse : la STIB et De Lijn n’ont que leurs horaires en attendant. Pour revenir en arrière : annuler la fusion ; les favoris sont gardés.
+
+`version.json` liste les réseaux publiés. L’app n’affiche que ceux choisis (`localStorage`, `letec.networks`), et un réseau désactivé ne télécharge rien. Tant que rien n’est choisi : tous, ou aucun avec l’économiseur de données. Chaque réseau affiché est téléchargé en entier après la carte (`syncOffline` dans `main.ts`), sauf avec l’économiseur. L’app s’ouvre alors sur la page « Réseaux », et les véhicules sont cachés au départ. Avec un seul réseau publié, rien ne change à l’écran. Un arrêt hors du TEC porte son réseau dans les favoris et les adresses (`stib:1234`).
+
+- `tools/build_data.py` : `NETWORKS` décrit chaque réseau (GTFS, préfixes, forme des identifiants). Sans `--network`, seul le TEC est construit ; GitHub construit les trois, pour `halte.norlide.com` comme pour le site de test.
+- `src/networks.ts` : choix, régions et mentions légales. `src/tables.ts` et `src/live.ts` : lecture du direct.
+- `server/networks/` : relais du direct des trois réseaux, qui n’envoie que ce qui a changé. Il lit celui du TEC (`server/cloudflare`) sans le modifier. Tout est décrit dans [docs/temps-reel.md](../docs/temps-reel.md), avec quoi faire si une API change.
+
+### Direct du site officiel
+
+Le Worker `halte-live` (`server/networks/wrangler.live.toml`) répond à `https://halte.norlide.com/v2/*`, et `https://halte.norlide.com/v1/status` dit comment il va. Il a le même code que le site de test, mais son propre cache, ses propres secrets et son propre compte d’appels : un essai sur le site de test ne peut pas le casser. Le workflow « Direct du site officiel » (`.github/workflows/direct.yml`) le publie depuis `main` seulement, quand `server/networks/` change et que ses tests passent.
+
+À régler une fois, avant la première fusion dans `main` :
+
+1. Le même jeton que pour le site de test (ci-dessous, étapes 1 et 2), dans `CLOUDFLARE_NETWORKS_API_TOKEN`, puis `npm run publish:live`, depuis un ordinateur connecté à Cloudflare.
+2. **Cloudflare → Workers et Pages → `halte-live` → Paramètres → Variables et secrets** : les secrets `BMC_API_KEY` et `DELIJN_API_KEY`, les mêmes que pour `halte-test`. Sans le premier, le relais n’a droit qu’à 80 appels par jour.
+
+### Site de test
+
+`https://halte-test.norlide.com/` montre le TEC, la STIB et De Lijn. C’est un Worker Cloudflare à part (`halte-test`, `server/networks/wrangler.toml`), à part de ceux de `halte.norlide.com` : rien de ce qui y est publié ne touche le site officiel. Le workflow « Horaires du site de test » (`.github/workflows/horaires-test.yml`) télécharge chaque nuit les trois GTFS et remet en ligne la tête de la branche `test/stib-delijn`, ou de `main` quand cette branche n’existe plus.
+
+- Un réseau injoignable (après trois essais), illisible ou sans service à venir garde ses horaires en ligne ; les autres sont mis à jour, puis le workflow échoue pour que GitHub prévienne. Si aucun n’est nouveau, ou si le site lui-même est illisible à ce moment-là, rien n’est publié.
+- De Lijn numérote ses services autrement d’une archive à l’autre : `tools/build_data.py` les nomme d’après leurs jours (`renumbered`), pour que les lignes inchangées gardent leur fichier.
+
+À régler une fois :
+
+1. **Cloudflare → Mon profil → Jetons API** : un jeton du modèle « Modifier Cloudflare Workers », limité à ce compte et à la zone `norlide.com` (le Worker `halte-test` a un domaine personnalisé et un Durable Object).
+2. **GitHub → Settings → Secrets and variables → Actions** : ce jeton dans `CLOUDFLARE_NETWORKS_API_TOKEN`. `CLOUDFLARE_ACCOUNT_ID` sert déjà au site officiel.
+3. Le fichier du workflow doit être sur `main` : GitHub ne lance les horaires, et le bouton **Run workflow**, que depuis la branche par défaut. Ce fichier seul ne change rien à `halte.norlide.com`.
+
+À la main, depuis un ordinateur :
+
+```sh
+npm run data:test     # télécharge les trois GTFS, écrit public/data (ignoré par Git)
+npm run publish:test  # construit le site et le met en ligne
+```
+
+Sous Windows, remplacer `python3` par `python`.
+
+Le direct y est toujours actif, comme sur le site officiel. Le relais de la STIB et de De Lijn est indépendant de celui du TEC. Il a sa propre copie de la clé Belgian Mobility, le secret `BMC_API_KEY` du Worker `halte-test` : 8 appels par minute et 200 par jour au plus, soit environ 50 minutes de direct de la STIB, car le site officiel utilise la même clé. Ensuite, la STIB suit l’horaire jusqu’à ce que des appels se libèrent ; le TEC et De Lijn restent en direct. Avec une clé à lui, augmenter `BMC_DAILY_CALLS` dans `server/networks/wrangler.toml`. Sans clé, 80 par jour.
+
+Les trajets de De Lijn viennent de sa propre API (`data.delijn.be`, produit « De Lijn GTFS Realtime ») quand le secret `DELIJN_API_KEY` est là : ils ne comptent alors plus dans le quota de Belgian Mobility, qui prend le relais si cette API échoue ou nomme les trajets autrement que l’horaire. Elle donne aussi la position des véhicules. Cadences, format et limites : [docs/temps-reel.md](../docs/temps-reel.md). Les perturbations restent chez Belgian Mobility. `/v1/status` dit d’où vient la dernière réponse, avec le nombre de trajets et de positions de véhicules reçus.
 
 ## Limites connues
 
-- Itinéraires : bus TEC seulement, jusqu’à 4 correspondances (dans un rayon de 300 m), calculés sur les horaires théoriques ; les retards en direct s’affichent à côté.
+- Un véhicule de De Lijn sans position connue est placé entre deux arrêts avec son retard en direct (anneau vert), ou d’après l’horaire seul (horloge). La STIB ne donne que des temps d’attente, que l’app rapproche des horaires. Le retard d’un véhicule de la STIB est celui du passage annoncé à son prochain arrêt : le plus proche de l’arrêt est le premier annoncé.
+- Itinéraires, en détail (calcul, réglages, expériences et mode opératoire) : [docs/algorithme-itineraires.md](../docs/algorithme-itineraires.md).
+- Itinéraires : réseaux affichés seulement, jusqu’à 6 correspondances (500 m à pied au plus entre deux arrêts). Pour un départ dans les deux heures, le calcul part des bus tels qu’ils roulent (`src/ontime.ts`) : retards, suppressions, et position GPS des bus du TEC sans prévision ou dont l’annonce est vide (un bus suivi sur cinq le 30 décembre 2026). Au-delà du dernier arrêt annoncé, le même retard est supposé.
+- Correspondances risquées (`src/risk.ts`) : la chance de rater une correspondance, et le trajet entier, est calculée bus après bus. Un bus parti en retard est plus facile à attraper, mais son retard, et celui pris en route, passent à la correspondance suivante. Avertissement à partir d’une fois sur quatre (pour une correspondance ou pour tout le trajet), ou d’une sur dix si le trajet suivant fait perdre 30 min ou n’existe pas ; jamais si la rater coûte moins de 5 min.
+- Départ conseillé (`readyAt` dans `src/risk.ts`) : un bus annoncé en retard en rattrape souvent une partie. L’heure d’être au premier arrêt précède donc l’heure annoncée de 1 min (départ dans moins de 5 min), 2 (15), 4 (30) ou 6 (au-delà), jamais avant l’horaire. Pour la STIB, l’horaire est gardé : ses retards sont trop souvent ceux d’un autre véhicule de la ligne. Marges choisies sur le seul 10 décembre 2026, semblables sur deux moitiés des lignes, puis contrôlées sur trois autres jours (ci-dessous).
+- Le premier véhicule compte dans le risque, le voyageur étant à l’arrêt 2 min avant l’heure conseillée. Rejeu du 10 décembre 2026 avec le direct archivé (1 168 recherches, avant → après) : premier véhicule raté 7,2 → 5,1 %, au moins un véhicule raté ou supprimé 25,2 → 22,9 %, arrivée 1 min plus tôt en moyenne (écarts plafonnés à 60 min). Contrôle sur trois jours tirés au hasard et jamais utilisés (15 octobre, 1er novembre et 1er décembre 2026, 859 recherches) : 4,7 → 3,8 %, 20,0 → 19,0 %, arrivée inchangée ; risque annoncé 19 %, réel 19 %. Le gain y est donc plus petit.
+- Choix des itinéraires (`src/planner.ts`) : « Recommandé » classe selon l’heure d’arrivée moyenne, en comptant pour chaque correspondance ratée le meilleur trajet de rattrapage depuis l’arrêt, toutes lignes confondues. S’y ajoutent l’incertitude, le risque, 5 min par correspondance et 0,5 min par minute à pied. Ne sont pas montrés : un trajet plus souvent raté que réussi quand un bien plus sûr arrive presque aussi tôt, un trajet battu de loin par un autre, deux correspondances de plus sans rien y gagner. « Arriver à » compte les arrivées en retard.
+- Réglage de ce choix : 4 382 recherches sur dix vraies journées de 2026, chaque trajet suivi avec les passages réels. Sur les 1 567 des cinq jours gardés pour le contrôle, face à l’ancien classement : arrivée 2,4 min plus tôt en moyenne, 21 % de correspondances ratées au lieu de 27 %, un trajet sur vingt en retard de plus de 56 min au lieu de 67. Dans ce contrôle, le direct est reconstitué (retard au dernier arrêt desservi, gardé jusqu’au bout).
+- Retards mesurés (`src/delays.ts`) : statistiques seulement, par réseau, type de véhicule et moment (pointe, journée, soir), tirées d’environ 35 millions de passages d’août 2025 à décembre 2026 (un jour sur onze ; un sur vingt-deux pour le TEC avant octobre 2026 ; De Lijn depuis novembre 2025). Source : MobilityTwin.Brussels (ULB), dont aucune donnée brute n’est reprise. L’erreur du direct de la STIB vient d’une seule soirée enregistrée (30 décembre 2026), élargie pour la pointe. Contrôle sur 39 000 voyages reconstitués, des jours mis de côté : 17,2 % de ratés annoncés, 15,5 % réels.
 - Pas de tracé officiel des lignes (`shapes.txt`, trop lourd à envoyer au navigateur) : la carte relie les arrêts, une couleur par bus.
 - Le suivi d’itinéraire et l’alerte avant l’arrêt ne marchent que page ouverte (l’écran reste allumé) ; pas de rappel de départ : sur le web, il faudrait un serveur Web Push.
 - Le flux des infos trafic pèse environ 2 Mo : il n’est chargé qu’à l’ouverture de l’onglet.

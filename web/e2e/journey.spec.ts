@@ -37,3 +37,28 @@ test("arrive by: the latest departures first", async ({ page }) => {
   await page.getByLabel("Date et heure").fill("2026-12-14T12:00");
   await expect(page.locator("#view")).toContainText("Pour arriver au plus tard");
 });
+
+test("late in the evening: the journeys of the next day say so, those of the day asked for do not", async ({ page }) => {
+  await open(page);
+  // The last line 1 of Monday leaves Gosselies at 23:45; the next ones on Tuesday from 05:00.
+  await page.clock.setFixedTime(new Date("2026-12-14T22:35:00Z"));
+  await page.goto("./#j/0~GOS1/3~CGS1");
+  await page.reload();
+  const journeys = page.locator("#view details.journey");
+  await expect(journeys.filter({ hasText: /23:4\d →/ }).first()).toBeVisible();
+  await expect(journeys.filter({ hasText: /23:4\d →/ }).first().locator(".other-day")).toHaveCount(0);
+  const next = journeys.filter({ hasText: /0[5-9]:\d\d →/ });
+  await expect(next.first().locator(".other-day")).toHaveText("Demain");
+  for (const journey of await next.all()) await expect(journey.locator(".other-day")).toHaveText("Demain");
+});
+
+test("a later date asked for: the day after it is named by its date", async ({ page }) => {
+  await open(page, "#j/0~GOS1/3~CGS1");
+  await page.getByLabel("Heure du trajet").selectOption("at");
+  await page.getByLabel("Date et heure").fill("2026-12-16T23:58");
+  const first = page.locator("#view details.journey").first();
+  await expect(first.locator(".other-day")).toHaveText("Jeudi 17 décembre");
+  // Above the times, on the same left edge.
+  const left = (part: string) => first.locator(part).first().evaluate(e => { const r = document.createRange(); r.selectNodeContents(e); return Math.round(r.getBoundingClientRect().left); });
+  expect(Math.abs(await left(".other-day") - await left("summary b"))).toBeLessThanOrEqual(2);
+});

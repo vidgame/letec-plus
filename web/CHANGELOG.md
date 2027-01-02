@@ -4,6 +4,40 @@
 
 - L’app existe aussi en anglais et en néerlandais. Elle s’ouvre dans la langue du navigateur, et les réglages permettent d’en changer. Les noms des arrêts, des lignes et des destinations, et les infos trafic, restent ceux du TEC.
 - L’accueil et la page de confidentialité existent aussi en néerlandais.
+- Nouvelle page d’accueil : le TEC, la STIB et De Lijn sur une seule carte. Ses captures montrent l’app dans la langue de la page, sur téléphone et sur ordinateur.
+- Le titre et la présentation de l’app citent les trois réseaux, et plus seulement les bus en Wallonie.
+- Dans Google, l’accueil se présente pour toute la Belgique : bus, tram et métro du TEC, de la STIB et de De Lijn.
+- Itinéraires : jusqu’à 6 correspondances au lieu de 4, et jusqu’à 500 m à pied entre deux arrêts. Pour un départ proche, ils tiennent compte des retards et des suppressions en direct : un bus en retard peut encore être proposé, une correspondance déjà manquée ne l’est plus. À arrivée égale, « Recommandé » ne fait plus partir des heures trop tôt.
+- « Recommandé » tient compte des correspondances ratées : il compare l’heure où l’on arrive vraiment en moyenne, trajet de rattrapage compris. Un trajet le plus souvent raté n’est plus montré quand un plus sûr arrive presque aussi tôt, ni un trajet bien plus long ou avec bien plus de correspondances pour un peu de sûreté. L’ordre suit le direct. « Arriver à » évite les trajets qui arrivent souvent en retard.
+- Quand le premier bus d’un itinéraire est annoncé en retard, l’heure de départ conseillée garde une marge : il peut rattraper une partie de son retard. L’heure annoncée du bus reste affichée.
+- Un itinéraire qui part un autre jour que celui demandé le dit : « Demain » ou la date, au-dessus de l’heure.
+- Le risque d’un itinéraire compte aussi son premier bus, même sans correspondance.
+- Une correspondance risquée dit aussi l’heure d’arrivée par une autre ligne, quand c’est plus rapide que le bus suivant.
+- Plus de bus du TEC en direct : quand son annonce est vide, le retard vient de sa position GPS.
+- « Lancer le suivi » est visible dès la liste des itinéraires, sous le premier, et en haut de chaque itinéraire ouvert. Plus de 6 h avant le départ, l’app dit quand il sera possible.
+- Correspondances risquées signalées avant qu’il soit trop tard : combien de fois elles sont ratées, sur tout le trajet et d’après plus d’un an de retards réels (heure de pointe, type de véhicule, retard qui s’accumule), le bus suivant et le temps perdu, et un trajet plus sûr quand il y en a un. Pendant le suivi, une alerte et « Chercher un autre trajet ».
+- Recherche d’itinéraires environ quatre fois plus rapide, pour les mêmes trajets.
+- Mauvais signal : quand un chargement traîne, l’app le dit et propose de réessayer, au lieu d’attendre sans fin. Une recherche tapée avant la fin du chargement n’est plus perdue.
+- Métros et trams se repèrent d’un coup d’œil : une plaque « M » bleue ou un tram sur fond vert devant le numéro, dans les listes, les filtres et les itinéraires. Sur la carte, les métros sont un « M », les trams sont verts et les stations de métro ont leur « M ».
+- Départs, lignes et itinéraires s’affichent de nouveau sur les téléphones Android 5.
+- Quand un retard fait rater une correspondance, le bus suivant proposé, ou l’autre trajet, part toujours après votre arrivée à l’arrêt : un bus déjà parti n’est plus annoncé.
+- La carte prend moins de place sur l’appareil : environ 40 % de moins par morceau, une seule version de chacun, et 100 Mo au plus. Un endroit déjà vu n’est retéléchargé qu’au bout d’un mois, au lieu de chaque semaine : une rue modifiée peut donc y apparaître un mois plus tard. Sans réseau, il reste affiché même au-delà.
+- Les véhicules de De Lijn sont montrés à leur vraie position, actualisée toutes les 20 secondes.
+- Vus de près, les véhicules glissent d’une position à l’autre au lieu de sauter.
+- Le direct utilise bien moins de données mobiles, surtout celui du TEC : l’app ne reçoit plus que ce qui a changé.
+- Sans le direct, les véhicules de la STIB et de De Lijn restent sur la carte, placés d’après l’horaire. C’est aussi le cas quand leurs positions datent de plus de trois minutes.
+- Hors ligne, les horaires de tous les réseaux affichés sont là dès la première visite, et plus seulement ceux du TEC. Avec l’économiseur de données, rien n’est téléchargé d’avance.
+- Sur ordinateur aussi, les trois réseaux sont affichés d’office : un trajet de Gand à Bruxelles se trouve sans rien activer. Un choix déjà fait est gardé.
+- Sur ordinateur, la première carte montre la Belgique avec ses véhicules, et plus une vue trop lointaine pour en afficher.
+- Une adresse qui n’existe pas affiche une page qui ramène à l’accueil ou à l’app, au lieu d’une page blanche.
+- Sur la carte, chaque véhicule dit d’où vient sa position : point vert quand elle est en direct, anneau vert quand elle est calculée d’après son retard, horloge quand elle suit l’horaire seul. La légende s’ouvre sous « Véhicules », et la page d’un trajet le dit aussi. Dès que l’on voit une ville, les minutes de retard s’affichent sous le numéro.
+- Quand une ligne de métro est affichée, ses stations restent des « M » lisibles, et aucune ne disparaît derrière les numéros des véhicules.
+- Sur téléphone, les pages défilent sans à-coups : la carte ne se redessine plus pendant que l’on fait défiler, ni derrière une page qui la cache. La page ne remonte plus toute seule en haut quand les données en direct arrivent.
+- La carte glisse sans à-coups, même à gestes rapides : les véhicules ne sont recalculés qu’une fois la carte immobile, et plusieurs fois plus vite.
+- Un zoom à deux doigts rapide n’est plus coupé quand le téléphone est occupé.
+- La STIB et De Lijn, à activer dans « Réseaux », avec leurs horaires, leurs retards, leurs véhicules et leurs perturbations. Chaque réseau a sa forme sur la carte, et ses bus leur couleur ; les métros de Bruxelles ont la couleur officielle de leur ligne. On choisit ceux à afficher ; un réseau désactivé ne télécharge rien, et la recherche propose de l’activer.
+- Moins de données à télécharger : environ 40 % de moins pour les lignes de la STIB et de De Lijn, 10 % pour celles du TEC.
+- Les horaires du TEC, de la STIB et de De Lijn se mettent à jour seuls chaque nuit. Si un réseau ne répond pas, ses horaires précédents restent en ligne.
 
 ## Version 1.2.1 bêta 2
 

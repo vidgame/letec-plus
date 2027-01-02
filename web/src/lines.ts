@@ -22,6 +22,14 @@ const ZONES: Record<string, [prefix: RegExp, zone: Zone][]> = {
     [/^N/, { slug: "namur", name: "Namur" }],
     [/^X/, { slug: "luxembourg", name: "Luxembourg" }],
   ],
+  // De Lijn numbers its lines province by province. The STIB's numbers are unique.
+  delijn: [
+    [/^1/, { slug: "antwerpen", name: "Antwerpen" }],
+    [/^2/, { slug: "oost-vlaanderen", name: "Oost-Vlaanderen" }],
+    [/^3/, { slug: "vlaams-brabant", name: "Vlaams-Brabant" }],
+    [/^4/, { slug: "limburg", name: "Limburg" }],
+    [/^5/, { slug: "west-vlaanderen", name: "West-Vlaanderen" }],
+  ],
 };
 
 /** The line's id without its network nor the edition of its timetable, which changes with each one: "L0008". */
