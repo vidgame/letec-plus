@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Horaires des bus TEC en direct et hors ligne | %APP_NAME%</title>
-  <meta name="description" content="Prochains départs des bus TEC, retards en direct, véhicules sur la carte, itinéraires et horaires sans réseau. Gratuit, sans compte. Application non officielle.">
+  <title>Bus, tram et métro en Belgique : TEC, STIB, De Lijn | %APP_NAME%</title>
+  <meta name="description" content="Horaires et bus en direct du TEC, de la STIB et de De Lijn, partout en Belgique : prochains départs, retards, itinéraires et carte. Gratuit, non officiel.">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#3154c9">
   <meta name="referrer" content="same-origin">
@@ -23,8 +23,8 @@
   </script>
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="%APP_NAME%">
-  <meta property="og:title" content="Où est votre bus TEC ?">
-  <meta property="og:description" content="Prochains départs, retards en direct, véhicules sur la carte et horaires sans réseau, partout en Wallonie.">
+  <meta property="og:title" content="TEC, STIB et De Lijn sur une seule carte">
+  <meta property="og:description" content="Prochains départs, retards en direct, itinéraires et horaires sans réseau, partout en Belgique.">
   <meta property="og:url" content="%SITE_URL%">
   <meta property="og:image" content="%SITE_URL%img/partage.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -32,7 +32,7 @@
   <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="preload" href="/fonts/overpass.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./style.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"%APP_NAME%","url":"%SITE_URL%","inLanguage":"fr"}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"%APP_NAME%","url":"%SITE_URL%","inLanguage":"fr"},{"@type":"WebApplication","name":"%APP_NAME%","description":"Bus, trams et métros en Belgique : TEC, STIB et De Lijn","url":"%APP_URL%","image":"%APP_URL%icon-512.png","applicationCategory":"TravelApplication","operatingSystem":"Any","inLanguage":["fr","en","nl"],"isAccessibleForFree":true,"offers":{"@type":"Offer","price":0,"priceCurrency":"EUR"},"areaServed":{"@type":"Country","name":"Belgique"}}]}</script>
 </head>
 <body>
   <a class="skip" href="#contenu">Aller au contenu</a>
@@ -44,30 +44,23 @@
     </header>
     <section aria-labelledby="titre">
     <div class="pitch">
-      <h1 id="titre">Où est votre bus TEC&nbsp;?</h1>
-      <p>%APP_NAME% montre les prochains départs, les retards et les bus sur la carte, partout en Wallonie. C’est gratuit, sans compte, et les horaires restent lisibles sans réseau.</p>
-      <a class="button" href="/app/?lang=fr">Voir les bus en direct</a>
-      <p class="independent">Application indépendante, non affiliée au TEC.</p>
+      <h1 id="titre">TEC, STIB et De&nbsp;Lijn sur une seule carte</h1>
+      <p>%APP_NAME% réunit les bus, les trams et les métros de toute la Belgique : où ils sont, quand ils passent et comment passer d’un réseau à l’autre. C’est gratuit et sans compte.</p>
+      <a class="button" href="/app/?lang=fr">Voir la carte en direct</a>
+      <p class="independent">Application indépendante, non affiliée au TEC, à la STIB ni à De Lijn.</p>
     </div>
-    <div class="view">
-      <svg id="carte" viewBox="0 0 1200 900" preserveAspectRatio="xMaxYMid slice" role="img" aria-label="Carte de Namur dans %APP_NAME%, animée : des bus roulent dans les rues avec leur numéro de ligne.">
-        <defs>
-          <g id="bus"><circle r="15"/><path transform="translate(-9.6 -9.6) scale(.8)" d="M4,16c0,0.88 0.39,1.67 1,2.22V20c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1h8v1c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1.78c0.61,-0.55 1,-1.34 1,-2.22V6c0,-3.5 -3.58,-4 -8,-4s-8,0.5 -8,4v10zM7.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5S6.67,14 7.5,14s1.5,0.67 1.5,1.5S8.33,17 7.5,17zM16.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5zM18,11H6V6h12v5z"/></g>
-          <path id="rue-A" d="M1210 397L1184 406L1168 416L1138 436L1122 449L1019 526L1008 530L998 530L994 532L989 540L990 536L985 518L906 400L902 391L902 384L888 373L881 361L877 358L859 332L846 305L781 213L777 216L781 213L777 209L746 191L606 151L536 125L527 124L367 141L345 142L345 144L351 148L352 153L348 161L342 162L332 159L313 147L290 159L250 186L243 191L242 193L184 230L176 233L174 231L170 231L167 234L168 239L164 245L158 249L40 327L25 334L17 334L14 335L12 338L12 345"/>
-          <path id="rue-B" d="M463 901L484 839L503 804L494 801L490 798L488 796L485 787L487 775L496 763L508 737L521 719L598 623L671 547L677 532L678 522L682 524L687 524L700 528L706 532L713 540L714 542L712 548L648 607L608 636L584 657L572 675L536 739L572 675L584 657L608 636L648 607L712 548L714 542L713 540L709 535L700 528L692 519L692 514L700 506L707 501L715 499L732 499L740 497L743 495L745 489L746 464L754 459L759 457L773 458L773 452L778 449L790 453L806 454L818 452L831 446L856 424L886 392L890 385L879 364L877 358L859 332L846 305L781 213L777 216L781 213L768 203L746 191L606 151L536 125L527 124L500 127"/>
-          <path id="rue-C" d="M1057 886L1036 880L872 823L851 813L844 809L776 749L729 711L717 708L699 712L664 708L650 704L584 657L608 636L648 607L712 548L714 542L713 540L709 535L700 528L692 519L692 514L700 506L707 501L715 499L732 499L740 497L743 495L745 489L746 464L756 458L773 458L773 452L778 449L790 453L806 454L818 452L831 446L856 424L886 392L890 385L879 364L877 358L859 332L846 305L781 213L777 216L781 213L768 203L746 191L606 151L536 125L527 124L500 127"/>
-          <path id="rue-E" d="M735 1L721 28L864 90L905 107L930 116L991 125L1035 130L1194 113"/>
-        </defs>
-        <image href="/img/namur.webp" width="1200" height="900"/>
-        <g class="bus"><g><use href="#bus"/><text y="31">50</text></g><animateMotion dur="70s" begin="-22s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1;0" keyTimes="0;.03;.5;.53;1"><mpath href="#rue-E"/></animateMotion></g>
-        <g class="bus"><g><use href="#bus"/><text y="31">34</text></g><animateMotion dur="190s" begin="-24s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1;0" keyTimes="0;.03;.5;.53;1"><mpath href="#rue-B"/></animateMotion></g>
-        <g class="bus"><g><use href="#bus"/><text y="31">89</text></g><animateMotion dur="170s" begin="-21s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1;0" keyTimes="0;.03;.5;.53;1"><mpath href="#rue-C"/></animateMotion></g>
-        <g class="bus"><g><use href="#bus"/><text y="31">5</text></g><animateMotion dur="160s" begin="-14s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1;0" keyTimes="0;.03;.5;.53;1"><mpath href="#rue-A"/></animateMotion></g>
-        <g class="bus"><g><use href="#bus"/><text y="31">5</text></g><animateMotion dur="160s" begin="-122s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1;0" keyTimes="0;.03;.5;.53;1"><mpath href="#rue-A"/></animateMotion></g>
-      </svg>
-      <button id="pause" class="pause" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="if-on" d="M8 5v14M16 5v14"/><path class="if-off" d="M8 5l11 7-11 7z"/></svg><span></span></button>
+    <div class="networks">
+      <!-- The legend of the map below: the icons are those of the vehicles in the app (src/map.ts). -->
+      <ul aria-label="Les réseaux">
+        <li class="tec"><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="18"/><path class="glyph" transform="translate(10.6 10.6) scale(.95)" d="M4,16c0,0.88 0.39,1.67 1,2.22V20c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1h8v1c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1.78c0.61,-0.55 1,-1.34 1,-2.22V6c0,-3.5 -3.58,-4 -8,-4s-8,0.5 -8,4v10zM7.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5S6.67,14 7.5,14s1.5,0.67 1.5,1.5S8.33,17 7.5,17zM16.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5zM18,11H6V6h12v5z"/></svg><p><b>TEC</b> Wallonie<small>Bus, métro de Charleroi, tram de Liège</small></p></li>
+        <li class="stib"><svg viewBox="0 0 44 44" aria-hidden="true"><rect x="5" y="5" width="34" height="34" rx="9"/><path class="glyph" transform="translate(10.6 10.6) scale(.95)" d="M4,16c0,0.88 0.39,1.67 1,2.22V20c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1h8v1c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1.78c0.61,-0.55 1,-1.34 1,-2.22V6c0,-3.5 -3.58,-4 -8,-4s-8,0.5 -8,4v10zM7.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5S6.67,14 7.5,14s1.5,0.67 1.5,1.5S8.33,17 7.5,17zM16.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5zM18,11H6V6h12v5z"/></svg><p><b>STIB</b> Bruxelles<small>Métro, tram et bus</small></p></li>
+        <li class="lijn"><svg viewBox="0 0 44 44" aria-hidden="true"><path d="M41 22 31.5 38.5H12.5L3 22 12.5 5.5H31.5z"/><path class="glyph" transform="translate(10.6 10.6) scale(.95)" d="M4,16c0,0.88 0.39,1.67 1,2.22V20c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1h8v1c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1.78c0.61,-0.55 1,-1.34 1,-2.22V6c0,-3.5 -3.58,-4 -8,-4s-8,0.5 -8,4v10zM7.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5S6.67,14 7.5,14s1.5,0.67 1.5,1.5S8.33,17 7.5,17zM16.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5zM18,11H6V6h12v5z"/></svg><p><b>De Lijn</b> Flandre<small>Bus et tram</small></p></li>
+      </ul>
     </div>
-    <svg class="edge" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M100 0 0 100"/></svg>
+    <figure class="country">
+      <picture><source media="(max-width: 600px)" srcset="/img/pays-fr.webp" width="780" height="1688"><img src="/img/carte-fr.webp" width="2150" height="1500" fetchpriority="high" alt="La carte de %APP_NAME% avec les trois réseaux : les bus de De Lijn en jaune sur la Flandre, ceux de la STIB en orange à Bruxelles, ceux du TEC en bleu nuit sur la Wallonie."></picture>
+      <figcaption>Un samedi à 11 h 41 : 1 841 véhicules envoient leur position dans tout le pays.</figcaption>
+    </figure>
     </section>
   </div>
 
@@ -76,35 +69,50 @@
     <div class="track" aria-hidden="true"><svg class="rider" viewBox="-17 -17 34 34"><circle r="15"/><path transform="translate(-9.6 -9.6) scale(.8)" d="M4,16c0,0.88 0.39,1.67 1,2.22V20c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1h8v1c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1.78c0.61,-0.55 1,-1.34 1,-2.22V6c0,-3.5 -3.58,-4 -8,-4s-8,0.5 -8,4v10zM7.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5S6.67,14 7.5,14s1.5,0.67 1.5,1.5S8.33,17 7.5,17zM16.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5zM18,11H6V6h12v5z"/></svg></div>
     <section class="stop">
       <div class="text">
-        <h2>Avant de partir</h2>
-        <p>Tapez un départ et une arrivée : une adresse, un commerce ou un arrêt. %APP_NAME% compare les trajets en bus, jusqu’à quatre correspondances, pour partir maintenant ou arriver à l’heure voulue.</p>
-        <p>Ici, Dinant – Namur avec la ligne 433, le long de la Meuse.</p>
-      </div>
-      <div class="scene pair">
-        <img class="tall" src="/img/meuse.webp" width="780" height="1414" loading="lazy" alt="Le trajet de Dinant à Namur tracé en bleu sur la carte, le long de la Meuse.">
-        <img class="over" src="/img/trajets.webp" width="716" height="790" loading="lazy" alt="Cinq trajets proposés de Dinant à Namur, dont le 433 direct de 13 h 20, arrivée à 14 h 12.">
-      </div>
-    </section>
-
-    <section class="stop">
-      <div class="text">
-        <h2>À l’arrêt</h2>
-        <p>Cherchez un arrêt ou affichez ceux autour de vous. Les départs des trois prochaines heures s’affichent avec leur quai, et le retard en direct quand le TEC le publie.</p>
-        <p>Touchez un départ pour voir tous les arrêts de la course, ou une ligne pour sa fiche horaire complète.</p>
+        <h2>Choisissez vos réseaux</h2>
+        <p>Un seul réseau ou les trois : ceux que vous désactivez ne téléchargent rien.</p>
+        <p>Sur téléphone, les trois sont affichés d’office. Sur ordinateur, l’app s’ouvre sur le TEC, et vous ajoutez la STIB et De Lijn dans « Réseaux ».</p>
       </div>
       <div class="scene phones deep">
-        <div class="phone back"><img src="/img/arret.webp" width="780" height="1688" loading="lazy" alt="Prochains départs à la gare des bus de Namur, avec le quai et l’attente en minutes."></div>
-        <div class="phone"><img src="/img/course.webp" width="780" height="1688" loading="lazy" alt="La course de la ligne 23 vers Spy : son tracé sur la carte et l’heure de passage à chaque arrêt."></div>
+        <div class="phone"><img src="/img/reseaux-fr.webp" width="780" height="1688" loading="lazy" alt="La page « Réseaux » : un interrupteur pour le TEC, un pour la STIB, un pour De Lijn."></div>
+      </div>
+    </section>
+
+    <section class="stop wide">
+      <div class="text">
+        <h2>Avant de partir</h2>
+        <p>Tapez un départ et une arrivée : une adresse, un commerce ou un arrêt. %APP_NAME% enchaîne les réseaux pour vous, jusqu’à six correspondances, et signale celles que l’on rate souvent.</p>
+        <p>Ici, de Waterloo au Jardin botanique de Meise : un bus TEC, le métro 6 de la STIB, puis un bus De Lijn.</p>
+      </div>
+      <div class="window"><img src="/img/pc-fr.webp" width="2160" height="1350" loading="lazy" alt="L’app sur ordinateur : à gauche les étapes du trajet, bus 365a, métro 6 puis bus R50, à droite son tracé sur la carte."></div>
+      <div class="scene pair">
+        <img class="tall" src="/img/trace.webp" width="1160" height="2000" loading="lazy" alt="Le trajet de Waterloo à Meise sur la carte, une couleur par véhicule : bleu, puis orange, puis vert.">
+        <img class="over" src="/img/liste-fr.webp" width="714" height="699" loading="lazy" alt="Deux trajets proposés. Le premier, de 13 h 35 à 15 h 06 : bus 365a, métro 6, bus R50.">
+      </div>
+    </section>
+
+    <section class="stop wide">
+      <div class="text">
+        <h2>À l’arrêt</h2>
+        <p>Cherchez un arrêt ou affichez ceux autour de vous. Les départs des trois prochaines heures s’affichent, avec le retard en direct quand le réseau le publie.</p>
+        <p>Touchez un départ pour voir tous les arrêts de la course, ou une ligne pour sa fiche horaire complète.</p>
+      </div>
+      <div class="scene phones three" role="group" tabindex="0" aria-label="Un arrêt de chaque réseau">
+        <div class="phone"><img src="/img/tec-fr.webp" width="780" height="1688" loading="lazy" alt="Prochains départs du TEC à la gare des bus de Namur."></div>
+        <div class="phone"><img src="/img/stib-fr.webp" width="780" height="1688" loading="lazy" alt="Prochains départs de la STIB à la gare du Midi, métros, trams et bus."></div>
+        <div class="phone"><img src="/img/delijn-fr.webp" width="780" height="1688" loading="lazy" alt="Prochains départs de De Lijn à Antwerpen Groenplaats, avec les retards."></div>
       </div>
     </section>
 
     <section class="stop">
       <div class="text">
-        <h2>Dans le bus</h2>
-        <p>Le suivi pas à pas vous prévient à l’approche de votre arrêt, tant que la page reste ouverte. Vous savez où descendre, même sur une ligne que vous ne connaissez pas.</p>
+        <h2>En route</h2>
+        <p>Le suivi pas à pas vous prévient à l’approche de votre arrêt, tant que la page reste ouverte. Vous savez où descendre, même dans une ville que vous ne connaissez pas.</p>
+        <p>En zoomant, chaque véhicule montre son numéro et son retard. La forme dit le réseau, le « M » un métro, le vert un tram.</p>
       </div>
-      <div class="scene phones">
-        <div class="phone"><img src="/img/suivi.webp" width="780" height="1688" loading="lazy" alt="Le suivi d’un trajet de Namur à Spy : l’arrêt où descendre, l’heure prévue et le nombre d’arrêts restants."></div>
+      <div class="scene phones deep">
+        <div class="phone back"><img src="/img/suivi-fr.webp" width="780" height="1688" loading="lazy" alt="Le suivi du trajet : l’arrêt où descendre, l’heure prévue et le nombre d’arrêts restants."></div>
+        <div class="phone"><img src="/img/ville-fr.webp" width="780" height="1688" loading="lazy" alt="Le centre de Bruxelles sur la carte : métros, trams et bus de la STIB, bus De Lijn et TEC."></div>
       </div>
     </section>
     </div>
@@ -112,7 +120,7 @@
     <section class="stop last">
       <div class="text">
         <h2>Là où il n’y a plus de réseau</h2>
-        <p>Tous les horaires du TEC tiennent dans environ 1&nbsp;Mo. Ils se téléchargent tout seuls à la première visite, puis seules les lignes modifiées se mettent à jour.</p>
+        <p>Tous les horaires des trois réseaux tiennent dans environ 2&nbsp;Mo. Ils se téléchargent tout seuls à la première visite, puis seules les lignes modifiées se mettent à jour.</p>
         <dl>
           <dt>Sur Android et sur ordinateur</dt><dd>Ouvrez l’app dans Chrome ou Edge, puis choisissez «&nbsp;Installer&nbsp;» dans le menu.</dd>
           <dt>Sur iPhone</dt><dd>Ouvrez l’app dans Safari, puis Partager et «&nbsp;Sur l’écran d’accueil&nbsp;».</dd>
@@ -135,9 +143,9 @@
     <section class="questions">
       <h2>Bon à savoir</h2>
       <div>
-        <details><summary>Est-ce l’application officielle du TEC&nbsp;?</summary><p>Non. %APP_NAME% est un projet indépendant, sans lien avec le TEC. Il utilise les horaires et le flux en temps réel que le TEC publie en données ouvertes.</p></details>
-        <details><summary>Quels transports sont couverts&nbsp;?</summary><p>Tout le réseau TEC en Wallonie : les bus, le métro de Charleroi et le tram de Liège. La STIB (Bruxelles) et De Lijn (Flandre) s’ajoutent dans la page « Réseaux » de l’app. Les trains n’y sont pas.</p></details>
-        <details><summary>Les retards sont-ils toujours exacts&nbsp;?</summary><p>Ils viennent du TEC et ne sont pas publiés pour tous les bus. Sans information en direct, %APP_NAME% affiche l’horaire prévu.</p></details>
+        <details><summary>Est-ce une application officielle&nbsp;?</summary><p>Non. %APP_NAME% est un projet indépendant, sans lien avec le TEC, la STIB ni De Lijn. Il utilise les horaires et les données en temps réel que ces réseaux publient en données ouvertes.</p></details>
+        <details><summary>Quels transports sont couverts&nbsp;?</summary><p>Le TEC en Wallonie, avec le métro de Charleroi et le tram de Liège, la STIB à Bruxelles et De Lijn en Flandre. Les trains n’y sont pas.</p></details>
+        <details><summary>Les retards sont-ils toujours exacts&nbsp;?</summary><p>Ils viennent des réseaux et ne sont pas publiés pour tous les véhicules. Sans information en direct, %APP_NAME% affiche l’horaire prévu.</p></details>
         <details><summary>Que faites-vous de ma position&nbsp;?</summary><p>Elle reste sur votre appareil. Vos favoris aussi. Quand vous cherchez une adresse, seul le texte tapé est envoyé au service de recherche Photon. Le service de cartes, lui, voit la zone affichée à l’écran. <a href="/confidentialite/">Tout le détail</a>.</p></details>
         <details><summary>Y a-t-il une version Android à télécharger&nbsp;?</summary><p>Oui, une application Android existe, encore sous l’ancien nom de %APP_NAME%, %ANDROID_APP_NAME%. Elle se télécharge <a href="https://github.com/vidgame/letec-plus/releases/latest">sur GitHub</a>.</p></details>
       </div>
@@ -147,31 +155,19 @@
   <section class="end" aria-labelledby="fin">
     <h2 id="fin">Le prochain bus est déjà en route.</h2>
     <a class="button" href="/app/?lang=fr">Ouvrir l’app</a>
-    <svg viewBox="0 0 400 60" preserveAspectRatio="none" aria-hidden="true"><path d="M0 60 400 0"/></svg>
+    <svg viewBox="0 0 400 60" preserveAspectRatio="none" aria-hidden="true"><path class="tec" d="M0 63 400 3"/><path class="stib" d="M0 69 400 9"/><path class="lijn" d="M0 75 400 15"/></svg>
   </section>
 
   <footer>
     <p>Une application <a href="https://norlide.com/">Norlide</a>, en version bêta. Le <a href="https://github.com/vidgame/letec-plus">code est public</a>, et vous pouvez y <a href="https://github.com/vidgame/letec-plus/issues">signaler un problème</a>.</p>
     <p>Cloudflare, qui héberge ce site, en compte les visites sans cookie ni script ajouté. <a href="https://norlide.com/legal/">Mentions légales et confidentialité</a>.</p>
     <p><a href="/confidentialite/">Confidentialité de l’app</a></p>
-    <p>Horaires : LETEC – Open Data, CC BY 4.0. Cartes : OpenFreeMap, © OpenMapTiles, données © OpenStreetMap. Captures du 28 décembre 2026. Les bus de la carte d’accueil sont une animation, pas leur position réelle.</p>
+    <p>Horaires : LETEC – Open Data, CC BY 4.0 ; STIB-MIVB et De Lijn, via Belgian Mobility. Cartes : OpenFreeMap, © OpenMapTiles, données © OpenStreetMap. Captures du 2 janvier 2027 : les véhicules du TEC et de De Lijn y sont en direct, ceux de la STIB placés d’après l’horaire.</p>
   </footer>
   <script>
     (() => {
-      const map = document.getElementById("carte"), pause = document.getElementById("pause"), network = document.getElementById("network");
-      // The buses of the opening map: stopped by the button, by the system's reduced motion, and once out of sight.
-      let wanted = !matchMedia("(prefers-reduced-motion: reduce)").matches, seen = true;
-      const apply = () => {
-        if (wanted && seen) map.unpauseAnimations(); else map.pauseAnimations();
-        pause.classList.toggle("off", !wanted);
-        pause.lastElementChild.textContent = wanted ? "Arrêter les bus" : "Faire rouler les bus";
-      };
-      pause.hidden = false;
-      pause.addEventListener("click", () => { wanted = !wanted; apply(); });
-      new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; apply(); }).observe(map);
-      apply();
       // The board: with the network the wait and the delay, without it the timetable.
-      const board = document.getElementById("board"), status = document.getElementById("status");
+      const network = document.getElementById("network"), board = document.getElementById("board"), status = document.getElementById("status");
       network.hidden = document.getElementById("try").hidden = false;
       network.addEventListener("click", () => {
         const on = network.getAttribute("aria-checked") !== "true";

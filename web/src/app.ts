@@ -5,13 +5,13 @@
 // Not tied to it, never rename: the "letec.*" storage keys and "letec-*" caches (favourites and offline timetables
 // would be lost), the relay address, the "letec" Worker.
 export const APP_NAME: string = "Halte";
-export const APP_TAGLINE: string = "Horaires de bus en Wallonie, application non officielle";
+export const APP_TAGLINE: string = "TEC, STIB et De Lijn, application non officielle";
 /** Title of the home page: browser tab and search results. */
-export const APP_TITLE: string = `${APP_NAME} : horaires de bus TEC en Wallonie`;
+export const APP_TITLE: string = `${APP_NAME} : horaires TEC, STIB et De Lijn en direct`;
 /** The languages of the site and the app; French first: its texts are the ones above. */
 export type Lang = "fr" | "en" | "nl";
-export const APP_TAGLINES: Record<Lang, string> = { fr: APP_TAGLINE, en: "Bus times in Wallonia, unofficial app", nl: "Bustijden in Wallonië, niet-officiële app" };
-export const APP_TITLES: Record<Lang, string> = { fr: APP_TITLE, en: `${APP_NAME}: TEC bus times in Wallonia`, nl: `${APP_NAME}: bustijden van TEC in Wallonië` };
+export const APP_TAGLINES: Record<Lang, string> = { fr: APP_TAGLINE, en: "TEC, STIB and De Lijn, unofficial app", nl: "TEC, MIVB en De Lijn, niet-officiële app" };
+export const APP_TITLES: Record<Lang, string> = { fr: APP_TITLE, en: `${APP_NAME}: live times for TEC, STIB and De Lijn`, nl: `${APP_NAME}: live vertrektijden van TEC, MIVB en De Lijn` };
 /** The public address, with its final "/": the presentation page (site/), and the one search engines keep. */
 export const SITE_URL: string = "https://halte.norlide.com/";
 /** The app itself, below the presentation page. The same build is also published alone on GitHub Pages. */

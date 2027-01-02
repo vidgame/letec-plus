@@ -1,6 +1,6 @@
 # Halte, site web (version candidate 1.2)
 
-*Horaires de bus en Wallonie, application non officielle.* Anciennement LETEC+, puis Interligne ; « Halte », compris en français comme en néerlandais, est un nom provisoire.
+*TEC, STIB et De Lijn, application non officielle.* Anciennement LETEC+, puis Interligne ; « Halte », compris en français comme en néerlandais, est un nom provisoire.
 
 Version web et PWA de l’application : carte, recherche d’arrêts, de lignes et d’adresses, prochains départs avec retards en direct (et les jours suivants quand rien ne passe bientôt), détail d’une course, véhicules en direct, itinéraires jusqu’à 6 correspondances avec tris et retards en direct, suivi pas à pas, repère par appui long sur la carte, fiches horaires par date et tous sens, infos trafic, favoris (arrêts, lignes, trajets), et horaires disponibles hors ligne.
 
@@ -40,7 +40,7 @@ Les trois pages de confidentialité décrivent ce que l’app garde sur l’appa
 Le site et l’app existent en français, en anglais et en néerlandais. Les noms des arrêts, des lignes et des destinations, et les infos trafic, restent ceux du TEC.
 
 - **App** : le texte français est écrit dans le code, `tr("Retour")`, et sert de clé à ses deux traductions dans `src/words.ts`. Un texte sans traduction ne compile pas ; un test signale celles qui ne servent plus. `{0}`, `{1}`… reçoivent les valeurs, et `trn` choisit le singulier ou le pluriel. `index.html` reste en français et `translatePage` (`src/i18n.ts`) le traduit au démarrage. La langue est celle choisie dans les réglages (`letec.lang`), sinon celle du navigateur, sinon l’anglais. `?lang=nl` la choisit aussi : les pages de présentation ouvrent l’app ainsi.
-- **Accueil et confidentialité** : une page par langue ; toute modification se fait dans les trois.
+- **Accueil et confidentialité** : une page par langue ; toute modification se fait dans les trois. Les captures de l’accueil (`site/public/img/<nom>-<langue>.webp`) aussi, prises sur le site de test avec les trois réseaux activés : `carte` et `pays` (le pays, ordinateur et téléphone), `pc`, `liste`, `reseaux`, `tec`, `stib`, `delijn`, `suivi`, `ville`. Leur date et l’heure de la carte sont écrites dans la page.
 - Les petites pages des adresses courtes (`/tec/liege/8`), dont les messageries affichent le titre, sont en français ; l’app qu’elles ouvrent est dans la langue du visiteur.
 
 `site/public/langue.js` ouvre la page dans la langue du navigateur (l’anglais s’il n’en a aucune des trois) et retient un choix fait par un clic (`data-lang`), dans le cookie `norlide_lang` commun à norlide.com. C’est le même fichier que sur norlide.com, Track et le portfolio : ne pas le modifier ici seulement.
@@ -101,7 +101,7 @@ Ne pas renommer : les clés `letec.*` du stockage local et les caches `letec-*` 
 | `nomap*.spec.ts` | le site marche sans WebGL2 et sans la bibliothèque de carte |
 | `identity.spec.ts` | nom, sous-titre et logo de l’app dans la page et le manifest, carte de l’app Android, adresse pour les moteurs de recherche |
 | `languages.spec.ts` | l’app en anglais et en néerlandais : aucun texte français oublié, noms des arrêts et des lignes intacts, choix dans les réglages, manifest |
-| `site.spec.ts` | page de présentation : textes, langue du visiteur, accessibilité, bus animés (arrêt, animations réduites), tableau sans réseau, confidentialité (trois langues, liens), anciens liens menés à l’app, relève de l’ancien service worker |
+| `site.spec.ts` | page de présentation : textes, langue du visiteur, accessibilité, les trois réseaux et leurs captures, tableau sans réseau, confidentialité (trois langues, liens), anciens liens menés à l’app, relève de l’ancien service worker |
 | `deploy.spec.ts` | l’app ouverte pendant une mise en ligne, un fichier manquant quelques secondes : elle se répare seule |
 | `update.spec.ts` | nouveaux horaires ou nouvelle version publiés pendant que la page reste ouverte ; seule la ligne modifiée est téléchargée ; connexion perdue pendant une mise à jour |
 | `edge.spec.ts` | nuit sans bus, horaires arrivés à leur fin, adresses d’arrêt et de ligne gardées d’un ancien horaire, course supprimée, lien de trajet partagé, fiche horaire par jour, adresses inconnues |
