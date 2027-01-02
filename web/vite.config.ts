@@ -106,7 +106,7 @@ const site: UserConfig = {
   plugins: [appIdentity(SITE_FILES, join("site", "public")), contentSecurityPolicy()],
   // Not "assets": that name still leads old pages to the files of the app (site/public/_redirects).
   build: { outDir: "../dist-site", emptyOutDir: true, target: "es2022", assetsDir: "page",
-    rolldownOptions: { input: ["index.html", "en/index.html", "nl/index.html", "confidentialite/index.html", "en/privacy/index.html", "nl/privacy/index.html"].map(page => join("site", page)) } },
+    rolldownOptions: { input: ["index.html", "en/index.html", "nl/index.html", "confidentialite/index.html", "en/privacy/index.html", "nl/privacy/index.html", "404.html"].map(page => join("site", page)) } },
 };
 
 // Relative base: the same build works under /app/ or under /letec-plus/ on GitHub Pages.

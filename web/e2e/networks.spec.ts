@@ -114,18 +114,15 @@ test("a network chosen while the map is still loading does not lose the search",
   await expect(page.locator("#q")).toHaveValue("flagey");
 });
 
-test("the lines of the STIB vehicles on screen come from close by only, for their minutes late", async ({ page }) => {
+test("the times of the STIB vehicles on screen are asked for from close by only, for their minutes late", async ({ page }) => {
   const asked = await published(page, ["stib"]);
-  const lines = () => asked.filter(path => /\/data\/stib\/(?!index|stops)/.test(path)).length;
   await page.addInitScript(() => { if (!localStorage.getItem("letec.view")) localStorage.setItem("letec.view", JSON.stringify({ c: [4.3880, 50.8230], z: 12.5 })); });
   await open(page);
   await expect(page.locator("#live")).toContainText("1 véhicule en direct");
   await page.waitForTimeout(500);
-  const before = lines();
   expect(asked.some(path => path.endsWith("/v2/stib/trip-update"))).toBe(false);
   await page.locator(".maplibregl-ctrl-zoom-in").click();
   await expect.poll(() => asked.some(path => path.endsWith("/v2/stib/trip-update"))).toBe(true);
-  expect(lines()).toBeGreaterThan(before);
 });
 
 test("the live data of a network missing: its vehicles are placed from its timetable", async ({ page }) => {
@@ -137,6 +134,40 @@ test("the live data of a network missing: its vehicles are placed from its timet
   await expect.poll(() => page.locator("#vehicles-chip").getAttribute("title"), { timeout: 40_000 }).toMatch(/2 véhicules estimés/);
   await expect(page.locator("#live")).toHaveText("Direct indisponible · positions estimées");
   expect(asked.filter(path => path.startsWith("/v2/")).length).toBeGreaterThan(0);
+});
+
+test("positions of the STIB a few minutes old: its vehicles are placed from the timetable, not left out", async ({ page }) => {
+  await published(page, ["stib"]);
+  // The relay goes on sending its last reading for ten minutes; where a vehicle was is shown for three.
+  const old = { ...LIVE["stib/vehicle-position"] as { v: unknown[] }, t: T - 300 };
+  await page.route("**/v2/stib/vehicle-position*", route => route.fulfill({ contentType: "application/json", body: tablesOf([{ t: old.t, tables: tables.stibVehicles(old) }]) }));
+  await page.addInitScript(() => localStorage.setItem("letec.view", JSON.stringify({ c: [4.3880, 50.8230], z: 12 })));
+  await open(page);
+  await expect(page.locator("#vehicles-chip")).toHaveAttribute("title", /[1-9]\d* véhicules? (estimé|placé)/, { timeout: 15_000 });
+  await expect(page.locator("#vehicles-chip")).not.toHaveAttribute("title", /[1-9]\d* véhicules? en direct/);
+});
+
+test.describe("offline", () => {
+  test.use({ serviceWorkers: "allow" });
+  test("a first visit brings every network whole: stops never opened have their times without a connection", async ({ page, context }) => {
+    await answerOutside(context);
+    await context.route("**/data/version.json*", route => route.continue({ url: route.request().url().replace(/version\.json.*/, "version-networks.json") }));
+    await context.route(/\/v2\/(stib|delijn)\//, route => route.fulfill({ contentType: "application/json", body: sent(new URL(route.request().url()).pathname) }));
+    await page.goto("./");
+    await expect.poll(() => page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem("letec.offline.networks") ?? "{}")).sort()), { timeout: 20_000 }).toEqual(["delijn", "stib", "tec"]);
+    await page.goto("./#r");
+    await expect(page.getByText("Toutes les lignes sont disponibles hors ligne.")).toHaveCount(3);
+    await page.clock.setFixedTime(NOW);
+    await context.setOffline(true);
+    await context.route(/\/v[12]\//, route => route.abort("internetdisconnected"));
+    for (const [typed, network] of [["flagey", "stib"], ["sint-pietersstation", "delijn"]]) {
+      await page.goto("about:blank");
+      await page.goto("./");
+      await page.locator("#q").fill(typed);
+      await page.locator("#results a.row").first().click();
+      await expect(page.locator("#deps a.dep").first().locator(`.badge.net-${network}`)).toBeVisible();
+    }
+  });
 });
 
 test("live data is always on, for each network chosen, without a button for it", async ({ page }) => {
@@ -264,17 +295,16 @@ test("a favourite of a network turned off is said to be off, not gone", async ({
   await expect(page.locator(".gone-favs")).toContainText("Le réseau STIB est désactivé");
 });
 
-test("nothing chosen yet: every network and the vehicles on a phone, the TEC alone on a computer", async ({ page }, { project }) => {
-  const asked = await published(page, null);
+test("nothing chosen yet: every network and its vehicles, on a phone and on a computer", async ({ page }) => {
+  await published(page, null);
   await open(page);
   await expect(page.locator("#vehicles-chip")).toHaveAttribute("aria-pressed", "true");
   // The first map is close enough to see some.
-  if (project.name === "phone") await expect(page.locator("#live")).toContainText(/^\d+ véhicules? en direct/, { timeout: 15_000 });
+  await expect(page.locator("#live")).toContainText(/^\d+ véhicules? en direct/, { timeout: 15_000 });
   await page.goto("./#r");
   await expect(page.getByRole("checkbox", { name: "Afficher le réseau TEC" })).toBeChecked();
-  for (const name of ["STIB", "De Lijn"]) await expect(page.getByRole("checkbox", { name: `Afficher le réseau ${name}` })).toBeChecked({ checked: project.name === "phone" });
+  for (const name of ["STIB", "De Lijn"]) await expect(page.getByRole("checkbox", { name: `Afficher le réseau ${name}` })).toBeChecked();
   await expect(page.locator("#no-network")).toHaveCount(0);
-  if (project.name !== "phone") return expect(asked).toEqual([]);
   // One of them turned off: the others stay.
   await page.getByRole("checkbox", { name: "Afficher le réseau De Lijn" }).click();
   await expect.poll(() => page.evaluate(() => localStorage.getItem("letec.networks"))).toBe('["tec","stib"]');

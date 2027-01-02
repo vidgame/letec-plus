@@ -5,6 +5,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
+import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page } from "@playwright/test";
 import { SITE_URL } from "../src/app.ts";
 import { answerOutside, NOW, open } from "./helpers.ts";
@@ -20,7 +21,7 @@ test.beforeAll(async () => {
     const path = new URL(request.url!, "http://localhost").pathname;
     const isFile = (name: string) => existsSync(name) && statSync(name).isFile();
     let file = [path, `${path}.html`, `${path}/index.html`].map(name => join(site, name)).find(isFile), status = 200;
-    if (!file) { file = path.startsWith("/tec/") ? join(site, "tec/404.html") : undefined; status = 404; }
+    if (!file) { file = join(site, path.startsWith("/tec/") ? "tec/404.html" : "404.html"); status = 404; }
     response.writeHead(status, { "Content-Type": TYPES[extname(file ?? "")] ?? "application/octet-stream", "Cache-Control": "no-cache" });
     response.end(file ? readFileSync(file) : "");
   });
@@ -34,6 +35,19 @@ const line52 = async (page: Page) => {
   await expect(page.locator("#view h2 .badge")).toContainText("52");
   await expect(page).toHaveURL(`${root}tec/52`);
 };
+
+test("an address that does not exist says so, and leads back to the site", async ({ page }) => {
+  for (const path of ["nothing-here", "en/nothing-here", "app/nothing-here"]) {
+    expect((await page.goto(`${root}${path}`))!.status()).toBe(404);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Page introuvable");
+  }
+  expect(await page.content()).not.toMatch(/%[A-Z_]+%/);
+  // Its style comes from the root, however deep the address.
+  await expect(page.locator(".hero")).toHaveCSS("color", "rgb(255, 255, 255)");
+  expect((await new AxeBuilder({ page }).analyze()).violations.map(v => `${v.id}: ${v.help}`)).toEqual([]);
+  await page.getByRole("link", { name: "Aller à l’accueil" }).click();
+  await expect(page).toHaveURL(root);
+});
 
 test.describe("with the fixed clock", () => {
 test.beforeEach(({ page }) => page.clock.setFixedTime(NOW));

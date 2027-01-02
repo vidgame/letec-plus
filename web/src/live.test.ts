@@ -43,7 +43,7 @@ const serve = (...only: string[]) => {
 };
 
 test("only the networks chosen are read, and only they make a new timetable", async () => {
-  assert.deepEqual(chosenNetworks(), ["tec"]);
+  assert.deepEqual(chosenNetworks(), ["tec", "stib", "delijn"], "all of them until one is chosen");
   serve("tec");
   assert.deepEqual((await meta()).networks.map(n => n.id), ["tec"]);
   await stops();

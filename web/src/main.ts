@@ -1621,33 +1621,19 @@ async function workerInCharge() {
   return !!navigator.serviceWorker.controller;
 }
 
-/** Networks other than the TEC whose lines were all asked for, with the timetable kept: kept up to date from then on. */
+/** The networks whose lines are all on this device, with the timetable kept. */
 const FULL_KEY = "letec.offline.networks";
 const fullNetworks = () => stored<Record<string, string>>(FULL_KEY) ?? {};
+const isFull = (n: PublishedNetwork) => fullNetworks()[n.id] === n.index;
 
-/** The networks without live positions at the last check, and those without any twice in a row: the timetable is all there
- *  is to place their vehicles, and it comes whole. */
-let lacking = new Set<string>();
-const timetableOnly = new Set<string>();
-function checkLive() {
-  const now = new Set(publishedNetworks.map(n => n.id).filter(id => navigator.onLine && id !== TEC && !timetableOnly.has(id) && !fullNetworks()[id] &&
-    status("vehicle-position", id) && !lastVehicles.some(v => networkOfId(v.trip.routeId) === id)));
-  const still = [...now].filter(id => lacking.has(id));
-  lacking = now;
-  if (!still.length || offline.running) return;
-  still.forEach(id => timetableOnly.add(id));
-  syncOffline();
-}
-
-/** `extra`: another network to bring here whole. The lines of the others only come when they are opened, unless their live
- *  data is missing (checkLive). */
-async function syncOffline(manual = false, extra?: string) {
+/** Brings every line of the networks shown, without being asked unless data is to be saved. `only`: that network alone,
+ *  and those already here whole. */
+async function syncOffline(manual = false, only?: string) {
   if (offline.running) return;
   const shown = await version().then(v => v.networks, () => []);
-  let list = shown.filter(n => n.id === TEC || n.id === extra || timetableOnly.has(n.id) || fullNetworks()[n.id]);
-  if (!list.length && manual) list = shown;
+  const list = only ? shown.filter(n => n.id === only || fullNetworks()[n.id]) : shown;
   if (offline.running) return;
-  if (!manual && (saveData() || (shown.length && !list.length))) {
+  if (!manual && saveData()) {
     if (await offlineReady) await tidy().catch(() => {});
     return;
   }
@@ -1663,10 +1649,10 @@ async function syncOffline(manual = false, extra?: string) {
       await tidy();
       if (!complete) { offline.failed = true; return; }
       const { v } = await version();
-      const full = { ...fullNetworks(), ...Object.fromEntries(list.filter(n => n.id !== TEC).map(n => [n.id, n.index])) };
+      const full = { ...fullNetworks(), ...Object.fromEntries(list.map(n => [n.id, n.index])) };
       for (const id of Object.keys(full)) if (!shown.some(n => n.id === id)) delete full[id];
       try { localStorage.setItem(FULL_KEY, JSON.stringify(full)); } catch { /* private mode */ }
-      try { localStorage.setItem(OFFLINE_KEY, JSON.stringify(v)); } catch { /* private mode */ }
+      if (shown.every(n => full[n.id] === n.index)) try { localStorage.setItem(OFFLINE_KEY, JSON.stringify(v)); } catch { /* private mode */ }
     }
   } catch (error) {
     offline.failed = true;
@@ -1678,7 +1664,7 @@ async function syncOffline(manual = false, extra?: string) {
   }
 }
 // Another window of the site may finish the download: show it here too.
-window.addEventListener("storage", e => { if (e.key === OFFLINE_KEY) drawOffline(); });
+window.addEventListener("storage", e => { if (e.key === FULL_KEY || e.key === OFFLINE_KEY) drawOffline(); });
 
 /** Space the stored timetable takes on this device, as stored (gzipped). */
 async function timetableBytes() {
@@ -1695,12 +1681,12 @@ async function drawOffline() {
   drawNetworkOffline();
   const box = document.getElementById("offline");
   if (!box) return;
-  const v = await version().then(x => x.v, () => "");
+  const shown = await version().then(x => x.networks, () => []);
   if (!box.isConnected) return;
   if (offline.running) {
     const share = offline.total ? offline.done / offline.total : 0;
     box.innerHTML = `<p class="small">${tr("Téléchargement des horaires…")}${share ? ` ${Math.round(share * 100)} %` : ""}</p><progress max="1"${share ? ` value="${share}"` : ""}></progress>`;
-  } else if (v && stored<string>(OFFLINE_KEY) === v) {
+  } else if (shown.length && shown.every(isFull)) {
     const bytes = await timetableBytes();
     if (!box.isConnected) return;
     box.innerHTML = `<p class="small">${icon("star")} ${bytes ? tr("Tous les horaires sont disponibles hors ligne ({0} sur cet appareil). Ensuite, seules les lignes modifiées sont téléchargées.", megabytes(bytes))
@@ -1709,7 +1695,7 @@ async function drawOffline() {
     box.innerHTML = `<p class="small">${offline.reason ? tr("Le téléchargement des horaires n’a pas abouti ({0}).", esc(offline.reason)) : tr("Le téléchargement des horaires n’a pas abouti.")}</p><button id="dl" class="wide">${icon("download")} ${tr("Réessayer")}</button>`;
     $("#dl").addEventListener("click", () => syncOffline(true));
   } else {
-    box.innerHTML = `<p class="small">${saveData() ? tr("L’économiseur de données est actif : seuls les arrêts et lignes consultés restent disponibles sans réseau.") : tr("Les arrêts et lignes consultés restent disponibles sans réseau.")} ${tr("Tous les horaires pèsent environ 1 Mo.")}</p><button id="dl" class="wide">${icon("download")} ${tr("Télécharger maintenant")}</button>`;
+    box.innerHTML = `<p class="small">${saveData() ? tr("L’économiseur de données est actif : seuls les arrêts et lignes consultés restent disponibles sans réseau.") : tr("Les arrêts et lignes consultés restent disponibles sans réseau.")} ${tr("Tous les horaires pèsent environ {0}.", weight(shown.reduce((sum, n) => sum + (n.bytes?.routes ?? 0), 0)))}</p><button id="dl" class="wide">${icon("download")} ${tr("Télécharger maintenant")}</button>`;
     $("#dl").addEventListener("click", () => syncOffline(true));
   }
 }
@@ -1718,13 +1704,12 @@ async function drawOffline() {
 async function drawNetworkOffline() {
   const boxes = [...view.querySelectorAll<HTMLElement>("[data-net-offline]")];
   if (!boxes.length) return;
-  const { networks, v } = await version();
+  const { networks } = await version();
   for (const box of boxes) {
     const n = networks.find(x => x.id === box.dataset.netOffline);
     if (!n) continue;
-    const done = n.id === TEC ? stored<string>(OFFLINE_KEY) === v : fullNetworks()[n.id] === n.index;
     const share = offline.total ? offline.done / offline.total : 0;
-    box.innerHTML = done && !offline.running ? `<p class="small">${icon("check")} ${tr("Toutes les lignes sont disponibles hors ligne.")}</p>`
+    box.innerHTML = isFull(n) && !offline.running ? `<p class="small">${icon("check")} ${tr("Toutes les lignes sont disponibles hors ligne.")}</p>`
       : offline.running ? `<p class="small">${tr("Téléchargement des horaires…")}${share ? ` ${Math.round(share * 100)} %` : ""}</p>`
       : `<button class="wide" data-net-dl="${n.id}">${icon("download")} ${tr("Toutes les lignes hors ligne ({0})", weight(n.bytes?.routes))}</button>`;
   }
@@ -1817,7 +1802,7 @@ async function networksView() {
   if (left.aborted) return;
   const on = chosenNetworks();
   view.innerHTML = `${head(tr("Réseaux"))}
-    <div class="pad">${on.length ? "" : `<p id="no-network"><b>${tr("L’économiseur de données est actif : aucun réseau n’est activé. Activez ceux que vous utilisez.")}</b></p>`}<p class="muted">${tr("Choisissez les réseaux à afficher. Un réseau désactivé ne télécharge rien. Un réseau activé télécharge ses arrêts, puis ses horaires : en entier, ou ligne par ligne quand vous les ouvrez si le direct est allumé (STIB, De Lijn) ou si l’économiseur de données est actif.")}</p>
+    <div class="pad">${on.length ? "" : `<p id="no-network"><b>${tr("L’économiseur de données est actif : aucun réseau n’est activé. Activez ceux que vous utilisez.")}</b></p>`}<p class="muted">${tr("Choisissez les réseaux à afficher. Un réseau désactivé ne télécharge rien. Un réseau activé télécharge ses arrêts, puis ses horaires : en entier, ou ligne par ligne quand vous les ouvrez si l’économiseur de données est actif.")}</p>
       ${all.map(n => `<div class="card net-card">
         <label class="switch"><span class="grow"><span class="net net-${n.id}">${esc(n.name)}</span><small>${esc(NETWORK_NOTES[n.id]?.where ?? "")}</small></span>
           <input type="checkbox" data-net="${n.id}" aria-label="${tr("Afficher le réseau {0}", esc(n.name))}"${on.includes(n.id) ? " checked" : ""}></label>
@@ -3025,7 +3010,7 @@ async function start() {
   // Showing the vehicles again places those without GPS at once.
   $("#vehicles-chip").addEventListener("click", () => { refreshVehicles().catch(() => {}); });
   // Every 10 s: estimated vehicles move smoothly; live positions are only fetched again once they are 20 s old.
-  setInterval(() => { if (!document.hidden) { checkLive(); refreshVehicles().catch(() => {}); } }, 10_000);
+  setInterval(() => { if (!document.hidden) refreshVehicles().catch(() => {}); }, 10_000);
   // Map buttons on phones ride just above the sheet, whatever its height (none on the bare map).
   const panel = $("#panel");
   new ResizeObserver(() => document.documentElement.style.setProperty("--sheet-height", `${panel.getBoundingClientRect().height}px`)).observe(panel);

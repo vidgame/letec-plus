@@ -146,7 +146,7 @@ Les préfixes `gt:tec:`, `gs:tec:`, `gr:tec:`, `rv:tec:` sont retirés, puis rem
 
 Les positions sont redemandées au dessin suivant de la carte, toutes les 10 s : d’où 30 s et 40 s pour des réglages de 20 s et 30 s.
 
-Les retards ne sont demandés par la carte qu'à partir du zoom 13 (`NEAR_ZOOM` dans `crowd.ts`), où les minutes s'affichent, et jamais avec l'économiseur de données. Le direct est toujours actif ; le bouton « Véhicules » ne fait que montrer ou cacher les véhicules sur la carte. **Direct d'un réseau absent** deux fois de suite, à 10 s d'écart : ses véhicules sont placés d'après son horaire, téléchargé alors en entier (`checkLive` et `syncOffline` dans `main.ts` ; 0,1 Mo pour la STIB, 0,6 Mo pour De Lijn, une fois).
+Les retards ne sont demandés par la carte qu'à partir du zoom 13 (`NEAR_ZOOM` dans `crowd.ts`), où les minutes s'affichent, et jamais avec l'économiseur de données. Le direct est toujours actif ; le bouton « Véhicules » ne fait que montrer ou cacher les véhicules sur la carte. **Direct d'un réseau absent, ou positions de plus de 3 min** (`POSITION_SECONDS` dans `realtime.ts`) : ses véhicules sont placés d'après son horaire, déjà sur l'appareil : toutes les lignes des réseaux affichés sont téléchargées à la première visite (`syncOffline` dans `main.ts` ; 0,1 Mo pour la STIB, 0,7 Mo pour De Lijn, une fois), sauf avec l'économiseur de données.
 
 Réglages : `FRESH`, `FRESH_STIB` et `FRESH_LIJN` dans `realtime.ts` ; `LIVE`, `NEWS`, `same(…)` et `DIRECT_TTL` dans `worker.mjs`. Une position de plus de 3 min n'est plus montrée, un retard de plus de 10 min non plus.
 

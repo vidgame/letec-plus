@@ -24,7 +24,11 @@
 - Les véhicules de De Lijn sont montrés à leur vraie position, actualisée toutes les 20 secondes.
 - Vus de près, les véhicules glissent d’une position à l’autre au lieu de sauter.
 - Le direct utilise bien moins de données mobiles, surtout celui du TEC : l’app ne reçoit plus que ce qui a changé.
-- Sans le direct, les véhicules de la STIB et de De Lijn restent sur la carte, placés d’après l’horaire. Leurs horaires sont alors téléchargés en entier, une fois.
+- Sans le direct, les véhicules de la STIB et de De Lijn restent sur la carte, placés d’après l’horaire. C’est aussi le cas quand leurs positions datent de plus de trois minutes.
+- Hors ligne, les horaires de tous les réseaux affichés sont là dès la première visite, et plus seulement ceux du TEC. Avec l’économiseur de données, rien n’est téléchargé d’avance.
+- Sur ordinateur aussi, les trois réseaux sont affichés d’office : un trajet de Gand à Bruxelles se trouve sans rien activer. Un choix déjà fait est gardé.
+- Sur ordinateur, la première carte montre la Belgique avec ses véhicules, et plus une vue trop lointaine pour en afficher.
+- Une adresse qui n’existe pas affiche une page qui ramène à l’accueil ou à l’app, au lieu d’une page blanche.
 - Sur la carte, chaque véhicule dit d’où vient sa position : point vert quand elle est en direct, anneau vert quand elle est calculée d’après son retard, horloge quand elle suit l’horaire seul. La légende s’ouvre sous « Véhicules », et la page d’un trajet le dit aussi. Dès que l’on voit une ville, les minutes de retard s’affichent sous le numéro.
 - Quand une ligne de métro est affichée, ses stations restent des « M » lisibles, et aucune ne disparaît derrière les numéros des véhicules.
 - Sur téléphone, les pages défilent sans à-coups : la carte ne se redessine plus pendant que l’on fait défiler, ni derrière une page qui la cache. La page ne remonte plus toute seule en haut quand les données en direct arrivent.
