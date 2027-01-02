@@ -205,3 +205,16 @@ test.describe("the worker left by the app", () => {
     expect(await paths("letec-data-v2")).toEqual(["/app/data/aaaaaaaaaaaa/r/1.json"]);
   });
 });
+
+test("search engines read the three networks and the country, in each language", async ({ page }) => {
+  for (const [path, country, brussels] of [["", "Belgique", "STIB"], ["en/", "Belgium", "STIB"], ["nl/", "België", "MIVB"]]) {
+    await page.goto(`./${path}`);
+    const title = await page.title(), description = (await page.locator("meta[name=description]").getAttribute("content"))!;
+    for (const text of [title, description]) for (const word of ["TEC", brussels, "De Lijn", country]) expect(text).toContain(word);
+    // Longer ones are cut in the results.
+    expect(title.length).toBeLessThanOrEqual(62);
+    expect(description.length).toBeLessThanOrEqual(160);
+    const data = JSON.parse((await page.locator("script[type='application/ld+json']").textContent())!);
+    expect(data["@graph"].map((thing: { "@type": string }) => thing["@type"])).toEqual(["WebSite", "WebApplication"]);
+  }
+});
