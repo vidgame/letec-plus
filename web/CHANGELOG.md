@@ -10,6 +10,7 @@
 - Itinéraires : jusqu’à 6 correspondances au lieu de 4, et jusqu’à 500 m à pied entre deux arrêts. Pour un départ proche, ils tiennent compte des retards et des suppressions en direct : un bus en retard peut encore être proposé, une correspondance déjà manquée ne l’est plus. À arrivée égale, « Recommandé » ne fait plus partir des heures trop tôt.
 - « Recommandé » tient compte des correspondances ratées : il compare l’heure où l’on arrive vraiment en moyenne, trajet de rattrapage compris. Un trajet le plus souvent raté n’est plus montré quand un plus sûr arrive presque aussi tôt, ni un trajet bien plus long ou avec bien plus de correspondances pour un peu de sûreté. L’ordre suit le direct. « Arriver à » évite les trajets qui arrivent souvent en retard.
 - Quand le premier bus d’un itinéraire est annoncé en retard, l’heure de départ conseillée garde une marge : il peut rattraper une partie de son retard. L’heure annoncée du bus reste affichée.
+- Un itinéraire qui part un autre jour que celui demandé le dit : « Demain » ou la date, au-dessus de l’heure.
 - Le risque d’un itinéraire compte aussi son premier bus, même sans correspondance.
 - Une correspondance risquée dit aussi l’heure d’arrivée par une autre ligne, quand c’est plus rapide que le bus suivant.
 - Plus de bus du TEC en direct : quand son annonce est vide, le retard vient de sa position GPS.

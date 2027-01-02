@@ -532,6 +532,7 @@ body.home #panel, body.home #panel-toggle { display: none; }
 .sorts::-webkit-scrollbar { display: none; }
 @media (min-width: 800px) { .sorts { flex-wrap: wrap; row-gap: 6px; } }
 .sorts .chip, .types .chip { min-width: 0; padding: 9px 13px; font-size: 14px; border-radius: 13px; }
+.journey summary .day { color: var(--ink); font-weight: 700; }
 .journey summary .grow b { font-variant-numeric: tabular-nums; }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .tags:empty { display: none; }
