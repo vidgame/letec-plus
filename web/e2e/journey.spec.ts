@@ -46,10 +46,10 @@ test("late in the evening: the journeys of the next day say so, those of the day
   await page.reload();
   const journeys = page.locator("#view details.journey");
   await expect(journeys.filter({ hasText: /23:4\d →/ }).first()).toBeVisible();
-  await expect(journeys.filter({ hasText: /23:4\d →/ }).first().locator(".day")).toHaveCount(0);
+  await expect(journeys.filter({ hasText: /23:4\d →/ }).first().locator(".other-day")).toHaveCount(0);
   const next = journeys.filter({ hasText: /0[5-9]:\d\d →/ });
-  await expect(next.first().locator(".day")).toHaveText("Demain");
-  for (const journey of await next.all()) await expect(journey.locator(".day")).toHaveText("Demain");
+  await expect(next.first().locator(".other-day")).toHaveText("Demain");
+  for (const journey of await next.all()) await expect(journey.locator(".other-day")).toHaveText("Demain");
 });
 
 test("a later date asked for: the day after it is named by its date", async ({ page }) => {
@@ -57,5 +57,8 @@ test("a later date asked for: the day after it is named by its date", async ({ p
   await page.getByLabel("Heure du trajet").selectOption("at");
   await page.getByLabel("Date et heure").fill("2026-12-16T23:58");
   const first = page.locator("#view details.journey").first();
-  await expect(first.locator(".day")).toHaveText("Jeudi 17 décembre");
+  await expect(first.locator(".other-day")).toHaveText("Jeudi 17 décembre");
+  // Above the times, on the same left edge.
+  const left = (part: string) => first.locator(part).first().evaluate(e => { const r = document.createRange(); r.selectNodeContents(e); return Math.round(r.getBoundingClientRect().left); });
+  expect(Math.abs(await left(".other-day") - await left("summary b"))).toBeLessThanOrEqual(2);
 });

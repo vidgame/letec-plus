@@ -1488,7 +1488,7 @@ function renderJourneys(m: Meta, s: Stops, updates?: Map<string, TripUpdate>, bu
     return `
     <details class="journey" data-key="${esc(key)}">
       <summary>
-        <span class="grow">${day ? `<small class="day">${day}</small>` : ""}<b>${times}</b>
+        <span class="grow">${day ? `<small class="other-day">${day}</small>` : ""}<b>${times}</b>
           <small>${duration((arriveLive ?? j.arrive) - (departLive ?? j.depart))} · ${changes(j)}${j.legs.length && walkTotal ? ` · ${tr("{0} min à pied", walkTotal)}` : ""}</small>
           <span class="tags">${n === 0 ? `<span class="tag best">${esc(sortLabel)}</span>` : ""}${liveTag}${riskTag}</span></span>
         <span class="legs">${strip}</span>
