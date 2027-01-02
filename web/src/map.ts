@@ -143,7 +143,8 @@ function visiblePadding() {
   const home = document.body.classList.contains("home");
   if (isWide()) {
     const panel = document.getElementById("panel")!.getBoundingClientRect();
-    const covered = home || document.body.classList.contains("panel-right") ? document.getElementById("top")!.getBoundingClientRect().right : panel.right;
+    // The header is a pill at the top of the bare map: it takes room above, not beside.
+    const covered = home ? 0 : document.body.classList.contains("panel-right") ? document.getElementById("top")!.getBoundingClientRect().right : panel.right;
     return { top: margin + 50, bottom: margin, right: margin + 50, left: Math.max(0, covered) + margin };
   }
   // The sheet slides: its height once in place, not the one it has while moving. A page over the whole map (search)
@@ -190,6 +191,8 @@ export function createMap(container: HTMLElement, handlers: MapHandlers, toggle:
     locale: CONTROLS,
   });
   map.touchZoomRotate.disableRotation();
+  // Too far out to draw any vehicle, the first map of a computer looked empty: closer, even if it cuts the edges.
+  if (!saved && isWide() && map.getZoom() < VEHICLES_MIN_ZOOM) map.setZoom(VEHICLES_MIN_ZOOM);
   // After a pinch MapLibre goes on zooming at the speed of the fingers, a speed measured over a few milliseconds that
   // could send the map anywhere. The map now stays where the fingers leave it, and the finger lifted last does not pull
   // it either. Before MapLibre's own listener (capture), and not for a two-finger tap, which zooms out.

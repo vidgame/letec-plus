@@ -116,7 +116,9 @@ async function ask<N extends Name>(name: N): Promise<Answers[N] | undefined> {
 /** Past ten minutes, the last reading is too old to show as live (the relay may be stuck on an old copy). */
 const STALE_SECONDS = 600;
 const timeOf = (data: Answers[Name] | undefined) => data && ("timestamp" in data ? data.timestamp : data.t);
-const isStale = (data: Answers[Name] | undefined) => !!timeOf(data) && Date.now() / 1000 - timeOf(data)! > STALE_SECONDS;
+const isStale = (data: Answers[Name] | undefined, seconds = STALE_SECONDS) => !!timeOf(data) && Date.now() / 1000 - timeOf(data)! > seconds;
+/** Where a vehicle was says nothing any more after three minutes: it is then placed from the timetable. */
+const POSITION_SECONDS = 180;
 export const STALE = tr("Le dernier relevé est trop ancien");
 async function current<N extends Name>(name: N): Promise<Answers[N] | undefined> {
   const data = await ask(name);
@@ -130,7 +132,7 @@ const shown = async () => new Set(await version().then(v => v.networks.map(n => 
 export function status(endpoint: Endpoint, network?: string): string | undefined {
   for (const id of network ? [network] : [TEC, "stib", "delijn"]) {
     const entry = cache.get(`${id}/${endpoint}` as Name);
-    const problem = entry?.error ?? (endpoint !== "alert" && isStale(entry?.data) ? STALE : undefined);
+    const problem = entry?.error ?? (endpoint !== "alert" && isStale(entry?.data, endpoint === "vehicle-position" ? POSITION_SECONDS : undefined) ? STALE : undefined);
     if (problem) return problem;
   }
   return undefined;
@@ -169,7 +171,7 @@ export async function tripUpdates(map = false): Promise<Map<string, TripUpdate> 
 }
 
 /** The trip updates already downloaded, if any and still current: never asks the relay for them. */
-export const knownTripUpdates = () => indexed && !indexed.feeds.some(isStale) ? indexed.byTrip : undefined;
+export const knownTripUpdates = () => indexed && !indexed.feeds.some(feed => isStale(feed)) ? indexed.byTrip : undefined;
 
 export interface Live {
   minutes: number; delay: number; cancelled: boolean; skipped: boolean;
@@ -236,10 +238,10 @@ export async function vehicles(placed = false): Promise<Vehicle[]> {
   const [tec, stib, lijn] = await Promise.all([on.has(TEC) ? current("tec/vehicle-position") : undefined, on.has("stib") ? current("stib/vehicle-position") : undefined,
     on.has("delijn") ? current("delijn/vehicle-position") : undefined]);
   const now = Date.now() / 1000;
-  const others = stib || lijn ? await Promise.all([meta(), stops()]).then(([m, s]) => [...stib && now - stib.t < 180 ? stibVehicles(m, stib) : [],
+  const others = stib || lijn ? await Promise.all([meta(), stops()]).then(([m, s]) => [...stib && now - stib.t < POSITION_SECONDS ? stibVehicles(m, stib) : [],
     ...lijn ? [...lijnPositions(m, lijn, now), ...placed ? lijnVehicles(m, s, lijn, now) : []] : []], () => []) : [];
   return [...(tec?.vehicles ?? []).filter(v => Number.isFinite(v.lat) && Number.isFinite(v.lon) && v.lat !== 0 &&
-    (!v.timestamp || now - v.timestamp < 180)), ...others];
+    (!v.timestamp || now - v.timestamp < POSITION_SECONDS)), ...others];
 }
 
 /** Alerts in force now (or with no period), newest first; those without a date last. */

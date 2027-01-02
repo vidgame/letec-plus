@@ -1,13 +1,11 @@
-// The networks shown, chosen in the "Réseaux" page and kept in this browser. Until one is: all of them on a phone, the
-// TEC alone on a computer, none where data is to be saved. A network that is not chosen costs nothing, neither its timetable
+// The networks shown, chosen in the "Réseaux" page and kept in this browser. Until one is: all of them, none where data
+// is to be saved. A network that is not chosen costs nothing, neither its timetable
 // nor its live data. No page code here (workers, tests).
 export const TEC = "tec";
 const KEY = "letec.networks";
 const ALL = [TEC, "stib", "delijn"];
 
 export const saveData = () => typeof navigator !== "undefined" && !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
-/** By the screen, whichever way it is held, and not by the window. */
-const isPhone = () => typeof screen !== "undefined" && Math.min(screen.width, screen.height) < 600;
 /** Settled once for a page: the data saver turned on halfway must not take away the networks it runs on. */
 let byDefault: string[] | undefined;
 
@@ -23,7 +21,7 @@ export function chosenNetworks(): string[] {
     const list = JSON.parse(localStorage.getItem(KEY) ?? "null");
     if (Array.isArray(list) && list.length && list.every(id => typeof id === "string")) return list;
   } catch { /* storage blocked or unreadable */ }
-  return byDefault ??= saveData() ? [] : isPhone() ? ALL : [TEC];
+  return byDefault ??= saveData() ? [] : ALL;
 }
 /** Those the map is prepared for: as for the TEC while none is chosen. */
 export const mapNetworks = () => { const list = chosenNetworks(); return list.length ? list : [TEC]; };
