@@ -52,12 +52,12 @@ test("the page of a line: its stops, its first and last departures, and the app 
 
 test("in the three languages, listed for search engines; the short address still opens the app", async ({ page }) => {
   const map = await (await page.request.get(`${root}sitemap.xml`)).text();
-  for (const [lang, path] of [["fr", "lignes"], ["en", "en/lines"], ["nl", "nl/lijnen"]]) {
-    for (const address of [`${path}/stib/`, `${path}/stib/71`]) expect(map.split(`<loc>${SITE_URL}${address}</loc>`)).toHaveLength(2);
-    await page.goto(`${root}${path}/stib/`);
+  for (const [lang, path] of [["fr", "lignes/stib"], ["en", "en/lines/stib"], ["nl", "nl/lijnen/mivb"]]) {
+    for (const address of [`${path}/`, `${path}/71`]) expect(map.split(`<loc>${SITE_URL}${address}</loc>`)).toHaveLength(2);
+    await page.goto(`${root}${path}/`);
     await expect(page.locator("html")).toHaveAttribute("lang", lang);
     await page.locator(".lines-list a").first().click();
-    await expect(page).toHaveURL(`${root}${path}/stib/71`);
+    await expect(page).toHaveURL(`${root}${path}/71`);
     await expect(page.locator("link[rel=alternate]")).toHaveCount(4);
   }
   await page.goto(`${root}stib/71`);

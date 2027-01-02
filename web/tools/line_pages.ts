@@ -1,4 +1,4 @@
-// The pages of the lines for search engines: /lignes/stib/92, /en/lines/stib/92, /nl/lijnen/stib/92, and the list of each
+// The pages of the lines for search engines: /lignes/stib/92, /en/lines/stib/92, /nl/lijnen/mivb/92, and the list of each
 // network's lines. Plain HTML written at each publication of the timetables, from the files the app reads; the app itself
 // does not use them, and the short addresses (/stib/92) still open it at once. Called by tools/assemble_site.mjs.
 import { existsSync, readFileSync } from "node:fs";
@@ -7,9 +7,9 @@ import { canBoard, directions, meta, route, setDataBase, stops, type Direction, 
 import { lineAddresses } from "../src/lines.ts";
 import { addDays, clock, daysBetween } from "../src/time.ts";
 
-/** Networks that have these pages. Another one: add it here, with its name and region in each language. */
-const NETWORKS: Record<string, Record<Lang, { name: string; place: string }>> = {
-  stib: { fr: { name: "STIB", place: "Bruxelles" }, en: { name: "STIB", place: "Brussels" }, nl: { name: "MIVB", place: "Brussel" } },
+/** Networks that have these pages. Another one: add it here, with its name, its region and its word in the address, in each language. */
+const NETWORKS: Record<string, Record<Lang, { name: string; place: string; path: string }>> = {
+  stib: { fr: { name: "STIB", place: "Bruxelles", path: "stib" }, en: { name: "STIB", place: "Brussels", path: "stib" }, nl: { name: "MIVB", place: "Brussel", path: "mivb" } },
 };
 export const FOLDERS: Record<Lang, string> = { fr: "lignes", en: "en/lines", nl: "nl/lijnen" };
 const LOCALES = { fr: "fr-BE", en: "en-GB", nl: "nl-BE" };
@@ -121,12 +121,13 @@ export async function linePages(data: string, shell: string): Promise<{ files: P
     }).sort((a, b) => a - b);
     const lines = all.map(({ r, ways }) => ({ r, ways: ways.map(way => ({ way, times: days.map(d => departures(way, d)) })).filter(w => w.times.some(t => t.length)) }))
       .filter(l => l.ways.length);
-    const slug = (r: Route) => of[r.index]!; // "stib/92"
+    const slug = (r: Route) => of[r.index]!; // "stib/92", the address in the app
+    const listPath = (l: Lang) => `${FOLDERS[l]}/${NETWORKS[id][l].path}/`;
+    const linePath = (l: Lang, r: Route) => listPath(l) + slug(r).slice(id.length + 1); // "nl/lijnen/mivb/92"
     const withPage = new Map(lines.map(l => [l.r.index, l]));
 
     for (const lang of LANGS) {
-      const t = TEXTS[lang], { name, place } = NETWORKS[id][lang], list = `${FOLDERS[lang]}/${id}/`;
-      const at = (path: string) => `/${FOLDERS[lang]}/${path}`;
+      const t = TEXTS[lang], { name, place } = NETWORKS[id][lang], list = listPath(lang);
       const stopName = (stop: number) => say(s.name[stop], lang);
       const ends = ({ ways: [{ way }] }: typeof lines[number]) => [stopName(way.main.stops[0]), stopName(way.main.stops.at(-1)!)];
       const badge = (r: Route) => `<span class="num ${colourOf(r)}">${esc(r.short)}</span>`;
@@ -183,7 +184,7 @@ ${body}
 
       for (const line of lines) {
         const { r, ways } = line, kind = t.kinds[kindOf(r)], [from, to] = ends(line), way = `${from} – ${to}`;
-        const folderPath = (l: Lang) => `${FOLDERS[l]}/${slug(r)}`, app = `/app/?lang=${lang}#${slug(r)}`;
+        const folderPath = (l: Lang) => linePath(l, r), app = `/app/?lang=${lang}#${slug(r)}`;
         const table = ({ way: w, times }: typeof ways[number]) => `
         <section>
           <h3>${esc(t.towards(stopName(w.main.stops.at(-1)!)))}</h3>
@@ -205,7 +206,7 @@ ${body}
           <h3>${esc(t.towards(stopName(w.main.stops.at(-1)!)))}</h3>
           <ol class="stops">${[...w.main.stops].map(stop => {
           const others = [...new Set(s.placeStops[s.place[stop]].flatMap(x => s.routes[x]))].filter(x => x !== r.index && withPage.has(x)).sort((a, b) => Number(kindOf(withPage.get(a)!.r) === "night") - Number(kindOf(withPage.get(b)!.r) === "night") || a - b);
-          return `<li>${esc(stopName(stop))}${others.length ? ` <span class="change"><span class="sr">${t.change} : </span>${others.map(x => { const o = withPage.get(x)!.r; return `<a href="${at(slug(o))}"><span class="sr">${esc(t.kinds[kindOf(o)])} </span>${badge(o)}</a>`; }).join(" ")}</span>` : ""}</li>`;
+          return `<li>${esc(stopName(stop))}${others.length ? ` <span class="change"><span class="sr">${t.change} : </span>${others.map(x => { const o = withPage.get(x)!.r; return `<a href="/${linePath(lang, o)}"><span class="sr">${esc(t.kinds[kindOf(o)])} </span>${badge(o)}</a>`; }).join(" ")}</span>` : ""}</li>`;
         }).join("")}</ol>
         </section>`;
         write(folderPath, `${folderPath(lang)}.html`, t.title(name, kind, r.short, way), t.description(name, kind, r.short, way, ways[0].way.main.stops.length, place),
@@ -227,14 +228,14 @@ ${body}
       }
 
       const groups = (["metro", "tram", "bus", "night"] as Kind[]).map(k => [k, lines.filter(l => kindOf(l.r) === k)] as const).filter(([, l]) => l.length);
-      write(l => `${FOLDERS[l]}/${id}/`, `${list}index.html`, t.listTitle(name, place), t.listDescription(name, place, lines.length), [[t.home, HOMES[lang]], [t.all(name), `/${list}`]], `/app/?lang=${lang}`, `    <section class="pitch line-pitch" aria-labelledby="titre">
+      write(listPath, `${list}index.html`, t.listTitle(name, place), t.listDescription(name, place, lines.length), [[t.home, HOMES[lang]], [t.all(name), `/${list}`]], `/app/?lang=${lang}`, `    <section class="pitch line-pitch" aria-labelledby="titre">
       <h1 id="titre">${esc(t.all(name))}</h1>
       <p>${t.listIntro}</p>
     </section>
   </div>
   <main id="contenu" class="line-page">${groups.map(([k, group]) => `
     <h2>${t.groups[k]}</h2>
-    <ul class="lines-list">${group.map(l => `<li><a href="${at(slug(l.r))}">${badge(l.r)} <span>${esc(ends(l).join(" – "))}</span></a></li>`).join("")}</ul>`).join("")}`);
+    <ul class="lines-list">${group.map(l => `<li><a href="/${linePath(lang, l.r)}">${badge(l.r)} <span>${esc(ends(l).join(" – "))}</span></a></li>`).join("")}</ul>`).join("")}`);
     }
     // The strict policy of the pages forbids colours written in them.
     const colours = new Map(lines.map(({ r }) => [colourOf(r), r]));

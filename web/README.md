@@ -30,7 +30,7 @@ La carte est gardée à part (`public/sw.js`) : chaque morceau affiché est comp
 | `halte.norlide.com/app/` | L’app (PWA) | `index.html`, `src/`, `public/` |
 | `vidgame.github.io/letec-plus/` | L’app seule, ancienne adresse | la même |
 | `halte.norlide.com/tec/liege/8` | Adresse courte d’une ligne : une petite page qui la nomme (aperçu des messageries) et ouvre l’app | `src/lines.ts`, `tools/assemble_site.mjs` |
-| `halte.norlide.com/lignes/stib/92`, `/en/lines/…`, `/nl/lijnen/…` | Page d’une ligne pour les moteurs de recherche, et la liste des lignes (`/lignes/stib/`) | `tools/line_pages.ts` |
+| `halte.norlide.com/lignes/stib/92`, `/en/lines/stib/92`, `/nl/lijnen/mivb/92` | Page d’une ligne pour les moteurs de recherche, et la liste des lignes (`/lignes/stib/`) | `tools/line_pages.ts` |
 
 `npm run build` construit les deux et les assemble dans `dist-site/` (Cloudflare) ; `dist/` ne contient que l’app (GitHub Pages).
 
