@@ -50,12 +50,11 @@
       <p class="independent">Onafhankelijke app, niet verbonden aan TEC, MIVB of De Lijn.</p>
     </div>
     <div class="networks">
-      <!-- The three networks with the shapes they have on the map: their lines join and lead to the stops of the page. -->
-      <svg class="lines" viewBox="0 0 110 900" preserveAspectRatio="xMinYMin slice" aria-hidden="true"><path class="tec" pathLength="1" d="M110 45H47A42 42 0 0 0 5 87V900"/><path class="stib" pathLength="1" d="M110 135H47A33 33 0 0 0 14 168V900"/><path class="lijn" pathLength="1" d="M110 225H47A24 24 0 0 0 23 249V900"/></svg>
+      <!-- The legend of the map below: the icons are those of the vehicles in the app (src/map.ts). -->
       <ul aria-label="De netten">
-        <li class="tec"><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="18"/></svg><p><b>TEC</b> Wallonië<small>Bussen, metro van Charleroi, tram van Luik</small></p></li>
-        <li class="stib"><svg viewBox="0 0 44 44" aria-hidden="true"><rect x="5" y="5" width="34" height="34" rx="9"/></svg><p><b>MIVB</b> Brussel<small>Metro, tram en bus</small></p></li>
-        <li class="lijn"><svg viewBox="0 0 44 44" aria-hidden="true"><path d="M41 22 31.5 38.5H12.5L3 22 12.5 5.5H31.5z"/></svg><p><b>De Lijn</b> Vlaanderen<small>Bus en tram</small></p></li>
+        <li class="tec"><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="18"/><path class="glyph" transform="translate(10.6 10.6) scale(.95)" d="M4,16c0,0.88 0.39,1.67 1,2.22V20c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1h8v1c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1.78c0.61,-0.55 1,-1.34 1,-2.22V6c0,-3.5 -3.58,-4 -8,-4s-8,0.5 -8,4v10zM7.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5S6.67,14 7.5,14s1.5,0.67 1.5,1.5S8.33,17 7.5,17zM16.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5zM18,11H6V6h12v5z"/></svg><p><b>TEC</b> Wallonië<small>Bussen, metro van Charleroi, tram van Luik</small></p></li>
+        <li class="stib"><svg viewBox="0 0 44 44" aria-hidden="true"><rect x="5" y="5" width="34" height="34" rx="9"/><path class="glyph" transform="translate(10.6 10.6) scale(.95)" d="M4,16c0,0.88 0.39,1.67 1,2.22V20c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1h8v1c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1.78c0.61,-0.55 1,-1.34 1,-2.22V6c0,-3.5 -3.58,-4 -8,-4s-8,0.5 -8,4v10zM7.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5S6.67,14 7.5,14s1.5,0.67 1.5,1.5S8.33,17 7.5,17zM16.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5zM18,11H6V6h12v5z"/></svg><p><b>MIVB</b> Brussel<small>Metro, tram en bus</small></p></li>
+        <li class="lijn"><svg viewBox="0 0 44 44" aria-hidden="true"><path d="M41 22 31.5 38.5H12.5L3 22 12.5 5.5H31.5z"/><path class="glyph" transform="translate(10.6 10.6) scale(.95)" d="M4,16c0,0.88 0.39,1.67 1,2.22V20c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1h8v1c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1.78c0.61,-0.55 1,-1.34 1,-2.22V6c0,-3.5 -3.58,-4 -8,-4s-8,0.5 -8,4v10zM7.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5S6.67,14 7.5,14s1.5,0.67 1.5,1.5S8.33,17 7.5,17zM16.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5zM18,11H6V6h12v5z"/></svg><p><b>De Lijn</b> Vlaanderen<small>Bus en tram</small></p></li>
       </ul>
     </div>
     <figure class="country">

@@ -101,7 +101,7 @@ Ne pas renommer : les clés `letec.*` du stockage local et les caches `letec-*` 
 | `nomap*.spec.ts` | le site marche sans WebGL2 et sans la bibliothèque de carte |
 | `identity.spec.ts` | nom, sous-titre et logo de l’app dans la page et le manifest, carte de l’app Android, adresse pour les moteurs de recherche |
 | `languages.spec.ts` | l’app en anglais et en néerlandais : aucun texte français oublié, noms des arrêts et des lignes intacts, choix dans les réglages, manifest |
-| `site.spec.ts` | page de présentation : textes, langue du visiteur, accessibilité, les trois réseaux et leurs captures, animations réduites, tableau sans réseau, confidentialité (trois langues, liens), anciens liens menés à l’app, relève de l’ancien service worker |
+| `site.spec.ts` | page de présentation : textes, langue du visiteur, accessibilité, les trois réseaux et leurs captures, tableau sans réseau, confidentialité (trois langues, liens), anciens liens menés à l’app, relève de l’ancien service worker |
 | `deploy.spec.ts` | l’app ouverte pendant une mise en ligne, un fichier manquant quelques secondes : elle se répare seule |
 | `update.spec.ts` | nouveaux horaires ou nouvelle version publiés pendant que la page reste ouverte ; seule la ligne modifiée est téléchargée ; connexion perdue pendant une mise à jour |
 | `edge.spec.ts` | nuit sans bus, horaires arrivés à leur fin, adresses d’arrêt et de ligne gardées d’un ancien horaire, course supprimée, lien de trajet partagé, fiche horaire par jour, adresses inconnues |

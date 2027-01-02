@@ -1,5 +1,5 @@
-/* The presentation page. The TEC, the STIB and De Lijn are three lines of one network map: they start from their names,
-   join behind the map of the country and run down the page together. Their stops are the moments of a trip. */
+/* The presentation page. The TEC, the STIB and De Lijn are three lines of one network map: they come
+   out from under the map of the country and run down the page together. Their stops are the moments of a trip. */
 @font-face { font-family: Overpass; src: url("/fonts/overpass.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 :root {
   --blue: #3154c9; --ink: #191e2b; --muted: #4a5366; --line: #dde1e9; --bg: #ffffff; --link: #3154c9; --tec: #292f40; --stib: #e8621c; --lijn: #ffd500;
@@ -37,8 +37,8 @@ p { margin: 0; text-wrap: pretty; }
 .open-small { display: inline-flex; align-items: center; min-height: 44px; padding: 3px 18px 0; border-radius: 22px; background: #191e2b; color: #fff; font-size: 17px; font-weight: 700; text-decoration: none; }
 .langs { display: flex; gap: 6px; margin: 0 10px 0 auto; }
 .lang { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 3px 14px 0; border-radius: 22px; background: #fff; color: #191e2b; font-size: 17px; font-weight: 700; text-decoration: none; }
-.hero > section { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 clamp(32px, 5vw, 90px); align-items: start; padding: clamp(28px, 5vh, 60px) var(--gutter) 0; }
-.pitch { padding-bottom: clamp(40px, 6vh, 64px); }
+.hero > section { display: grid; grid-template-columns: minmax(0, 1fr); padding: clamp(28px, 5vh, 60px) var(--gutter) 0; }
+.pitch { padding-bottom: clamp(32px, 5vh, 52px); }
 .pitch h1 { max-width: 9.5em; font-size: clamp(44px, 6.1vw, 96px); font-weight: 900; line-height: .98; letter-spacing: -.035em; }
 .pitch p { max-width: 32em; margin-top: 26px; font-size: clamp(19px, 1.5vw, 22px); line-height: 1.45; }
 .button { display: inline-flex; align-items: center; min-height: 58px; margin-top: 32px; padding: 4px 28px 0; border-radius: 29px; background: #fff; color: #233f9f; font-size: 20px; font-weight: 800; text-decoration: none; }
@@ -47,16 +47,15 @@ p { margin: 0; text-wrap: pretty; }
 .pitch .independent { margin-top: 20px; font-size: 16px; }
 /* The shapes are those of the vehicles on the map of the app (src/map.ts). */
 .tec { --own: #292f40; } .stib { --own: #e8621c; } .lijn { --own: #ffd500; }
-.networks { position: relative; align-self: stretch; padding-left: 110px; margin-top: 6px; }
-.networks ul { margin: 0; padding: 0; list-style: none; }
-.networks li { position: relative; display: flex; align-items: center; height: 90px; padding-left: 36px; }
-.networks li svg { position: absolute; left: -24px; width: 48px; height: 48px; fill: var(--own); stroke: #fff; stroke-width: 4; stroke-linejoin: round; }
-.networks p { font-size: 21px; line-height: 1.25; }
+.networks ul { display: flex; flex-wrap: wrap; gap: 14px clamp(20px, 4vw, 64px); margin: 0 0 24px; padding: 0; list-style: none; }
+.networks li { display: flex; align-items: center; gap: 14px; }
+.networks svg { flex: none; width: 46px; height: 46px; fill: var(--own); stroke: #fff; stroke-width: 2.5; stroke-linejoin: round; }
+.networks .glyph { fill: #fff; stroke: none; }
+.networks .lijn svg { stroke: #1d1d1b; }
+.networks .lijn .glyph { fill: #1d1d1b; }
+.networks p { font-size: 20px; line-height: 1.25; }
 .networks b { font-weight: 800; }
 .networks small { display: block; font-size: 16px; }
-.lines { position: absolute; left: 0; top: 0; width: 110px; height: 900px; fill: none; stroke-width: 6; }
-.lines path { stroke: var(--own); stroke-dasharray: 1; animation: draw 1.1s ease-out backwards; }
-@keyframes draw { from { stroke-dashoffset: 1; } }
 /* The whole country: the map of the app, the three networks on. It hides where the lines cross the page. */
 .country { position: relative; grid-column: 1 / -1; margin: 0; }
 .country img { width: 100%; border: 8px solid #191e2b; border-radius: 26px; background: #f2f3f0; box-shadow: 0 30px 70px -20px rgb(12 20 60 / .5); }
@@ -159,13 +158,10 @@ footer { display: grid; gap: 10px; padding: 34px var(--gutter) 44px; color: var(
 
 @media (max-width: 860px) {
   :root { font-size: 18px; }
-  .hero > section { grid-template-columns: minmax(0, 1fr); }
   .pitch { padding-bottom: 30px; }
   .pitch h1 { font-size: clamp(44px, 12.5vw, 84px); }
-  .networks { margin: 0 0 34px; padding-left: 74px; }
-  .networks li { padding-left: 34px; }
-  /* Straight down to the line of the page: the same place from the left. */
-  .lines { width: 74px; }
+  .networks li { gap: 10px; }
+  .networks small { font-size: 14px; }
   .end path { stroke-width: 6px; }
   .window { display: none; }
   .window + .pair { display: block; }
@@ -183,11 +179,12 @@ footer { display: grid; gap: 10px; padding: 34px var(--gutter) 44px; color: var(
   .pair, .phones { padding-bottom: 0; }
   .pair { padding-left: 28%; }
   .phones .back { display: none; }
-  /* A phone beside the lines, which pass in sight on their way to the first stop. */
-  .hero { z-index: 0; }
-  .line .stop:first-of-type::before { top: -300px; }
-  .country picture { display: block; max-width: 330px; margin-left: 46px; }
+  .networks ul { flex-direction: column; }
+  .line .stop:first-of-type::before { top: -130px; }
+  .country picture { display: block; max-width: 360px; }
   .country img { border-radius: 40px; }
+  /* The blue ends behind the phone, above the caption, however many lines it takes. */
+  .hero:not(.plain)::before { clip-path: polygon(0 0, 100% 0, 100% calc(100% - 120px - 20vw), 0 calc(100% - 120px)); }
   .country figcaption { padding-left: 50px; text-align: left; }
   /* The three stops side by side, to slide under the finger. */
   .three { justify-content: flex-start; overflow-x: auto; scroll-snap-type: x mandatory; }
@@ -198,5 +195,5 @@ footer { display: grid; gap: 10px; padding: 34px var(--gutter) 44px; color: var(
   .board > p { padding-inline: 14px; }
 }
 @media (max-width: 359px) { .lang, .open-small { padding-inline: 8px; font-size: 15px; } .open-small { padding-inline: 12px; } }
-@media (prefers-reduced-motion: reduce) { .rider { position: static; } .lines path { animation: none; } .board * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .rider { position: static; } .board * { transition: none !important; } }
 @media (forced-colors: active) { .stop::before { background: CanvasText; } .button, .open-small, .lang { border: 2px solid; } }

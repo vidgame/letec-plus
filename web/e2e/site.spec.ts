@@ -162,12 +162,6 @@ for (const { path, names } of [
   await expect.poll(() => page.locator(".country img").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
 });
 
-test("the lines stand still when the system asks for less motion", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
-  expect(await page.locator(".lines path").first().evaluate(path => getComputedStyle(path).animationName)).toBe("none");
-});
-
 test("the bus of the line keeps its place on the screen, without lagging behind the scroll", async ({ page }) => {
   await page.goto("/");
   const after = (y: number) => page.evaluate(to => { scrollTo(0, to); return document.querySelector(".rider")!.getBoundingClientRect().top; }, y);
