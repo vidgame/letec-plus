@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Bustijden van TEC, live en offline | %APP_NAME%</title>
-  <meta name="description" content="Volgende vertrekken van TEC-bussen in Wallonië, live vertragingen, voertuigen op de kaart, routes en offline dienstregeling. Gratis, zonder account. Niet-officiële app.">
+  <title>TEC, MIVB en De Lijn: bustijden en bussen live | %APP_NAME%</title>
+  <meta name="description" content="Bussen, trams en metro’s van TEC, MIVB en De Lijn op één kaart: volgende vertrekken, live vertragingen, routes en offline dienstregeling. Gratis, zonder account. Niet-officiële app.">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#3154c9">
   <meta name="referrer" content="same-origin">
@@ -23,8 +23,8 @@
   </script>
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="%APP_NAME%">
-  <meta property="og:title" content="Waar is je TEC-bus?">
-  <meta property="og:description" content="Volgende vertrekken, live vertragingen, voertuigen op de kaart en offline dienstregeling, in heel Wallonië.">
+  <meta property="og:title" content="TEC, MIVB en De Lijn op één kaart">
+  <meta property="og:description" content="Volgende vertrekken, live vertragingen, routes en offline dienstregeling, in heel België.">
   <meta property="og:url" content="%SITE_URL%nl/">
   <meta property="og:image" content="%SITE_URL%img/partage-nl.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -44,30 +44,24 @@
     </header>
     <section aria-labelledby="titre">
     <div class="pitch">
-      <h1 id="titre">Waar is je TEC-bus?</h1>
-      <p>%APP_NAME% toont de volgende vertrekken, de vertragingen en de bussen op de kaart, in heel Wallonië. Het is gratis, zonder account, en de dienstregeling werkt ook offline.</p>
-      <a class="button" href="/app/?lang=nl">Bekijk de bussen live</a>
-      <p class="independent">Onafhankelijke app, niet verbonden aan TEC.</p>
+      <h1 id="titre">TEC, MIVB en De&nbsp;Lijn op één kaart</h1>
+      <p>%APP_NAME% brengt de bussen, trams en metro’s van heel België samen: waar ze zijn, wanneer ze komen en hoe je van het ene net op het andere overstapt. Gratis en zonder account.</p>
+      <a class="button" href="/app/?lang=nl">Bekijk de kaart live</a>
+      <p class="independent">Onafhankelijke app, niet verbonden aan TEC, MIVB of De Lijn.</p>
     </div>
-    <div class="view">
-      <svg id="carte" viewBox="0 0 1200 900" preserveAspectRatio="xMaxYMid slice" role="img" aria-label="Geanimeerde kaart van Namen in %APP_NAME%: bussen rijden door de straten met hun lijnnummer.">
-        <defs>
-          <g id="bus"><circle r="15"/><path transform="translate(-9.6 -9.6) scale(.8)" d="M4,16c0,0.88 0.39,1.67 1,2.22V20c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1h8v1c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1.78c0.61,-0.55 1,-1.34 1,-2.22V6c0,-3.5 -3.58,-4 -8,-4s-8,0.5 -8,4v10zM7.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5S6.67,14 7.5,14s1.5,0.67 1.5,1.5S8.33,17 7.5,17zM16.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5zM18,11H6V6h12v5z"/></g>
-          <path id="rue-A" d="M1210 397L1184 406L1168 416L1138 436L1122 449L1019 526L1008 530L998 530L994 532L989 540L990 536L985 518L906 400L902 391L902 384L888 373L881 361L877 358L859 332L846 305L781 213L777 216L781 213L777 209L746 191L606 151L536 125L527 124L367 141L345 142L345 144L351 148L352 153L348 161L342 162L332 159L313 147L290 159L250 186L243 191L242 193L184 230L176 233L174 231L170 231L167 234L168 239L164 245L158 249L40 327L25 334L17 334L14 335L12 338L12 345"/>
-          <path id="rue-B" d="M463 901L484 839L503 804L494 801L490 798L488 796L485 787L487 775L496 763L508 737L521 719L598 623L671 547L677 532L678 522L682 524L687 524L700 528L706 532L713 540L714 542L712 548L648 607L608 636L584 657L572 675L536 739L572 675L584 657L608 636L648 607L712 548L714 542L713 540L709 535L700 528L692 519L692 514L700 506L707 501L715 499L732 499L740 497L743 495L745 489L746 464L754 459L759 457L773 458L773 452L778 449L790 453L806 454L818 452L831 446L856 424L886 392L890 385L879 364L877 358L859 332L846 305L781 213L777 216L781 213L768 203L746 191L606 151L536 125L527 124L500 127"/>
-          <path id="rue-C" d="M1057 886L1036 880L872 823L851 813L844 809L776 749L729 711L717 708L699 712L664 708L650 704L584 657L608 636L648 607L712 548L714 542L713 540L709 535L700 528L692 519L692 514L700 506L707 501L715 499L732 499L740 497L743 495L745 489L746 464L756 458L773 458L773 452L778 449L790 453L806 454L818 452L831 446L856 424L886 392L890 385L879 364L877 358L859 332L846 305L781 213L777 216L781 213L768 203L746 191L606 151L536 125L527 124L500 127"/>
-          <path id="rue-E" d="M735 1L721 28L864 90L905 107L930 116L991 125L1035 130L1194 113"/>
-        </defs>
-        <image href="/img/namur.webp" width="1200" height="900"/>
-        <g class="bus"><g><use href="#bus"/><text y="31">50</text></g><animateMotion dur="70s" begin="-22s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1;0" keyTimes="0;.03;.5;.53;1"><mpath href="#rue-E"/></animateMotion></g>
-        <g class="bus"><g><use href="#bus"/><text y="31">34</text></g><animateMotion dur="190s" begin="-24s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1;0" keyTimes="0;.03;.5;.53;1"><mpath href="#rue-B"/></animateMotion></g>
-        <g class="bus"><g><use href="#bus"/><text y="31">89</text></g><animateMotion dur="170s" begin="-21s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1;0" keyTimes="0;.03;.5;.53;1"><mpath href="#rue-C"/></animateMotion></g>
-        <g class="bus"><g><use href="#bus"/><text y="31">5</text></g><animateMotion dur="160s" begin="-14s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1;0" keyTimes="0;.03;.5;.53;1"><mpath href="#rue-A"/></animateMotion></g>
-        <g class="bus"><g><use href="#bus"/><text y="31">5</text></g><animateMotion dur="160s" begin="-122s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1;0" keyTimes="0;.03;.5;.53;1"><mpath href="#rue-A"/></animateMotion></g>
-      </svg>
-      <button id="pause" class="pause" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="if-on" d="M8 5v14M16 5v14"/><path class="if-off" d="M8 5l11 7-11 7z"/></svg><span></span></button>
+    <div class="networks">
+      <!-- The three networks with the shapes they have on the map: their lines join and lead to the stops of the page. -->
+      <svg class="lines" viewBox="0 0 110 900" preserveAspectRatio="xMinYMin slice" aria-hidden="true"><path class="tec" pathLength="1" d="M110 45H47A42 42 0 0 0 5 87V900"/><path class="stib" pathLength="1" d="M110 135H47A33 33 0 0 0 14 168V900"/><path class="lijn" pathLength="1" d="M110 225H47A24 24 0 0 0 23 249V900"/></svg>
+      <ul aria-label="De netten">
+        <li class="tec"><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="18"/></svg><p><b>TEC</b> Wallonië<small>Bussen, metro van Charleroi, tram van Luik</small></p></li>
+        <li class="stib"><svg viewBox="0 0 44 44" aria-hidden="true"><rect x="5" y="5" width="34" height="34" rx="9"/></svg><p><b>MIVB</b> Brussel<small>Metro, tram en bus</small></p></li>
+        <li class="lijn"><svg viewBox="0 0 44 44" aria-hidden="true"><path d="M41 22 31.5 38.5H12.5L3 22 12.5 5.5H31.5z"/></svg><p><b>De Lijn</b> Vlaanderen<small>Bus en tram</small></p></li>
+      </ul>
     </div>
-    <svg class="edge" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M100 0 0 100"/></svg>
+    <figure class="country">
+      <picture><source media="(max-width: 600px)" srcset="/img/pays-nl.webp" width="780" height="1688"><img src="/img/carte-nl.webp" width="2150" height="1500" fetchpriority="high" alt="De kaart van %APP_NAME% met de drie netten: de bussen van De Lijn in het geel in Vlaanderen, de MIVB in het oranje in Brussel, de bussen van TEC in het donkerblauw in Wallonië."></picture>
+      <figcaption>Een zaterdag om 11.41 uur: 1.841 voertuigen sturen hun positie door, in het hele land.</figcaption>
+    </figure>
     </section>
   </div>
 
@@ -76,35 +70,50 @@
     <div class="track" aria-hidden="true"><svg class="rider" viewBox="-17 -17 34 34"><circle r="15"/><path transform="translate(-9.6 -9.6) scale(.8)" d="M4,16c0,0.88 0.39,1.67 1,2.22V20c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1h8v1c0,0.55 0.45,1 1,1h1c0.55,0 1,-0.45 1,-1v-1.78c0.61,-0.55 1,-1.34 1,-2.22V6c0,-3.5 -3.58,-4 -8,-4s-8,0.5 -8,4v10zM7.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5S6.67,14 7.5,14s1.5,0.67 1.5,1.5S8.33,17 7.5,17zM16.5,17c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5zM18,11H6V6h12v5z"/></svg></div>
     <section class="stop">
       <div class="text">
-        <h2>Voor je vertrekt</h2>
-        <p>Typ een vertrekpunt en een bestemming: een adres, een winkel of een halte. %APP_NAME% vergelijkt busroutes met hoogstens vier overstappen, om nu te vertrekken of op het gewenste uur aan te komen.</p>
-        <p>Hier: van Dinant naar Namur met lijn 433, langs de Maas.</p>
-      </div>
-      <div class="scene pair">
-        <img class="tall" src="/img/meuse.webp" width="780" height="1414" loading="lazy" alt="De route van Dinant naar Namur in het blauw op de kaart, langs de Maas.">
-        <img class="over" src="/img/trajets.webp" width="716" height="790" loading="lazy" alt="Vijf routes van Dinant naar Namur, waaronder de rechtstreekse 433 van 13.20 uur, aankomst om 14.12 uur.">
-      </div>
-    </section>
-
-    <section class="stop">
-      <div class="text">
-        <h2>Aan de halte</h2>
-        <p>Zoek een halte of toon de haltes rond jou. Je ziet de vertrekken van de komende drie uur met hun perron, en de live vertraging als TEC die publiceert.</p>
-        <p>Tik op een vertrek voor alle haltes van die rit, of op een lijn voor de volledige dienstregeling.</p>
+        <h2>Kies je netten</h2>
+        <p>Eén net of alle drie: wat je uitzet, downloadt niets.</p>
+        <p>Op een telefoon staan ze alle drie meteen aan. Op een computer opent de app met TEC, en voeg je MIVB en De Lijn toe bij ‘Netten’.</p>
       </div>
       <div class="scene phones deep">
-        <div class="phone back"><img src="/img/arret.webp" width="780" height="1688" loading="lazy" alt="Volgende vertrekken aan het busstation van Namen, met het perron en de wachttijd in minuten."></div>
-        <div class="phone"><img src="/img/course.webp" width="780" height="1688" loading="lazy" alt="Een rit van lijn 23 richting Spy: het traject op de kaart en het uur aan elke halte."></div>
+        <div class="phone"><img src="/img/reseaux-nl.webp" width="780" height="1688" loading="lazy" alt="De pagina ‘Netten’: een schakelaar voor TEC, een voor de MIVB en een voor De Lijn."></div>
+      </div>
+    </section>
+
+    <section class="stop wide">
+      <div class="text">
+        <h2>Voor je vertrekt</h2>
+        <p>Typ een vertrekpunt en een bestemming: een adres, een winkel of een halte. %APP_NAME% verbindt de netten voor jou, met maximaal zes overstappen, en waarschuwt voor overstappen die vaak gemist worden.</p>
+        <p>Hier van Waterloo naar de Plantentuin van Meise: een bus van TEC, metro 6 van de MIVB en dan een bus van De Lijn.</p>
+      </div>
+      <div class="window"><img src="/img/pc-nl.webp" width="2160" height="1350" loading="lazy" alt="De app op een computer: links de stappen van de route, bus 365a, metro 6 en dan bus R50, rechts het traject op de kaart."></div>
+      <div class="scene pair">
+        <img class="tall" src="/img/trace.webp" width="1160" height="2000" loading="lazy" alt="De route van Waterloo naar Meise op de kaart, één kleur per voertuig: blauw, dan oranje, dan groen.">
+        <img class="over" src="/img/liste-nl.webp" width="714" height="601" loading="lazy" alt="Twee voorgestelde routes. De eerste, van 13.35 tot 15.06 uur: bus 365a, metro 6, bus R50.">
+      </div>
+    </section>
+
+    <section class="stop wide">
+      <div class="text">
+        <h2>Aan de halte</h2>
+        <p>Zoek een halte of toon de haltes rond jou. Je ziet de vertrekken van de komende drie uur, met de live vertraging als het net die publiceert.</p>
+        <p>Tik op een vertrek voor alle haltes van die rit, of op een lijn voor de volledige dienstregeling.</p>
+      </div>
+      <div class="scene phones three" role="group" tabindex="0" aria-label="Een halte van elk net">
+        <div class="phone"><img src="/img/tec-nl.webp" width="780" height="1688" loading="lazy" alt="Volgende vertrekken van TEC aan het busstation van Namen."></div>
+        <div class="phone"><img src="/img/stib-nl.webp" width="780" height="1688" loading="lazy" alt="Volgende vertrekken van de MIVB aan het Zuidstation: metro’s, trams en bussen."></div>
+        <div class="phone"><img src="/img/delijn-nl.webp" width="780" height="1688" loading="lazy" alt="Volgende vertrekken van De Lijn aan Antwerpen Groenplaats, met de vertragingen."></div>
       </div>
     </section>
 
     <section class="stop">
       <div class="text">
-        <h2>In de bus</h2>
-        <p>De begeleiding stap voor stap waarschuwt je wanneer je halte nadert, zolang de pagina open blijft. Zo weet je waar je moet uitstappen, ook op een lijn die je niet kent.</p>
+        <h2>Onderweg</h2>
+        <p>De begeleiding stap voor stap waarschuwt je wanneer je halte nadert, zolang de pagina open blijft. Zo weet je waar je moet uitstappen, ook in een stad die je niet kent.</p>
+        <p>Zoom in en elk voertuig toont zijn nummer en zijn vertraging. De vorm verraadt het net, een ‘M’ is een metro, groen is een tram.</p>
       </div>
-      <div class="scene phones">
-        <div class="phone"><img src="/img/suivi.webp" width="780" height="1688" loading="lazy" alt="De begeleiding van Namur naar Spy: de halte waar je uitstapt, het verwachte uur en het aantal resterende haltes."></div>
+      <div class="scene phones deep">
+        <div class="phone back"><img src="/img/suivi-nl.webp" width="780" height="1688" loading="lazy" alt="De begeleiding van de route: de halte waar je uitstapt, het verwachte uur en het aantal resterende haltes."></div>
+        <div class="phone"><img src="/img/ville-nl.webp" width="780" height="1688" loading="lazy" alt="Het centrum van Brussel op de kaart: metro’s, trams en bussen van de MIVB, bussen van De Lijn en TEC."></div>
       </div>
     </section>
     </div>
@@ -112,7 +121,7 @@
     <section class="stop last">
       <div class="text">
         <h2>Waar geen netwerk meer is</h2>
-        <p>De volledige dienstregeling van TEC past in ongeveer 1&nbsp;MB. Ze wordt bij je eerste bezoek vanzelf gedownload; daarna worden alleen gewijzigde lijnen bijgewerkt.</p>
+        <p>De dienstregeling van de drie netten past in ongeveer 2&nbsp;MB. Ze wordt bij je eerste bezoek vanzelf gedownload; daarna worden alleen gewijzigde lijnen bijgewerkt.</p>
         <dl>
           <dt>Op Android en op een computer</dt><dd>Open de app in Chrome of Edge en kies ‘Installeren’ in het menu.</dd>
           <dt>Op iPhone</dt><dd>Open de app in Safari, tik op Deel en dan op ‘Zet op beginscherm’.</dd>
@@ -135,10 +144,10 @@
     <section class="questions">
       <h2>Goed om te weten</h2>
       <div>
-        <details><summary>Is dit de officiële app van TEC?</summary><p>Nee. %APP_NAME% is een onafhankelijk project zonder band met TEC. Het gebruikt de dienstregeling en de realtimegegevens die TEC als open data publiceert.</p></details>
-        <details><summary>Welk vervoer zit erin?</summary><p>Het hele TEC-net in Wallonië: de bussen, de metro van Charleroi en de tram van Luik. MIVB (Brussel) en De Lijn (Vlaanderen) voeg je toe op de pagina ‘Netten’ van de app. Treinen zitten er niet in.</p></details>
-        <details><summary>Bestaat de app in het Nederlands?</summary><p>Ja, en ook in het Frans en het Engels. Ze opent in de taal van deze pagina en je kunt die wijzigen in de instellingen. Namen van haltes en lijnen en de verkeersinfo blijven zoals TEC ze publiceert: zoek dus ‘Namur’ of ‘Liège’.</p></details>
-        <details><summary>Kloppen de vertragingen altijd?</summary><p>Ze komen van TEC en worden niet voor elke bus gepubliceerd. Zonder live-informatie toont %APP_NAME% het geplande uur.</p></details>
+        <details><summary>Is dit een officiële app?</summary><p>Nee. %APP_NAME% is een onafhankelijk project zonder band met TEC, MIVB of De Lijn. Het gebruikt de dienstregelingen en de realtimegegevens die deze netten als open data publiceren.</p></details>
+        <details><summary>Welk vervoer zit erin?</summary><p>TEC in Wallonië, met de metro van Charleroi en de tram van Luik, de MIVB in Brussel en De Lijn in Vlaanderen. Treinen zitten er niet in.</p></details>
+        <details><summary>Bestaat de app in het Nederlands?</summary><p>Ja, en ook in het Frans en het Engels. Ze opent in de taal van deze pagina en je kunt die wijzigen in de instellingen. Namen van haltes en lijnen en de verkeersinfo blijven zoals elk net ze publiceert: zoek dus ‘Namur’ of ‘Liège’.</p></details>
+        <details><summary>Kloppen de vertragingen altijd?</summary><p>Ze komen van de netten en worden niet voor elk voertuig gepubliceerd. Zonder live-informatie toont %APP_NAME% het geplande uur.</p></details>
         <details><summary>Wat gebeurt er met mijn locatie?</summary><p>Die blijft op je toestel. Je favorieten ook. Als je een adres zoekt, wordt alleen de getypte tekst naar de zoekdienst Photon gestuurd. De kaartdienst ziet wel de zone op het scherm. <a href="/nl/privacy/">Alle details</a>.</p></details>
         <details><summary>Is er een Android-versie om te downloaden?</summary><p>Ja, er is een Android-app, in het Frans en nog onder de oude naam, %ANDROID_APP_NAME%. Je downloadt ze <a href="https://github.com/vidgame/letec-plus/releases/latest">op GitHub</a>.</p></details>
       </div>
@@ -148,31 +157,19 @@
   <section class="end" aria-labelledby="fin">
     <h2 id="fin">De volgende bus is al onderweg.</h2>
     <a class="button" href="/app/?lang=nl">Open de app</a>
-    <svg viewBox="0 0 400 60" preserveAspectRatio="none" aria-hidden="true"><path d="M0 60 400 0"/></svg>
+    <svg viewBox="0 0 400 60" preserveAspectRatio="none" aria-hidden="true"><path class="tec" d="M0 63 400 3"/><path class="stib" d="M0 69 400 9"/><path class="lijn" d="M0 75 400 15"/></svg>
   </section>
 
   <footer>
     <p>Een app van <a href="https://norlide.com/en/" hreflang="en">Norlide</a>, in bètaversie. De <a href="https://github.com/vidgame/letec-plus">code is openbaar</a> en je kunt er <a href="https://github.com/vidgame/letec-plus/issues">een probleem melden</a>.</p>
     <p>Cloudflare, dat deze site host, telt de bezoeken zonder extra cookie of script. <a href="https://norlide.com/en/legal/" hreflang="en">Juridische informatie en privacy</a> (in het Engels).</p>
     <p><a href="/nl/privacy/">Privacy van de app</a></p>
-    <p>Dienstregeling: LETEC – Open Data, CC BY 4.0. Kaarten: OpenFreeMap, © OpenMapTiles, gegevens © OpenStreetMap. Schermafbeeldingen van de Franse versie, van 28 december 2026. De bussen op de openingskaart zijn een animatie, niet hun echte positie.</p>
+    <p>Dienstregelingen: LETEC – Open Data, CC BY 4.0; STIB-MIVB en De Lijn, via Belgian Mobility. Kaarten: OpenFreeMap, © OpenMapTiles, gegevens © OpenStreetMap. Schermafbeeldingen van 2 januari 2027: de voertuigen van TEC en De Lijn zijn er live, die van de MIVB staan er volgens de dienstregeling.</p>
   </footer>
   <script>
     (() => {
-      const map = document.getElementById("carte"), pause = document.getElementById("pause"), network = document.getElementById("network");
-      // The buses of the opening map: stopped by the button, by the system's reduced motion, and once out of sight.
-      let wanted = !matchMedia("(prefers-reduced-motion: reduce)").matches, seen = true;
-      const apply = () => {
-        if (wanted && seen) map.unpauseAnimations(); else map.pauseAnimations();
-        pause.classList.toggle("off", !wanted);
-        pause.lastElementChild.textContent = wanted ? "Bussen stoppen" : "Bussen laten rijden";
-      };
-      pause.hidden = false;
-      pause.addEventListener("click", () => { wanted = !wanted; apply(); });
-      new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; apply(); }).observe(map);
-      apply();
       // The board: with the network the wait and the delay, without it the timetable.
-      const board = document.getElementById("board"), status = document.getElementById("status");
+      const network = document.getElementById("network"), board = document.getElementById("board"), status = document.getElementById("status");
       network.hidden = document.getElementById("try").hidden = false;
       network.addEventListener("click", () => {
         const on = network.getAttribute("aria-checked") !== "true";
