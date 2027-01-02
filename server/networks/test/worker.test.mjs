@@ -354,23 +354,32 @@ test("the TEC's relay asks for a few seconds between two feeds: waited for here,
 });
 
 test("the three feeds of the TEC asked for at once, with none at hand: all answer, the delays before the alerts", async t => {
-  // The relay's own rule, a hundred times faster: one call upstream every 5 s.
-  const answer = tec, wait = globalThis.setTimeout, done = [];
-  t.mock.method(globalThis, "setTimeout", (go, ms, ...rest) => wait(go, ms / 100, ...rest));
-  let last = -Infinity;
+  // The relay's own rule, one call upstream every 5 s, on a clock of this test: the order must not hang on the speed of the machine.
+  const answer = tec, feeds = ["vehicle-position", "alert", "trip-update"], done = [], asleep = [];
+  let now = 0, last = -Infinity;
+  t.mock.method(globalThis, "setTimeout", (go, ms) => { asleep.push({ at: now + ms, go }); });
   tec = (...args) => {
-    const left = last + 50 - performance.now();
-    if (left > 0) return new Response("", { status: 429, headers: { "Retry-After": String(Math.ceil(left / 10)) } });
-    last = performance.now();
+    const left = last + 5000 - now;
+    if (left > 0) return new Response("", { status: 429, headers: { "Retry-After": String(Math.ceil(left / 1000)) } });
+    last = now;
     return answer(...args);
   };
   const env = environment();
-  const statuses = await Promise.all(["vehicle-position", "alert", "trip-update"].map(async feed => {
+  const all = Promise.all(feeds.map(async feed => {
     const { status } = await get(env, `/v2/tec/${feed}`);
     done.push(feed);
     return status;
   }));
-  assert.deepEqual(statuses, [200, 200, 200]);
+  while (done.length < feeds.length) {
+    // Time moves on once every feed has answered or waits; one sleeper at a time, the first due first.
+    for (let turns = 0; done.length + asleep.length < feeds.length; turns++) {
+      assert.ok(turns < 100_000, "a feed neither answers nor waits");
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    const next = asleep.sort((a, b) => a.at - b.at).shift();
+    if (next) { now = next.at; next.go(); }
+  }
+  assert.deepEqual(await all, [200, 200, 200]);
   assert.deepEqual(done, ["vehicle-position", "trip-update", "alert"]);
 });
 
