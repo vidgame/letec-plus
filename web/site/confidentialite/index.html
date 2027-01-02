@@ -29,7 +29,7 @@
     <section aria-labelledby="titre"><h1 id="titre">Confidentialité</h1></section>
   </div>
   <main id="contenu" class="legal">
-    <p class="meta">Dernière mise à jour : 31 décembre 2026. <a href="/en/privacy/" hreflang="en" lang="en" data-lang="en">Read this page in English</a> · <a href="/nl/privacy/" hreflang="nl" lang="nl" data-lang="nl">Lees deze pagina in het Nederlands</a></p>
+    <p class="meta">Dernière mise à jour : 2 janvier 2027. <a href="/en/privacy/" hreflang="en" lang="en" data-lang="en">Read this page in English</a> · <a href="/nl/privacy/" hreflang="nl" lang="nl" data-lang="nl">Lees deze pagina in het Nederlands</a></p>
     <h2>En bref</h2>
     <ul>
       <li>Pas de compte, pas de publicité, pas de cookie de suivi, pas de script de statistiques.</li>
@@ -51,8 +51,8 @@
       <li><b>Le trajet que vous suivez</b> : départ, arrivée, bus et étape en cours, pour le retrouver si la page se recharge. Il est effacé quand vous arrêtez le suivi ou, si vous ne le faites pas, à une ouverture de l’app plus d’une heure après l’arrivée.</li>
       <li><b>La dernière zone de carte affichée</b> et son zoom. Si la carte était centrée sur vous, cette zone correspond à l’endroit où vous étiez. Elle est remplacée dès que la carte bouge.</li>
       <li><b>Vos réglages</b> : langue, fond de carte, véhicules affichés, options du suivi.</li>
-      <li><b>De quoi marcher sans réseau</b> : l’app, les horaires et les morceaux de carte déjà affichés, dans la limite d’environ 100 Mo.</li>
-      <li><b>Vos réseaux</b> : ceux que vous affichez (TEC, STIB, De Lijn).</li>
+      <li><b>De quoi marcher sans réseau</b> : l’app, les horaires et les morceaux de carte déjà affichés. Les morceaux de carte sont limités à environ 100 Mo ; l’app et les horaires s’y ajoutent.</li>
+      <li><b>Vos réseaux</b> : ceux que vous affichez (TEC, STIB, De Lijn). Quand vous en changez, la page se recharge : la recherche en cours, avec le départ et l’arrivée, qui peuvent être une adresse ou votre position, est gardée le temps du rechargement, puis effacée.</li>
       <li><b>Des repères techniques</b> : la version des horaires téléchargés et, jusqu’à la fermeture de l’onglet, l’heure du dernier rechargement automatique.</li>
     </ul>
     <p>Pour tout effacer, supprimez les données de ce site dans les réglages de votre navigateur. Son historique peut aussi contenir les pages ouvertes dans l’app, dont les lieux choisis.</p>
@@ -69,7 +69,7 @@
       <li>partir de votre position ou y arriver. Si vous avez déjà donné l’autorisation, la page Itinéraire remplit d’elle-même le départ avec votre position ;</li>
       <li>suivre un trajet : votre position est lue en continu tant que le suivi est actif et que la page reste ouverte, pour passer à l’étape suivante et vous prévenir avant votre arrêt.</li>
     </ul>
-    <p>Ces calculs se font sur votre appareil. Les positions successives du suivi ne sont pas enregistrées. La position n’est gardée que dans les cas cités plus haut : trajet favori, trajet suivi dont elle est l’arrivée, zone de carte.</p>
+    <p>Ces calculs se font sur votre appareil. Les positions successives du suivi ne sont pas enregistrées. La position n’est gardée que dans les cas cités plus haut : trajet favori, trajet suivi dont elle est l’arrivée, zone de carte, recherche en cours quand vous changez de réseau.</p>
     <p>Pour vous localiser, votre appareil ou votre navigateur peut utiliser son propre service, selon ses règles. Vous pouvez retirer l’autorisation à tout moment dans les réglages du navigateur : l’app marche sans.</p>
     <p>Si vous partagez un trajet, le lien contient le départ, l’arrivée et l’heure choisie. Une position y est arrondie à une dizaine de mètres. Toute personne qui reçoit le lien peut lire ces informations.</p>
     <p>Les notifications « Votre arrêt approche » sont créées sur votre appareil, si vous les autorisez. Aucun serveur ne les envoie.</p>
@@ -78,7 +78,7 @@
     <p>Pour répondre, chaque service reçoit les données techniques de la connexion : votre adresse IP, le type de navigateur, l’heure et ce qui est demandé. S’y ajoute ce qui suit.</p>
     <h3>Hébergement et temps réel : Cloudflare</h3>
     <p>Cloudflare, Inc. (États-Unis) héberge le site, l’app et les horaires. Il héberge aussi le relais de Norlide, qui fournit les retards, les véhicules et les infos trafic. L’app demande à ce relais les données de tout un réseau, parmi ceux que vous affichez : il ne sait ni quel arrêt, ni quelle ligne, ni quel trajet vous regardez.</p>
-    <p>Le programme du relais n’enregistre ni adresse IP ni identifiant. Il compte seulement les demandes par jour, pendant 30 jours. C’est lui qui interroge Belgian Mobility, sans rien transmettre sur vous.</p>
+    <p>Le programme du relais n’enregistre ni adresse IP ni identifiant. Il compte seulement les demandes par jour, pendant 30 jours. C’est lui qui interroge Belgian Mobility et De Lijn, sans rien transmettre sur vous.</p>
     <p>Cloudflare garde les données techniques pour une durée limitée, selon ses propres critères. Elles peuvent être traitées aux États-Unis, dans le cadre de l’accord entre l’Union européenne et les États-Unis sur la protection des données ou, à défaut, de clauses contractuelles types. <a href="https://www.cloudflare.com/fr-fr/privacypolicy/">Politique de confidentialité de Cloudflare</a>.</p>
     <h3>Cartes : OpenFreeMap</h3>
     <p>La carte vient de tiles.openfreemap.org, contacté dès l’ouverture de l’app. Ce service, tenu par Hyperknot Software Kft. (Hongrie), reçoit la zone et le zoom affichés. Si la carte est centrée sur vous, cette zone est celle où vous êtes, mais rien n’indique que vous y êtes. OpenFreeMap dit effacer ses journaux après 7 jours, ou 30 jours au plus en cas d’incident, et n’inscrire l’adresse IP que lors d’une erreur ou d’un incident. <a href="https://openfreemap.org/privacy/" hreflang="en">Politique de confidentialité d’OpenFreeMap</a> (en anglais).</p>
@@ -86,7 +86,7 @@
     <p>Dès trois caractères, le texte que vous tapez dans la recherche ou dans un itinéraire est envoyé à photon.komoot.io pendant la frappe, même si vous cherchez un arrêt. Il peut donc contenir une adresse personnelle. Votre position n’y est pas jointe. Ce service est tenu par komoot GmbH (Allemagne). <a href="https://www.komoot.com/privacy" hreflang="en">Politique de confidentialité de komoot</a>.</p>
     <h3>Ancienne adresse et liens : GitHub</h3>
     <p>Si vous utilisez encore l’app à l’adresse vidgame.github.io/letec-plus, c’est GitHub, Inc. (États-Unis) qui l’héberge et enregistre votre adresse IP pour des raisons de sécurité. <a href="https://docs.github.com/fr/site-policy/privacy-policies/github-general-privacy-statement">Déclaration de confidentialité de GitHub</a>.</p>
-    <p>Les liens vers d’autres sites, comme GitHub ou le TEC, ne les contactent que si vous les ouvrez.</p>
+    <p>Les liens vers d’autres sites, comme GitHub, le TEC, la STIB ou De Lijn, ne les contactent que si vous les ouvrez.</p>
 
     <h2>Statistiques de visite</h2>
     <p>Norlide consulte les chiffres que Cloudflare établit pour halte.norlide.com : nombre de visiteurs, pages demandées et pays. Cloudflare les calcule sur ses serveurs à partir des données techniques de la connexion, dont l’adresse IP. Aucun cookie ni script n’est ajouté pour cela. Norlide ne regarde que des totaux et ne cherche pas à reconnaître une personne.</p>
