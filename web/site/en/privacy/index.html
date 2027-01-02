@@ -29,7 +29,7 @@
     <section aria-labelledby="titre"><h1 id="titre">Privacy</h1></section>
   </div>
   <main id="contenu" class="legal">
-    <p class="meta">Last updated: 31 December 2026. <a href="/confidentialite/" hreflang="fr" lang="fr" data-lang="fr">Lire cette page en français</a> · <a href="/nl/privacy/" hreflang="nl" lang="nl" data-lang="nl">Lees deze pagina in het Nederlands</a></p>
+    <p class="meta">Last updated: 2 January 2027. <a href="/confidentialite/" hreflang="fr" lang="fr" data-lang="fr">Lire cette page en français</a> · <a href="/nl/privacy/" hreflang="nl" lang="nl" data-lang="nl">Lees deze pagina in het Nederlands</a></p>
     <h2>In short</h2>
     <ul>
       <li>No account, no advertising, no tracking cookies, no analytics scripts.</li>
@@ -51,8 +51,8 @@
       <li><b>The journey you are following</b>: start, destination, buses and current step, to find it again if the page reloads. It is deleted when you stop following it or, if you do not, when the app is opened more than an hour after arrival.</li>
       <li><b>The last map area shown</b> and its zoom. If the map was centred on you, this area is where you were. It is replaced as soon as the map moves.</li>
       <li><b>Your settings</b>: language, base map, vehicles shown, options for following a journey.</li>
-      <li><b>What is needed to work offline</b>: the app, the timetables and the pieces of map already shown, up to about 100 MB.</li>
-      <li><b>Your networks</b>: the ones you show (TEC, STIB, De Lijn).</li>
+      <li><b>What is needed to work offline</b>: the app, the timetables and the pieces of map already shown. The pieces of map are limited to about 100 MB; the app and the timetables come on top of that.</li>
+      <li><b>Your networks</b>: the ones you show (TEC, STIB, De Lijn). When you change them, the page reloads: the search in progress, with the start and destination, which may be an address or your location, is kept during the reload, then erased.</li>
       <li><b>Technical markers</b>: the version of the downloaded timetables and, until the tab is closed, the time of the last automatic reload.</li>
     </ul>
     <p>To erase everything, delete this site’s data in your browser settings. Your browser history may also contain the pages opened in the app, including the places you chose.</p>
@@ -69,7 +69,7 @@
       <li>start or end a journey at your location. If you have already given permission, the journey page fills in your location as the start by itself;</li>
       <li>follow a journey: your location is read continuously while you are following it and the page stays open, to move on to the next step and warn you before your stop.</li>
     </ul>
-    <p>These calculations are made on your device. The successive locations read while following a journey are not recorded. Your location is only kept in the cases mentioned above: a favourite journey, a followed journey that ends there, and the map area.</p>
+    <p>These calculations are made on your device. The successive locations read while following a journey are not recorded. Your location is only kept in the cases mentioned above: a favourite journey, a followed journey that ends there, the map area, and the search in progress when you change networks.</p>
     <p>To locate you, your device or browser may use its own service, under its own rules. You can withdraw permission at any time in your browser settings: the app works without it.</p>
     <p>If you share a journey, the link contains the start, the destination and the chosen time. A location in it is rounded to about ten metres. Anyone who receives the link can read this information.</p>
     <p>The “Your stop is near” notifications are created on your device, if you allow them. No server sends them.</p>
@@ -78,7 +78,7 @@
     <p>To respond, each service receives technical connection data: your IP address, type of browser, the time and what is requested. The following is added to that.</p>
     <h3>Hosting and live data: Cloudflare</h3>
     <p>Cloudflare, Inc. (United States) hosts the site, the app and the timetables. It also hosts Norlide’s relay, which provides delays, vehicles and service alerts. The app asks this relay for the data of a whole network, among those you show: the relay does not know which stop, line or journey you are looking at.</p>
-    <p>The relay’s program does not record IP addresses or identifiers. It only counts requests per day, for 30 days. The relay is what queries Belgian Mobility, without passing on anything about you.</p>
+    <p>The relay’s program does not record IP addresses or identifiers. It only counts requests per day, for 30 days. The relay is what queries Belgian Mobility and De Lijn, without passing on anything about you.</p>
     <p>Cloudflare keeps the technical data for a limited time, according to its own criteria. It may be processed in the United States, under the EU-US Data Privacy Framework or, failing that, standard contractual clauses. <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare’s privacy policy</a>.</p>
     <h3>Maps: OpenFreeMap</h3>
     <p>The map comes from tiles.openfreemap.org, contacted as soon as the app opens. This service, run by Hyperknot Software Kft. (Hungary), receives the area and zoom shown. If the map is centred on you, this area is where you are, but nothing says that you are there. OpenFreeMap says that it deletes its logs after 7 days, or 30 days at most in case of an incident, and only records IP addresses when there is an error or an incident. <a href="https://openfreemap.org/privacy/">OpenFreeMap’s privacy policy</a>.</p>
@@ -86,7 +86,7 @@
     <p>From three characters on, the text you type in the search box or in a journey is sent to photon.komoot.io as you type, even if you are looking for a stop. It may therefore contain a personal address. Your location is not attached. This service is run by komoot GmbH (Germany). <a href="https://www.komoot.com/privacy">komoot’s privacy policy</a>.</p>
     <h3>Former address and links: GitHub</h3>
     <p>If you still use the app at vidgame.github.io/letec-plus, it is hosted by GitHub, Inc. (United States), which records your IP address for security purposes. <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub’s privacy statement</a>.</p>
-    <p>Links to other sites, such as GitHub or TEC, only contact them if you open them.</p>
+    <p>Links to other sites, such as GitHub, TEC, STIB or De Lijn, only contact them if you open them.</p>
 
     <h2>Visit statistics</h2>
     <p>Norlide looks at the figures that Cloudflare produces for halte.norlide.com: number of visitors, pages requested and countries. Cloudflare calculates them on its servers from the technical connection data, including the IP address. No cookie or script is added for this. Norlide only looks at totals and does not try to recognise anyone.</p>
