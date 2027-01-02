@@ -65,13 +65,14 @@ test.describe("with the service worker", () => {
     await page.goto("./#ln");
     await page.evaluate(() => navigator.serviceWorker.ready);
     await page.reload();
+    // Once the page has downloaded everything and tidied up: it would otherwise remove some of them meanwhile.
+    await everythingHere(page);
     // The list, the stops and the lines.
     await expect.poll(async () => (await cached(page)).filter(name => name !== "version.json").length, { timeout: 15_000 }).toBeGreaterThan(2);
     const damaged = await page.evaluate(async damage => {
       const cache = await caches.open("letec-data-v2"), names: string[] = [];
       for (const key of await cache.keys()) if (!key.url.endsWith("version.json")) {
         const kept = await cache.match(key);
-        // The page may be tidying up meanwhile.
         if (!kept) continue;
         const packed = kept.headers.has("X-Letec-Packed");
         const gzip = (b: Blob) => b.stream().pipeThrough(new CompressionStream("gzip"));

@@ -158,6 +158,8 @@ async function keep(url) {
 }
 
 self.addEventListener("message", event => {
+  // A page loaded while this worker was starting is missed by the claim of "activate": it asks for itself.
+  if (event.data?.claim) return event.waitUntil(self.clients.claim());
   const urls = event.data?.keep;
   if (!Array.isArray(urls)) return;
   const scope = self.registration.scope;
