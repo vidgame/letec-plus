@@ -30,6 +30,7 @@ La carte est gardée à part (`public/sw.js`) : chaque morceau affiché est comp
 | `halte.norlide.com/app/` | L’app (PWA) | `index.html`, `src/`, `public/` |
 | `vidgame.github.io/letec-plus/` | L’app seule, ancienne adresse | la même |
 | `halte.norlide.com/tec/liege/8` | Adresse courte d’une ligne : une petite page qui la nomme (aperçu des messageries) et ouvre l’app | `src/lines.ts`, `tools/assemble_site.mjs` |
+| `halte.norlide.com/lignes/stib/92`, `/en/lines/stib/92`, `/nl/lijnen/mivb/92` | Page d’une ligne pour les moteurs de recherche, et la liste des lignes (`/lignes/stib/`) | `tools/line_pages.ts` |
 
 `npm run build` construit les deux et les assemble dans `dist-site/` (Cloudflare) ; `dist/` ne contient que l’app (GitHub Pages).
 
@@ -54,6 +55,12 @@ L’app était à la racine jusqu’en décembre 2026. À garder tant que des ap
 Les pages sont écrites à chaque publication des horaires, sans code dans le Worker. `/tec/404.html` répond aux lignes disparues, et `/tec/sw.js` ouvre ces adresses sans réseau. L’app affiche l’adresse courte dans la barre (`src/address.ts`) ; toute adresse relative doit donc partir de `APP` (`src/base.ts`). Sur GitHub Pages et dans l’app installée, la ligne reste en `#tec/liege/8`, mais le bouton partage l’adresse courte.
 
 Un nouveau réseau a ses adresses sans rien faire (`/stib/71`). Si ses numéros se répètent d’une région à l’autre (De Lijn), ajouter ses zones dans `ZONES`.
+
+### Pages des lignes pour les moteurs de recherche
+
+`/stib/92` ouvre l’app aussitôt : un moteur n’y lit presque rien. `/lignes/stib/92` est une vraie page, sans lien avec le fonctionnement de l’app : trajet, arrêts, correspondances, premiers et derniers départs, fréquence, et un bouton vers la ligne dans l’app. Elle existe dans les trois langues, avec les noms néerlandais de la STIB, et figure dans `sitemap.xml`. Pour l’instant, la STIB seulement ; un autre réseau s’ajoute dans `NETWORKS` (`tools/line_pages.ts`), et ses sources dans les textes.
+
+Tout est réécrit à chaque publication des horaires. Les jours montrés sont le prochain samedi, le prochain dimanche et le prochain jour de semaine ordinaire (90 % des courses du plus chargé, pour éviter un férié). Les bus qui remplacent un métro ou un tram (`M1`, `T39`) n’ont pas de page.
 
 ## Développer
 
@@ -106,6 +113,7 @@ Ne pas renommer : les clés `letec.*` du stockage local et les caches `letec-*` 
 | `update.spec.ts` | nouveaux horaires ou nouvelle version publiés pendant que la page reste ouverte ; seule la ligne modifiée est téléchargée ; connexion perdue pendant une mise à jour |
 | `edge.spec.ts` | nuit sans bus, horaires arrivés à leur fin, adresses d’arrêt et de ligne gardées d’un ancien horaire, course supprimée, lien de trajet partagé, fiche horaire par jour, adresses inconnues |
 | `views.spec.ts` | une vue quittée avant l’arrivée de ses données ne remplace pas celle ouverte depuis |
+| `line-pages.spec.ts` | pages des lignes pour les moteurs de recherche : contenu, langues, plan du site, ouverture de l’app |
 | `addresses.spec.ts` | adresses courtes des lignes : ouverture, retour, partage, ligne disparue, hors ligne |
 | `a11y.spec.ts` | axe-core sur toutes les vues, en clair et en sombre |
 

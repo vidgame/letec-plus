@@ -7,6 +7,7 @@
 - Nouvelle page d’accueil : le TEC, la STIB et De Lijn sur une seule carte. Ses captures montrent l’app dans la langue de la page, sur téléphone et sur ordinateur.
 - Le titre et la présentation de l’app citent les trois réseaux, et plus seulement les bus en Wallonie.
 - Dans Google, l’accueil se présente pour toute la Belgique : bus, tram et métro du TEC, de la STIB et de De Lijn.
+- Chaque ligne de la STIB a sa page sur le site, dans les trois langues : arrêts, correspondances, premiers et derniers départs. Les liens de ligne partagés ouvrent toujours l’app directement.
 - Itinéraires : jusqu’à 6 correspondances au lieu de 4, et jusqu’à 500 m à pied entre deux arrêts. Pour un départ proche, ils tiennent compte des retards et des suppressions en direct : un bus en retard peut encore être proposé, une correspondance déjà manquée ne l’est plus. À arrivée égale, « Recommandé » ne fait plus partir des heures trop tôt.
 - « Recommandé » tient compte des correspondances ratées : il compare l’heure où l’on arrive vraiment en moyenne, trajet de rattrapage compris. Un trajet le plus souvent raté n’est plus montré quand un plus sûr arrive presque aussi tôt, ni un trajet bien plus long ou avec bien plus de correspondances pour un peu de sûreté. L’ordre suit le direct. « Arriver à » évite les trajets qui arrivent souvent en retard.
 - Quand le premier bus d’un itinéraire est annoncé en retard, l’heure de départ conseillée garde une marge : il peut rattraper une partie de son retard. L’heure annoncée du bus reste affichée.
