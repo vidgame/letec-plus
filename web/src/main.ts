@@ -1614,6 +1614,8 @@ let offlineReady: Promise<boolean> = Promise.resolve(false);
 /** Waits for the service worker to be in charge of this page, a few seconds the first time. */
 async function workerInCharge() {
   if (navigator.serviceWorker.controller) return true;
+  // Reloaded while the worker was starting, the page can be left out for the whole visit: it asks.
+  navigator.serviceWorker.ready.then(registration => { if (!navigator.serviceWorker.controller) registration.active?.postMessage({ claim: true }); }, () => {});
   await Promise.race([
     new Promise(resolve => navigator.serviceWorker.addEventListener("controllerchange", resolve, { once: true })),
     new Promise(resolve => setTimeout(resolve, 5000)),
@@ -1817,7 +1819,7 @@ async function networksView() {
   if (left.aborted) return;
   const on = chosenNetworks();
   view.innerHTML = `${head(tr("Réseaux"))}
-    <div class="pad">${on.length ? "" : `<p id="no-network"><b>${tr("L’économiseur de données est actif : aucun réseau n’est activé. Activez ceux que vous utilisez.")}</b></p>`}<p class="muted">${tr("Choisissez les réseaux à afficher. Un réseau désactivé ne télécharge rien. Un réseau activé télécharge ses arrêts, puis ses horaires : en entier, ou ligne par ligne quand vous les ouvrez si le direct est allumé (STIB, De Lijn) ou si l’économiseur de données est actif.")}</p>
+    <div class="pad">${on.length ? "" : `<p id="no-network"><b>${tr("L’économiseur de données est actif : aucun réseau n’est activé. Activez ceux que vous utilisez.")}</b></p>`}<p class="muted">${tr("Choisissez les réseaux à afficher. Un réseau désactivé ne télécharge rien. Un réseau activé télécharge ses arrêts, puis ses horaires : en entier pour le TEC, ligne par ligne quand vous les ouvrez pour la STIB et De Lijn, sauf si leur direct manque. Avec l’économiseur de données, toujours ligne par ligne.")}</p>
       ${all.map(n => `<div class="card net-card">
         <label class="switch"><span class="grow"><span class="net net-${n.id}">${esc(n.name)}</span><small>${esc(NETWORK_NOTES[n.id]?.where ?? "")}</small></span>
           <input type="checkbox" data-net="${n.id}" aria-label="${tr("Afficher le réseau {0}", esc(n.name))}"${on.includes(n.id) ? " checked" : ""}></label>
