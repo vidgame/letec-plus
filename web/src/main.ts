@@ -1432,6 +1432,8 @@ function renderJourneys(m: Meta, s: Stops, updates?: Map<string, TripUpdate>, bu
     const lost = Math.max(0, ...risks.filter(r => r.risky || r.chance >= DOUBT).map(r => r.lost ?? 0));
     return list.filter((o, i) => o !== j && !seen[i].cancelled && !seen[i].start.risky && !seen[i].risks.some(r => r.risky) && seen[i].costly < HIGH && o.arrive < j.arrive + lost).sort((a, b) => a.arrive - b.arrive)[0];
   };
+  /** The day a journey leaves, when it is not the one asked for: "08:27" alone would pass for that day's. */
+  const otherDay = (depart: number) => Math.floor(Math.round(depart) / 1440) ? dayLabel(epochOf(date, depart)) : undefined;
   const fresh = drawCards(box, list.map((j, n) => {
     const key = journeyKey(j);
     const { lives, start, risks, total, costly, cancelled } = seen[n];
@@ -1450,6 +1452,7 @@ function renderJourneys(m: Meta, s: Stops, updates?: Map<string, TripUpdate>, bu
       ? `<span class="tag risk">${icon("alert")} ${tr(start.chance >= DOUBT || !risks.length ? "Trajet risqué · un départ raté 1 fois sur {0}" : risks.length > 1 ? "Correspondances risquées · une ratée 1 fois sur {0}" : "Correspondance risquée · ratée 1 fois sur {0}", oneIn(costly))}</span>` : "";
     const safer = !cancelled && doubtful ? saferThan(j, [start, ...risks]) : undefined;
     const times = `${clock(departLive ?? j.depart)} → ${clock(arriveLive ?? j.arrive)}`;
+    const day = otherDay(departLive ?? j.depart), saferDay = safer && otherDay(safer.depart);
     const strip = j.legs.length
       ? j.legs.map((l, i) => `<span class="legchip ${legClass(i)}">${badge(l.route, "mini")}</span>`).join(`<span class="legsep" aria-hidden="true">›</span>`)
       : `<span class="legchip walkchip">${icon("walk")}</span>`;
@@ -1478,14 +1481,14 @@ function renderJourneys(m: Meta, s: Stops, updates?: Map<string, TripUpdate>, bu
     });
     if (j.legs.length && j.walkEnd > 0) steps.push(`<li class="walk"><span class="at">${clock(arriveLive ?? j.arrive)}</span><span class="name">${tr("À pied jusqu’à {0}", esc(to?.label ?? tr("la destination")))}<small>${tr("env. {0} min", j.walkEnd)}</small></span></li>`);
     // At the top of an open journey, and under the first one while it is closed: no need to open it to be guided.
-    const actions = `${safer ? `<button class="outline safer" data-safer="${esc(journeyKey(safer))}">${icon("check")} ${tr("Plus sûr : {0} → {1}", clock(safer.depart), clock(safer.arrive))}</button>` : ""}
+    const actions = `${safer ? `<button class="outline safer" data-safer="${esc(journeyKey(safer))}">${icon("check")} ${tr("Plus sûr : {0} → {1}", clock(safer.depart), clock(safer.arrive))}${saferDay ? ` · ${lowerDay(saferDay)}` : ""}</button>` : ""}
         <button class="outline" data-map="${esc(key)}">${icon("pin")} ${tr("Voir sur la carte")}</button>
         ${!j.legs.length ? "" : followable(j) ? `<button class="go-here" data-follow="${esc(key)}">${icon("directions")} ${tr("Lancer le suivi")}</button>`
           : `<p class="muted small">${tr("Le suivi pas à pas se lance au plus tôt 6 h avant le départ.")}</p>`}`;
     return `
     <details class="journey" data-key="${esc(key)}">
       <summary>
-        <span class="grow"><b>${times}</b>
+        <span class="grow">${day ? `<small class="day">${day}</small>` : ""}<b>${times}</b>
           <small>${duration((arriveLive ?? j.arrive) - (departLive ?? j.depart))} · ${changes(j)}${j.legs.length && walkTotal ? ` · ${tr("{0} min à pied", walkTotal)}` : ""}</small>
           <span class="tags">${n === 0 ? `<span class="tag best">${esc(sortLabel)}</span>` : ""}${liveTag}${riskTag}</span></span>
         <span class="legs">${strip}</span>
